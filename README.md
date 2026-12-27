@@ -30,7 +30,7 @@ Every role has its own list under **Guide** in the app. The shortest tour:
 3. Open **Guide**, then **Be the student**, and put Aarav's page beside yours. Chat, call and send him a comparison. He taps "I want this one" and it joins his applications.
 4. Schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
 5. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. Sign in as Arjun, the manager, to see the alerts.
-6. Open the same workspace in another browser. The right password gets you nothing until Rahul from IT approves that browser.
+6. Open the same workspace in another browser. The right password gets you nothing until that browser is approved. Sign in as Rahul from IT and approve it by its number, as an office would. The button under the number exists only in test workspaces.
 7. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
 
 ## What was asked, and where it is

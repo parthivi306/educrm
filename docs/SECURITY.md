@@ -32,4 +32,4 @@ Every staff request passes the same gate. The data and its log entry are one tra
 - "Office network" means the office's public internet address. If the provider shares that address with other customers, this one check is weaker. The browser key still holds.
 - Whoever controls the company's Cloudflare account controls the program and its keys. That account needs two-step sign-in and very few owners.
 - Names and messages are encrypted by Cloudflare, not with our own key, and we can't promise that they are stored in India.
-- A test workspace approves its first browser by itself, so that reviewers can get in. An office workspace has no such route.
+- In a test workspace, reviewers approve their own browser and connection. An office workspace has no such route.
