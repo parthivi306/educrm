@@ -1,7 +1,26 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Office, openStudent } from './office.ts';
 
-const frames = (page: Page) => page.evaluate(() => [...document.querySelectorAll('video')].map((v) => ({ wide: v.videoWidth, at: v.currentTime })));
+/** Answers the way a browser does while a meeting app holds the camera, or when the microphone is blocked. 'none' ends it. */
+const withhold = (page: Page, what: 'camera' | 'microphone' | 'none') =>
+  page.evaluate((held) => {
+    const devices = navigator.mediaDevices as MediaDevices & { real?: MediaDevices['getUserMedia'] };
+    const real = (devices.real ??= devices.getUserMedia.bind(devices));
+    devices.getUserMedia = async (want) => {
+      if (held === 'microphone') throw new DOMException('Permission denied', 'NotAllowedError');
+      if (held === 'camera' && want?.video) throw new DOMException('Could not start video source', 'NotReadableError');
+      return real(want);
+    };
+  }, what);
+/** How many pictures on this page really move: each one has to show two new frames within a second. */
+const moving = (page: Page) =>
+  page.evaluate(async () => {
+    const seen = [...document.querySelectorAll('video')].map((v) => new Promise<number>((done) => {
+      setTimeout(() => done(0), 1000);
+      v.requestVideoFrameCallback(() => v.requestVideoFrameCallback(() => done(1)));
+    }));
+    return (await Promise.all(seen)).reduce((a, b) => a + b, 0);
+  });
 
 test('phone, voice and video calls land on the timeline @live', async ({ browser }) => {
   const office = await Office.open(browser);
@@ -41,13 +60,57 @@ test('phone, voice and video calls land on the timeline @live', async ({ browser
     await dial(/Video call in the browser/);
     await aarav.getByRole('button', { name: 'उठाएँ' }).click();
     await expect(card.getByText(/^0:0\d$/)).toBeVisible();
-    for (const page of [priya, aarav]) {
-      await expect.poll(async () => (await frames(page)).filter((v) => v.wide > 0 && v.at > 0.5).length).toBe(2);
-      const [before] = await frames(page);
-      await expect.poll(async () => (await frames(page))[0]!.at).toBeGreaterThan(before!.at);
-    }
+    for (const page of [priya, aarav]) await expect.poll(() => moving(page)).toBe(2);
     await aarav.getByRole('button', { name: 'कॉल खत्म करें' }).click();
     await expect(card.getByText(/Talked for/)).toBeVisible();
+    await card.getByRole('button', { name: 'Close' }).click();
+  });
+
+  await test.step('without a camera on one side, the call still carries sound and the other picture', async () => {
+    for (const [blind, sees] of [[priya, aarav], [aarav, priya]] as const) {
+      await withhold(blind, 'camera');
+      await dial(/Video call in the browser/);
+      await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+      await expect(card.getByText(/^0:0\d$/)).toBeVisible();
+      await expect(blind.getByText(blind === priya ? /Aarav can hear you, not see you/ : /Priya तक आपकी आवाज़ पहुँचेगी/)).toBeVisible();
+      // Whoever has no camera sees the other one move. The other one sees only themselves.
+      for (const page of [blind, sees]) await expect.poll(() => moving(page)).toBe(1);
+      await expect(sees.getByText(sees === priya ? 'Aarav has no camera on' : 'Priya का कैमरा चालू नहीं है')).toBeVisible();
+      await withhold(blind, 'none');
+      await card.getByRole('button', { name: 'End call' }).click();
+      await card.getByRole('button', { name: 'Close' }).click();
+    }
+  });
+
+  await test.step('a camera and a microphone that drop out come back by themselves', async () => {
+    await dial(/Video call in the browser/);
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect.poll(() => moving(aarav)).toBe(2);
+    await withhold(priya, 'camera');
+    const own = priya.getByLabel('Your video');
+    // What the browser does when somebody pulls them out.
+    await own.evaluate((v: HTMLVideoElement) => {
+      for (const track of (v.srcObject as MediaStream).getTracks()) { track.stop(); track.dispatchEvent(new Event('ended')); }
+    });
+    await expect(card.getByText(/Aarav can hear you, not see you/)).toBeVisible();
+    await expect.poll(() => moving(aarav)).toBe(1);
+    await withhold(priya, 'none');
+    for (const page of [priya, aarav]) await expect.poll(() => moving(page)).toBe(2);
+    expect(await own.evaluate((v: HTMLVideoElement) => (v.srcObject as MediaStream).getTracks().map((t) => `${t.kind} ${t.readyState}`).sort())).toEqual(['audio live', 'video live']);
+    await card.getByRole('button', { name: 'End call' }).click();
+    await card.getByRole('button', { name: 'Close' }).click();
+  });
+
+  await test.step('a blocked microphone is explained in their own language, and they can answer again', async () => {
+    await withhold(aarav, 'microphone');
+    await dial(/Voice call in the browser/);
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect(aarav.getByRole('alert')).toHaveText(/माइक्रोफ़ोन बंद है/);
+    await withhold(aarav, 'none');
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect(card.getByText(/^0:0\d$/)).toBeVisible();
+    await expect(aarav.getByRole('alert')).toBeHidden();
+    await card.getByRole('button', { name: 'End call' }).click();
     await card.getByRole('button', { name: 'Close' }).click();
   });
 

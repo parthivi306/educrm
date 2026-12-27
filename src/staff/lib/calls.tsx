@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { can } from '../../shared/policy.ts';
-import { describe, mediaFlows, mediaProblem, openMedia, type IcePlan, type Media } from '../../ui/media.ts';
+import { describe, hasPicture, mediaFlows, micProblem, openMedia, type IcePlan, type Media } from '../../ui/media.ts';
 import { ApiError, Button, IconButton, Monogram, cx, useTick } from '../../ui/kit.tsx';
 import { firstName, runningTime, talkTime } from '../../ui/words.ts';
 import { liveTopics } from './live.ts';
@@ -30,6 +30,11 @@ interface Calls {
 const CallContext = createContext<Calls>({ current: null, start: async () => undefined });
 export const useCalls = () => useContext(CallContext);
 
+const MIC = {
+  micBlocked: 'The microphone is blocked. Allow it from the address bar, then call again.',
+  micMissing: 'No microphone was found on this device.',
+  micBusy: 'Another app is using the microphone. Close it, then call again.',
+};
 const RESULT: Record<string, string> = { missed: 'No answer', declined: 'Declined', failed: "The call couldn't connect. Use chat, or try again.", cancelled: 'Cancelled', completed: 'Call finished' };
 
 /** Lives above the pages, so looking at another student doesn't cut the call. */
@@ -111,7 +116,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (kind !== 'phone') {
         // The microphone and the relay are ready before the student's page rings.
         const plan = await api.post<IcePlan>('/calls/ice');
-        media.current = await openMedia(plan, kind === 'video', (state) => {
+        media.current = await openMedia(plan, kind === 'video', 'offer', (state) => {
           if (state === 'failed') void end(true);
           if (state === 'connected' && media.current && live.current?.id) {
             const id = live.current.id;
@@ -130,7 +135,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (c?.id && e instanceof ApiError && e.code === 'too_late') return void check();
       if (c?.id) void api.post(`/calls/${c.id}/end`, { failed: true }).catch(() => undefined);
       release();
-      update({ phase: 'ended', result: e instanceof ApiError ? e.message : mediaProblem(e) });
+      const mic = micProblem(e);
+      update({ phase: 'ended', result: mic ? MIC[mic] : e instanceof Error && e.message ? e.message : 'The call could not start. Please try again.' });
     }
   }, [api, check, end, queries, release, update]);
 
@@ -175,6 +181,8 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
   const over = call.phase === 'ended';
   const [large, setLarge] = useState(false);
   const video = call.kind === 'video' && !!streams && !over;
+  const mine = video && hasPicture(streams.local);
+  const blank = video && call.phase === 'connected' && !hasPicture(streams.remote);
   // Beside the conversation, never on top of the message box.
   return (
     <section aria-label={`Call with ${call.name}`} className={cx('fixed top-11 right-3 z-40 animate-arrive overflow-hidden rounded-lg bg-rail text-white shadow-panel on-dark min-[1180px]:top-auto min-[1180px]:bottom-3', video && large ? 'w-[min(760px,calc(100vw-24px))]' : 'w-[min(320px,calc(100vw-24px))] min-[1180px]:w-[294px]')}>
@@ -182,7 +190,8 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
         <div className="relative aspect-video bg-black">
           <IconButton label={large ? 'Make the video smaller' : 'Make the video larger'} onClick={() => setLarge(!large)} className="absolute top-2 left-2 z-10 bg-rail/70 text-white hover:bg-rail hover:text-white">{large ? <ArrowsInSimple size={18} /> : <ArrowsOutSimple size={18} />}</IconButton>
           <Stream stream={streams.remote} className="size-full object-cover" label={`${name}'s video`} />
-          <Stream stream={streams.local} muted className={cx('absolute right-2 bottom-2 rounded-md border border-white/30 object-cover', large ? 'h-28' : 'h-14')} label="Your video" />
+          {blank && <p className="absolute inset-x-12 top-0 bottom-16 flex items-center justify-center text-center text-sm text-rail-soft">{name} has no camera on. You can hear each other.</p>}
+          {mine && <Stream stream={streams.local} muted className={cx('absolute right-2 bottom-2 rounded-md border border-white/30 object-cover', large ? 'h-28' : 'h-14')} label="Your video" />}
         </div>
       )}
       {call.kind === 'voice' && streams && !over && <Stream stream={streams.remote} audio label={`${name}'s voice`} />}
@@ -197,6 +206,7 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
           {over && <IconButton label="Close" className="text-white hover:bg-white/10 hover:text-white" onClick={onClose}><X size={18} /></IconButton>}
         </div>
         {!phone && !over && direct && <p className="mt-2.5 text-sm text-rail-soft">Direct connection, no relay: each side can see the other's internet address.</p>}
+        {video && !mine && <p className="mt-2.5 text-sm text-rail-soft">Your camera is missing, blocked or used by another app. {name} can hear you, not see you.</p>}
         {phone && call.phase === 'ringing' && (
           <div className="mt-3 rounded-md bg-white/8 p-3 text-sm text-rail-soft">
             <p>No real number is dialled. Answer on the sample phone{demo ? ', or here.' : '.'}</p>
@@ -213,7 +223,7 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
         ) : (
           <div className="mt-3.5 flex gap-2">
             {!phone && <IconButton label={muted ? 'Turn the microphone on' : 'Mute'} aria-pressed={muted} onClick={onMute} className={cx('size-10', muted ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{muted ? <MicrophoneSlash size={19} /> : <Microphone size={19} />}</IconButton>}
-            {call.kind === 'video' && <IconButton label={hidden ? 'Turn the camera on' : 'Turn the camera off'} aria-pressed={hidden} onClick={onHide} className={cx('size-10', hidden ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{hidden ? <VideoCameraSlash size={19} /> : <VideoCamera size={19} />}</IconButton>}
+            {(call.kind === 'video' && (mine || !streams)) && <IconButton label={hidden ? 'Turn the camera on' : 'Turn the camera off'} aria-pressed={hidden} onClick={onHide} className={cx('size-10', hidden ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{hidden ? <VideoCameraSlash size={19} /> : <VideoCamera size={19} />}</IconButton>}
             <Button kind="danger" className="ml-auto min-h-10" icon={<PhoneDisconnect size={18} weight="fill" aria-hidden />} onClick={onEnd}>{call.phase === 'connected' ? 'End call' : 'Cancel'}</Button>
           </div>
         )}

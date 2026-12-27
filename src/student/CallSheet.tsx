@@ -1,7 +1,7 @@
 import { Microphone, MicrophoneSlash, Phone, PhoneDisconnect, VideoCamera } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Monogram, cx, useTick } from '../ui/kit.tsx';
-import { describe, mediaFlows, mediaProblem, openMedia, type IcePlan, type Media } from '../ui/media.ts';
+import { describe, hasPicture, mediaFlows, micProblem, openMedia, type IcePlan, type Media } from '../ui/media.ts';
 import { runningTime } from '../ui/words.ts';
 import type { RoomProps } from './Room.tsx';
 
@@ -30,7 +30,7 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
     setProblem(null);
     try {
       const plan = await api.post<IcePlan>('/calls/ice');
-      const opened = await openMedia(plan, call.kind === 'video', (state) => {
+      const opened = await openMedia(plan, call.kind === 'video', 'answer', (state) => {
         if (state === 'failed') end(true);
         if (state === 'connected') void mediaFlows(opened.peer).then((flows) => (flows ? api.post(`/calls/${call.id}/connected`).then(refresh) : end(true))).catch(() => undefined);
       });
@@ -41,24 +41,28 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
       await refresh();
     } catch (e) {
       release();
-      setProblem(mediaProblem(e) || t('trouble'));
+      setProblem(t(micProblem(e) ?? 'trouble'));
     }
   };
   if (!call) return null;
   const ringing = call.state === 'ringing' && !streams;
   const video = call.kind === 'video';
+  const mine = !!streams && hasPicture(streams.local);
+  const theirs = !!streams && hasPicture(streams.remote);
   return (
     <div role="dialog" aria-modal="true" aria-label={t('calling', { name: call.from })} className="fixed inset-0 z-40 flex flex-col bg-rail text-white on-dark">
-      {streams && video && <Stream stream={streams.remote} className="absolute inset-0 size-full object-cover" />}
+      {streams && video && <Stream stream={streams.remote} className={cx('absolute inset-0 size-full object-cover', !theirs && 'opacity-0')} />}
       {streams && !video && <Stream stream={streams.remote} audio />}
-      {streams && video && <Stream stream={streams.local} muted className="absolute top-5 right-5 h-32 rounded-lg border border-white/30 object-cover" />}
-      <div className={cx('relative flex flex-1 flex-col items-center gap-4 px-6 pt-20', streams && video && 'justify-end pt-0 pb-4')}>
-        {!(streams && video) && <Monogram name={call.from} size={92} className="bg-white/12 text-white" />}
-        <div className={cx('text-center', streams && video && 'rounded-md bg-rail/80 px-4 py-2')}>
+      {mine && video && <Stream stream={streams.local} muted className="absolute top-5 right-5 h-32 rounded-lg border border-white/30 object-cover" />}
+      <div className={cx('relative flex flex-1 flex-col items-center gap-4 px-6', theirs && video ? 'justify-end pb-4' : mine && video ? 'pt-44' : 'pt-20')}>
+        {!(theirs && video) && <Monogram name={call.from} size={92} className="bg-white/12 text-white" />}
+        <div className={cx('text-center', theirs && video && 'rounded-md bg-rail/80 px-4 py-2')}>
           <p className="text-xl font-[600]">{ringing ? t('calling', { name: call.from }) : call.from}</p>
           <p className="text-rail-soft" role="status">{since ? runningTime((now - since) / 1000) : ringing ? t(video ? 'videoCall' : 'voiceCall') : t('connecting')}</p>
         </div>
         {ringing && call.direct && <p className="max-w-xs text-center text-sm text-rail-soft">{t('directCall')}</p>}
+        {since && video && !theirs && <p className="max-w-xs text-center text-sm text-rail-soft">{t('theirCamera', { name: call.from })}</p>}
+        {streams && video && !mine && <p className="max-w-xs rounded-md bg-rail/80 px-3 py-2 text-center text-sm text-rail-soft">{t('noCamera', { name: call.from })}</p>}
         {problem && <p className="max-w-xs rounded-md bg-stop-tint px-3.5 py-2.5 text-center text-stop" role="alert">{problem}</p>}
       </div>
       <div className="relative flex justify-center gap-4 px-6 pt-4 pb-12">

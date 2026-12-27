@@ -10,20 +10,60 @@ export interface Media {
   stop: () => void;
 }
 
-export function mediaProblem(error: unknown): string {
+/** Why a call has no sound. It is never about the camera, because a call goes on without one. */
+export function micProblem(error: unknown): 'micBlocked' | 'micMissing' | 'micBusy' | null {
   const name = (error as { name?: string })?.name;
-  if (name === 'NotAllowedError') return 'The microphone or camera is blocked. Allow it from the address bar, then try again.';
-  if (name === 'NotFoundError') return 'No microphone or camera was found on this device.';
-  if (name === 'NotReadableError') return 'Another app is using the microphone or camera. Close it, then try again.';
-  return error instanceof Error && error.message ? error.message : 'The call could not start. Please try again.';
+  return name === 'NotAllowedError' ? 'micBlocked' : name === 'NotFoundError' ? 'micMissing' : name === 'NotReadableError' ? 'micBusy' : null;
 }
 
-export async function openMedia(plan: IcePlan, video: boolean, onState: (state: RTCPeerConnectionState) => void): Promise<Media> {
+const DEVICES = { audio: { echoCancellation: true, noiseSuppression: true }, video: { width: { ideal: 960 }, facingMode: 'user' } };
+/** Many office computers have no camera, and a meeting app may be holding it. The call then goes on with sound, and still shows the other side. */
+async function capture(video: boolean): Promise<MediaStream> {
+  if (video) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(DEVICES);
+    } catch {
+      // The browser doesn't say which of the two failed. If sound alone works, it was the camera.
+    }
+  }
+  return navigator.mediaDevices.getUserMedia({ audio: DEVICES.audio });
+}
+/** A headset or a camera can be unplugged, or taken by another app, in the middle of a call. It is opened again as soon as the browser can. */
+function keepOpen(peer: RTCPeerConnection, local: MediaStream): void {
+  const over = () => peer.connectionState === 'closed';
+  const watch = (sender: RTCRtpSender, track: MediaStreamTrack) => { track.onended = () => void reopen(sender, track); };
+  const reopen = async (sender: RTCRtpSender, lost: MediaStreamTrack) => {
+    lost.onended = null;
+    local.removeTrack(lost);
+    const kind = lost.kind as keyof typeof DEVICES;
+    for (; !over(); await new Promise((next) => setTimeout(next, 1500))) {
+      try {
+        const [again] = (await navigator.mediaDevices.getUserMedia({ [kind]: DEVICES[kind] })).getTracks();
+        if (!again) continue;
+        if (over()) return again.stop();
+        again.enabled = lost.enabled;
+        await sender.replaceTrack(again);
+        local.addTrack(again);
+        return watch(sender, again);
+      } catch (e) {
+        // Blocked on purpose. Asking over and over would only be a nuisance.
+        if ((e as Error).name === 'NotAllowedError') return;
+      }
+    }
+  };
+  for (const sender of peer.getSenders()) if (sender.track) watch(sender, sender.track);
+}
+export const hasPicture = (stream: MediaStream) => stream.getVideoTracks().length > 0;
+
+export async function openMedia(plan: IcePlan, video: boolean, side: 'offer' | 'answer', onState: (state: RTCPeerConnectionState) => void): Promise<Media> {
   if (!navigator.mediaDevices) throw new Error('Calls need a secure (https) page.');
-  const local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: video ? { width: { ideal: 960 }, facingMode: 'user' } : false });
+  const local = await capture(video);
   const peer = new RTCPeerConnection({ iceServers: plan.servers, iceTransportPolicy: plan.policy, bundlePolicy: 'max-bundle' });
   const remote = new MediaStream();
   for (const track of local.getTracks()) peer.addTrack(track, local);
+  keepOpen(peer, local);
+  // Whoever calls decides what the call can carry, so a caller without a camera has to ask for the other side's picture.
+  if (video && side === 'offer' && !hasPicture(local)) peer.addTransceiver('video', { direction: 'recvonly' });
   peer.ontrack = (e) => remote.addTrack(e.track);
   peer.onconnectionstatechange = () => onState(peer.connectionState);
   return {
