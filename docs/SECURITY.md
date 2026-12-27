@@ -19,8 +19,9 @@ Every staff request passes the same gate. The data and its log entry are one tra
 | walks away from the desk | It warns, then signs out after 15 minutes with nobody at the keyboard. |
 | changes the log in the database | Every entry is sealed to the one before it with a secret key, so "Check the log" finds the change. |
 | withdraws consent while a message is waiting | The message is stopped at the moment of sending. The number isn't even read. |
+| tries any of this | The manager and IT see who tried what, when and from which browser. One click removes that browser or signs the person out everywhere. |
 
-**How it is stored.** Each office has its own database. Phone numbers and email addresses are encrypted (AES-256-GCM) with a key kept outside it, and only the message gateway opens one, for the moment of sending. Passwords are hashed with scrypt and always need a second step: a passkey, or a one-time code from IT.
+**How it is stored.** Each office has its own database. Phone numbers and email addresses are encrypted (AES-256-GCM) with a key kept outside it, and only the message gateway opens one, for the moment of sending. Passwords are hashed with scrypt and always need a second step: a passkey, or a one-time code from IT. Students use a separate address, and their link works once, for 30 minutes. Pages run no foreign scripts (CSP), and provider callbacks are signed.
 
 **Built around the DPDP Act.** Consent is asked per channel and per university, and saved with its wording, version and time. A student withdraws it with one tap, or deletes everything about them. A university gets only the fields it needs. Backups keep a copy for up to 30 days. The full rules start on 13 May 2027, and a lawyer must confirm compliance before real use.
 
