@@ -27,8 +27,10 @@ export class StaffApi {
   async raw(method: 'GET' | 'POST', path: string, data?: unknown, change: { proof?: string | null; body?: string } = {}): Promise<Outcome> {
     const url = new URL(path, location.origin);
     const body = method === 'POST' ? JSON.stringify(data ?? {}) : '';
-    const proof = change.proof === undefined ? await sign(this.identity, { method, url, body, sid: this.sid, at: serverNow() }) : change.proof;
-    const headers: Record<string, string> = { 'x-workspace': this.workspace, 'x-session': this.sid, 'x-device': this.identity.device ?? '' };
+    // Only staff routes belong to a session. The others are proved by the browser alone.
+    const sid = url.pathname.startsWith('/api/staff/') ? this.sid : '';
+    const proof = change.proof === undefined ? await sign(this.identity, { method, url, body, sid, at: serverNow() }) : change.proof;
+    const headers: Record<string, string> = { 'x-workspace': this.workspace, 'x-session': sid, 'x-device': this.identity.device ?? '' };
     if (proof) headers['dpop'] = proof;
     if (method === 'POST') headers['content-type'] = 'application/json';
     let response: Response;

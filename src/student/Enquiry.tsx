@@ -9,6 +9,8 @@ import { Page } from './Page.tsx';
 import { speak, type Word } from './words.ts';
 
 interface Form { demo: boolean; universities: Array<{ id: string; name: string; city: string }> }
+/** Made-up people for test pages. Numbers that start with 5 are nobody's mobile in India. */
+const SAMPLES: Array<[string, string, CourseId]> = [['Ritika Bansal', 'रितिका बंसल', 'mba'], ['Omkar Desai', 'ओंकार देसाई', 'mca'], ['Harleen Gill', 'हरलीन गिल', 'mcom'], ['Aditya Rane', 'आदित्य राणे', 'mba'], ['Sneha Pillai', 'स्नेहा पिल्लै', 'ma']];
 type Problem = Partial<Record<'name' | 'mobile' | 'course' | 'who' | 'consent', Word>>;
 
 /** One form for the website, the desk code and the desk tablet. Two minutes, one hand. */
@@ -39,10 +41,15 @@ export function Enquiry({ workspace, desk }: { workspace: string; desk: boolean 
   const set = (patch: Partial<typeof v>) => { setV({ ...v, ...patch }); setProblem({}); };
   function again() { setV({ ...blank, language: page }); setSubmissionId(crypto.randomUUID()); setThanks(false); }
 
+  // The consent box stays empty. Agreeing is for the person, even on a test page.
+  const fill = () => {
+    const [en, hi, course] = SAMPLES[Math.floor(Math.random() * SAMPLES.length)]!;
+    set({ name: page === 'hi' ? hi : en, mobile: `5${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}`, course, ledBy: 'self' });
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const found: Problem = {
-      ...(v.name.trim().length < 2 && { name: 'needName' }), ...(!normaliseIndianMobile(v.mobile) && { mobile: 'needMobile' }), ...(!v.course && { course: 'needCourse' }),
+      ...(v.name.trim().length < 2 && { name: 'needName' }), ...(!normaliseIndianMobile(v.mobile, form?.demo) && { mobile: 'needMobile' }), ...(!v.course && { course: 'needCourse' }),
       ...(!v.ledBy && { who: 'needWho' }), ...(!v.consent && { consent: 'needConsent' }),
     } as Problem;
     setProblem(found);
@@ -67,7 +74,7 @@ export function Enquiry({ workspace, desk }: { workspace: string; desk: boolean 
     <Page language={page} onLanguage={(l) => { setPage(l); set({ language: l }); }} demo={form.demo}>
       <h1 className="text-2xl font-[620]">{t('title')}</h1>
       <p className="mt-2 text-soft">{t(desk ? 'introDesk' : 'intro')}</p>
-      {form.demo && <p className="mt-4 rounded-md bg-due-tint px-3 py-2 text-sm text-due">{t('sample')}</p>}
+      {form.demo && <div className="mt-4 flex items-center gap-3 rounded-md bg-due-tint px-3 py-2 text-sm text-due"><span className="flex-1">{t('sample')}</span><Button size="sm" className="min-h-10" onClick={fill}>{t('fill')}</Button></div>}
       <form ref={top} noValidate onSubmit={submit} className="mt-6 space-y-5">
         <div data-field="name"><Field label={t('name')} error={problem.name && t(problem.name)}>{(id, by) => <input id={id} aria-describedby={by} aria-invalid={!!problem.name || undefined} className="field min-h-12" autoComplete="name" maxLength={80} value={v.name} onChange={(e) => set({ name: e.target.value })} />}</Field></div>
         <div data-field="mobile"><Field label={t('mobile')} error={problem.mobile && t(problem.mobile)} hint={<span className="flex items-start gap-1.5"><LockKey size={15} className="mt-0.5 shrink-0 text-leaf" aria-hidden /> {t('mobileHint')}</span>}>{(id, by) => <input id={id} aria-describedby={by} aria-invalid={!!problem.mobile || undefined} className="field min-h-12" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={16} value={v.mobile} onChange={(e) => set({ mobile: e.target.value })} />}</Field></div>

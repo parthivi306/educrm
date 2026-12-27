@@ -48,14 +48,14 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
   const ringing = call.state === 'ringing' && !streams;
   const video = call.kind === 'video';
   return (
-    <div role="dialog" aria-modal="true" aria-label={`${call.from} ${t('calling')}`} className="fixed inset-0 z-40 flex flex-col bg-rail text-white on-dark">
+    <div role="dialog" aria-modal="true" aria-label={t('calling', { name: call.from })} className="fixed inset-0 z-40 flex flex-col bg-rail text-white on-dark">
       {streams && video && <Stream stream={streams.remote} className="absolute inset-0 size-full object-cover" />}
       {streams && !video && <Stream stream={streams.remote} audio />}
       {streams && video && <Stream stream={streams.local} muted className="absolute top-5 right-5 h-32 rounded-lg border border-white/30 object-cover" />}
       <div className={cx('relative flex flex-1 flex-col items-center gap-4 px-6 pt-20', streams && video && 'justify-end pt-0 pb-4')}>
         {!(streams && video) && <Monogram name={call.from} size={92} className="bg-white/12 text-white" />}
         <div className={cx('text-center', streams && video && 'rounded-md bg-rail/80 px-4 py-2')}>
-          <p className="text-xl font-[600]">{call.from}{ringing && ` ${t('calling')}`}</p>
+          <p className="text-xl font-[600]">{ringing ? t('calling', { name: call.from }) : call.from}</p>
           <p className="text-rail-soft" role="status">{since ? runningTime((now - since) / 1000) : ringing ? t(video ? 'videoCall' : 'voiceCall') : t('connecting')}</p>
         </div>
         {problem && <p className="max-w-xs rounded-md bg-stop-tint px-3.5 py-2.5 text-center text-stop" role="alert">{problem}</p>}
@@ -80,9 +80,9 @@ export function PhoneRinging({ api, session, t, refresh }: RoomProps) {
   useEffect(() => { if (on) setSince((s) => s ?? Date.now()); }, [on]);
   const tell = (path: string, body: unknown = {}) => void api.post(`/calls/${call.id}/${path}`, body).catch(() => undefined).then(refresh);
   return (
-    <section aria-label="Sample phone call" className="flex items-center gap-3 bg-rail px-4 py-3 text-white on-dark">
+    <section aria-label={t('simulatedCall')} className="flex items-center gap-3 bg-rail px-4 py-3 text-white on-dark">
       <Phone size={24} weight="fill" className={cx('text-marigold', !on && 'animate-pulse-slow')} aria-hidden />
-      <div className="min-w-0 flex-1"><b className="block">EduCRM office</b><span className="text-sm text-rail-soft" role="status">{on ? runningTime((now - (since ?? now)) / 1000) : 'Simulated phone call'}</span></div>
+      <div className="min-w-0 flex-1"><b className="block">{t('office')}</b><span className="text-sm text-rail-soft" role="status">{on ? runningTime((now - (since ?? now)) / 1000) : t('simulatedCall')}</span></div>
       <Button kind="danger" size="sm" className="min-h-10" onClick={() => tell('end')}>{t(on ? 'endCall' : 'reject')}</Button>
       {!on && <Button kind="due" size="sm" className="min-h-10" onClick={() => tell('answer', { sdp: null })}>{t('answer')}</Button>}
     </section>

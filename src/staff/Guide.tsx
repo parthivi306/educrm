@@ -1,4 +1,4 @@
-import { ArrowSquareOut, CheckCircle, Clock, DeviceMobile, FlagCheckered, Lightning, ShieldCheck, WarningOctagon, X } from '@phosphor-icons/react';
+import { ArrowSquareOut, CheckCircle, Clock, DeviceMobile, FlagCheckered, Lightning, ShieldCheck, UserPlus, WarningOctagon, WhatsappLogo, X } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
@@ -9,6 +9,7 @@ import { TransportTag } from '../ui/channels.tsx';
 import { serverNow, useOfficeNow } from '../ui/clock.ts';
 import { Button, IconButton, cx, useDo, useToast } from '../ui/kit.tsx';
 import { Qr } from '../ui/Qr.tsx';
+import { firstName } from '../ui/words.ts';
 import { sign } from './lib/identity.ts';
 import type { Outcome, StaffApi } from './lib/api.ts';
 import { useSession } from './lib/session.tsx';
@@ -26,6 +27,7 @@ export default function Guide({ onClose }: { onClose: () => void }) {
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-paper py-2.5 pr-2.5 pl-5"><h2 className="text-lg">Guide for reviewers</h2><IconButton label="Close the guide" onClick={onClose}><X size={18} /></IconButton></header>
       <Part icon={<FlagCheckered size={19} />} title="Worth trying" open><Steps role={me.role} hero={tools?.hero} /></Part>
       <Part icon={<DeviceMobile size={19} />} title="Be the student" open={me.role === 'counsellor'}><StudentSide /></Part>
+      <Part icon={<UserPlus size={19} />} title="Bring in somebody new" open={me.role === 'counsellor'}><Newcomers /></Part>
       <Part icon={<Clock size={19} />} title="Move the office clock"><OfficeClock tools={tools} /></Part>
       <Part icon={<ShieldCheck size={19} />} title="Try to break in">{tools && <Attacks tools={tools} />}</Part>
       <Part icon={<Lightning size={19} />} title="Make a message provider fail">{tools && <Provider mood={tools.nextSend} />}</Part>
@@ -52,7 +54,8 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'He asked for a call “kal shaam 5 baje”. Press Add 5:00 pm and it becomes the next step.' },
     { text: 'Press Call, Phone call, then Pick up. Afterwards, record what you agreed.' },
     { text: 'Schedule a WhatsApp message for later. As Aarav, stop WhatsApp under My choices. Move the clock on: the message is blocked and the number is never read.' },
-    { text: 'Fill in the enquiry form as a new student. A counsellor has five minutes to accept, or the student moves on.' },
+    { text: 'Bring in somebody new, below. A counsellor has five minutes to accept, or the student moves on.' },
+    { text: 'Send the enquiry form twice with one phone number and two names. You decide: same person, or a family sharing a phone.' },
   ],
   lead: [
     { text: 'Tenzin has nobody. Give Tenzin to someone who speaks Hindi.' },
@@ -89,19 +92,43 @@ function Steps({ role, hero }: { role: Role; hero: string | undefined }) {
 
 function StudentSide() {
   const { api, me } = useSession();
-  const [link, setLink] = useState<string | null>(null);
+  const queries = useQueryClient();
+  const [path] = useLocation();
+  const [link, setLink] = useState<{ url: string; name: string } | null>(null);
   const { busy, error, run } = useDo();
-  const make = () => api.tell<{ link: string }>('/demo/student', { studentId: null });
+  // Whoever is open on the screen, or Aarav.
+  const id = /\/(?:today|students|team)\/([^/]+)$/.exec(path)?.[1];
+  const shown = id ? queries.getQueryData<StudentRecord>(['student', id])?.student : undefined;
+  const name = shown ? firstName(shown.name) : 'Aarav';
+  const make = async () => ({ url: (await api.tell<{ link: string }>('/demo/student', { studentId: shown?.id ?? null })).link, name });
   const phone = me.studentOrigin.startsWith('https:');
   return (
     <div className="space-y-3">
-      <p>Aarav's private page works like the link a student receives. Put it next to this window and answer from there.</p>
+      <p>{name}'s private page works like the link a student receives. Put it next to this window and answer from there.</p>
       <div className="flex flex-wrap gap-2">
-        <Button kind="primary" busy={busy} icon={<ArrowSquareOut size={17} aria-hidden />} onClick={() => void run(async () => { const tab = window.open('about:blank', 'student', 'popup,width=430,height=860'); const { link } = await make(); if (tab) { tab.opener = null; tab.location.replace(link); } else setLink(link); })}>Open Aarav's page</Button>
-        {phone && <Button busy={busy} onClick={() => void run(async () => setLink((await make()).link))}>Show a code for my phone</Button>}
-        <Button onClick={() => void window.open(`${me.studentOrigin}/e/${api.workspace}`, '_blank', 'noopener')}>New enquiry</Button>
+        <Button kind="primary" busy={busy} icon={<ArrowSquareOut size={17} aria-hidden />} onClick={() => void run(async () => { const tab = window.open('about:blank', 'student', 'popup,width=430,height=860'); try { const made = await make(); if (tab) { tab.opener = null; tab.location.replace(made.url); } else setLink(made); } catch (e) { tab?.close(); throw e; } })}>Open {name}'s page</Button>
+        {phone && <Button busy={busy} onClick={() => void run(async () => setLink(await make()))}>Show a code for my phone</Button>}
       </div>
-      {link && (phone ? <div className="flex items-center gap-4"><Qr value={link} size={150} label="QR code for Aarav's private page" /><p className="text-sm text-soft">Works once, for 30 minutes.</p></div> : <a className="text-leaf underline [overflow-wrap:anywhere]" href={link} target="_blank" rel="noreferrer">Open the private page</a>)}
+      {link && (phone ? <div className="flex items-center gap-4"><Qr value={link.url} size={150} label={`QR code for ${link.name}'s private page`} /><p className="text-sm text-soft">Opens {link.name}'s page. Works once, for 30 minutes.</p></div> : <a className="text-leaf underline [overflow-wrap:anywhere]" href={link.url} target="_blank" rel="noreferrer">Open {link.name}'s private page</a>)}
+      {error && <p className="text-sm text-stop" role="alert">{error.message}</p>}
+    </div>
+  );
+}
+
+/** Two ways a new person arrives: they fill in the form, or they simply write. */
+function Newcomers() {
+  const { api, me } = useSession();
+  const queries = useQueryClient();
+  const [came, setCame] = useState<{ name: string; owner: string | null } | null>(null);
+  const { busy, error, run } = useDo();
+  const write = () => void run(async () => setCame(await api.tell<{ name: string; owner: string | null }>('/demo/stranger', { channel: 'whatsapp' }))).then(() => queries.invalidateQueries());
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <Button icon={<ArrowSquareOut size={17} aria-hidden />} onClick={() => void window.open(`${me.studentOrigin}/e/${api.workspace}`, '_blank', 'noopener')}>Open the enquiry form</Button>
+        <Button busy={busy} icon={<WhatsappLogo size={17} aria-hidden />} onClick={write}>An unknown number writes on WhatsApp</Button>
+      </div>
+      {came && <p className="rounded-md bg-leaf-wash px-3 py-2 text-sm" role="status"><b>{came.name}</b> wrote. {came.owner ? `${came.owner} speaks their language and has the most room, so ${firstName(came.owner)} was asked first.` : 'Nobody is free right now, so the team lead sees them.'} Only WhatsApp is allowed until they agree to more.</p>}
       {error && <p className="text-sm text-stop" role="alert">{error.message}</p>}
     </div>
   );

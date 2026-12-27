@@ -23,7 +23,7 @@ export interface Provider {
 /** What a provider reports back, whoever it is. */
 export type ProviderReport =
   | { type: 'status'; eventId: string; ref: string; state: 'delivered' | 'failed'; reason?: string }
-  | { type: 'message'; eventId: string; channel: Channel; from: string; text: string; fetchEmail?: string };
+  | { type: 'message'; eventId: string; channel: 'whatsapp' | 'sms' | 'email'; from: string; /** The sender's own profile name, if the provider passes one on. */ name?: string | null; text: string; fetchEmail?: string };
 
 const TIMEOUT = 10_000;
 
@@ -157,7 +157,8 @@ export function readCallback(ctx: Ctx, provider: string, url: string, headers: H
       return state ? [{ type: 'status', eventId: `${ref}:${status}`, ref, state }] : [];
     }
     const from = params.get('From') ?? '';
-    return [{ type: 'message', eventId: ref, channel: from.startsWith('whatsapp:') ? 'whatsapp' : 'sms', from: from.replace('whatsapp:', ''), text: params.get('Body') ?? '' }];
+    const files = Number(params.get('NumMedia') ?? 0) > 0;
+    return [{ type: 'message', eventId: ref, channel: from.startsWith('whatsapp:') ? 'whatsapp' : 'sms', from: from.replace('whatsapp:', ''), name: params.get('ProfileName'), text: params.get('Body') || (files ? '[Photo or file. It was not downloaded.]' : '') }];
   }
   if (provider === 'resend' && ctx.env.RESEND_WEBHOOK_SECRET) {
     const id = headers.get('svix-id') ?? '';
@@ -169,7 +170,7 @@ export function readCallback(ctx: Ctx, provider: string, url: string, headers: H
     const event = JSON.parse(raw) as { type: string; data: { email_id: string; from?: string } };
     const state = event.type === 'email.delivered' ? 'delivered' : event.type === 'email.bounced' || event.type === 'email.failed' ? 'failed' : null;
     if (state) return [{ type: 'status', eventId: id, ref: event.data.email_id, state }];
-    if (event.type === 'email.received') return [{ type: 'message', eventId: id, channel: 'email', from: /<([^>]+)>/.exec(event.data.from ?? '')?.[1] ?? event.data.from ?? '', text: '', fetchEmail: event.data.email_id }];
+    if (event.type === 'email.received') return [{ type: 'message', eventId: id, channel: 'email', from: /<([^>]+)>/.exec(event.data.from ?? '')?.[1] ?? event.data.from ?? '', name: /^([^<]+)</.exec(event.data.from ?? '')?.[1] ?? null, text: '', fetchEmail: event.data.email_id }];
     return [];
   }
   return null;

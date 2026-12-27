@@ -68,6 +68,7 @@
   :lang(hi) { line-height: 1.6; }
   h1, h2, h3, h4 { font-weight: 600; text-wrap: balance; }
   h1 { letter-spacing: -0.012em; }
+  p { text-wrap: pretty; }
   b, strong { font-weight: 600; }
   button, select, summary { cursor: pointer; }
   button:disabled, select:disabled { cursor: not-allowed; }

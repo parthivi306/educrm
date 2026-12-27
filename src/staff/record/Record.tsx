@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Headset, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Headset, IdentificationCard, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
@@ -8,20 +8,20 @@ import { clockTime, dayAndTime } from '../../shared/time.ts';
 import { CHANNEL_ICON } from '../../ui/channels.tsx';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { ApiError, Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
-import { courseName, firstName } from '../../ui/words.ts';
+import { channelVia, courseName, firstName } from '../../ui/words.ts';
 import { newClientId } from '../lib/api.ts';
 import { useCalls } from '../lib/calls.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord, TimelineEvent } from '../lib/types.ts';
 import { Composer } from './Composer.tsx';
-import { CloseDialog, OutcomeDialog, ReopenDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
+import { CloseDialog, DetailsDialog, OutcomeDialog, ReopenDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
 import { Panel } from './Panel.tsx';
 import { ProgrammesDialog } from './ProgrammesDialog.tsx';
 import { ReassignDialog } from './ReassignDialog.tsx';
-import { TimelineItem, channelsIn, dayLabel } from './TimelineItem.tsx';
+import { DayLine, TimelineItem, channelsIn, dayLabel } from './TimelineItem.tsx';
 import { When } from './When.tsx';
 
-type Open = 'outcome' | 'programmes' | 'note' | 'visit' | 'close' | 'reopen' | 'step' | 'reassign' | null;
+type Open = 'outcome' | 'programmes' | 'details' | 'note' | 'visit' | 'close' | 'reopen' | 'step' | 'reassign' | null;
 
 export function Record({ id, onBack }: { id: string; onBack: () => void }) {
   const { api, live } = useSession();
@@ -47,7 +47,7 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
   }
   if (!data) return <Bones rows={7} className="p-6" />;
   const close = () => setOpen(null);
-  const panel = <Panel record={data} onOutcome={() => setOpen('outcome')} onProgrammes={() => setOpen('programmes')} />;
+  const panel = <Panel record={data} onOutcome={() => setOpen('outcome')} onProgrammes={() => setOpen('programmes')} onDetails={() => setOpen('details')} />;
   return (
     <div className="flex h-full min-w-0">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -65,6 +65,7 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
       )}
       {open === 'outcome' && <OutcomeDialog record={data} onClose={close} />}
       {open === 'programmes' && <ProgrammesDialog record={data} onClose={close} />}
+      {open === 'details' && <DetailsDialog record={data} onClose={close} onPassed={onBack} />}
       {(open === 'note' || open === 'visit') && <TextDialog record={data} kind={open} onClose={close} />}
       {open === 'close' && <CloseDialog record={data} onClose={close} />}
       {open === 'reopen' && <ReopenDialog record={data} onClose={close} />}
@@ -100,7 +101,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
     if (!channel) throw new ApiError(422, 'none', `${name} has stopped every channel a link could be sent on.`);
     await api.post(`/students/${student.id}/messages`, { clientId: newClientId(), channel, body: '', template: 'open_link', sendAt: null });
     void queries.invalidateQueries({ queryKey: ['student', student.id] });
-    toast(`Private link sent by ${CHANNELS[channel]}. It works once, for 30 minutes.`);
+    toast(`Private link sent ${channelVia(channel)}. It works once, for 30 minutes.`);
   });
 
   return (
@@ -135,6 +136,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
           {(mine || can(me.role, 'student.reassign')) && (
             <Menu label="More actions" className="inline-flex size-[38px] items-center justify-center rounded-md border border-edge bg-white hover:border-leaf" trigger={<DotsThree size={20} weight="bold" aria-hidden />}
               items={[
+                ...(mine && !closed ? [{ label: 'Correct the details', icon: <IdentificationCard size={18} />, onPick: () => onOpen('details') }] : []),
                 ...(mine ? [{ label: 'Add a note', icon: <NotePencil size={18} />, onPick: () => onOpen('note') }, { label: 'Log an office visit', icon: <DoorOpen size={18} />, onPick: () => onOpen('visit') }] : []),
                 ...(can(me.role, 'student.reassign') && !closed ? [{ label: 'Move to someone else', icon: <UserSwitch size={18} />, onPick: () => onOpen('reassign') }] : []),
                 ...(mine ? [null, closed ? { label: 'Reopen', icon: <ArrowCounterClockwise size={18} />, onPick: () => onOpen('reopen') } : { label: 'Close this student', icon: <XCircle size={18} />, danger: true, onPick: () => onOpen('close') }] : []),
@@ -267,7 +269,7 @@ function Conversation({ record }: { record: StudentRecord }) {
                 const head = label !== day;
                 day = label;
                 return [
-                  head && <li key={`d${e.id}`} className="my-2 flex items-center gap-3 text-sm text-soft first:mt-0" role="separator"><span className="font-[560]">{label}</span><span className="h-px flex-1 bg-line" /></li>,
+                  head && <DayLine key={`d${e.id}`}>{label}</DayLine>,
                   <TimelineItem key={e.id} event={e} student={name} now={now} last={i === shown.length - 1} tools={writes && e.actionId ? { busy: tools.busy, cancel: (a) => void tools.change(`/messages/${a}/cancel`, {}, 'Message cancelled'), release: (a) => void tools.change(`/messages/${a}/release`, {}, 'Message released') } : undefined} />,
                 ];
               })}
@@ -309,10 +311,11 @@ function SuggestionStrip({ record }: { record: StudentRecord }) {
     <div className="border-t border-due-line bg-due-tint px-4 py-2.5 sm:px-5" role="region" aria-label="Suggested next step">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-64">
-          <div>
-            {s.kind === 'no_calls' ? <b>{name} asked for no calls.</b> : s.at ? <><b>{name} asked for a call: {dayAndTime(s.at, record.now)}</b>{withWhom && <b>,{withWhom}</b>}{record.step && <span className="text-ink/80">. It replaces the current next step.</span>}</> : s.ask === 'am_or_pm' ? <b>{name} asked for a call{withWhom}. Morning or evening?</b> : <b>{name} asked for a call{withWhom}. When?</b>}
-          </div>
-          <div className="truncate text-sm text-due">“{s.phrase}”<span className="text-soft"> Found by fixed rules, not by AI.</span></div>
+          <b className="block">
+            {s.kind === 'no_calls' ? `${name} asked for no calls` : s.at ? `${name} asked for a call: ${dayAndTime(s.at, record.now)}${withWhom && `,${withWhom}`}` : s.ask === 'am_or_pm' ? `${name} asked for a call${withWhom}. Morning or evening?` : `${name} asked for a call${withWhom}. When?`}
+          </b>
+          <div className="truncate text-sm text-due" title={s.phrase}>“{s.phrase}”</div>
+          <div className="text-sm text-soft">Found by fixed rules, not by AI.{s.kind === 'callback' && record.step ? ' Adding it replaces the current next step.' : ''}</div>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {s.kind === 'no_calls' ? <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, 'Calls switched off')}>Stop calls</Button>

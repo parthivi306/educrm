@@ -8,18 +8,22 @@ import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, Field, Menu, Monogram, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { courseName, firstName, plural } from '../../ui/words.ts';
 import { useSession } from '../lib/session.tsx';
-import type { StuckStudent, TeamPerson, TeamView } from '../lib/types.ts';
+import type { StuckStudent, TeamPerson, TeamView, Trouble } from '../lib/types.ts';
 import { Record } from '../record/Record.tsx';
 import { ReassignDialog } from '../record/ReassignDialog.tsx';
 import { When, quickTimes } from '../record/When.tsx';
 import { ReviewRow } from './Today.tsx';
+
+/** Nobody is looking after these students right now. */
+const URGENT = new Set<Trouble>(['unassigned', 'left', 'waiting']);
 
 /** Why this student is on the lead's screen, in one sentence. */
 function trouble(s: StuckStudent, now: number): string {
   const who = s.owner ? firstName(s.owner) : 'someone';
   if (s.trouble === 'unassigned') return `${s.why ?? 'Nobody has this student'}. Waiting ${duration(now - s.since)}`;
   if (s.trouble === 'waiting') return `Waiting ${duration(s.wait)} for ${who} to reply`;
-  if (s.trouble === 'missed') return `${who} missed them ${s.missed} times. Next try ${s.due ? dayAndTime(s.due, now) : 'not set'}`;
+  if (s.trouble === 'left') return `${who} no longer has an account. ${s.wait ? `Waiting ${duration(s.wait)} for a reply` : 'Nobody can answer them'}`;
+  if (s.trouble === 'missed') return `No answer ${s.missed} times. ${s.due ? `${who}'s next try ${s.due < now ? 'was due' : 'is'} ${dayAndTime(s.due, now)}` : 'No next try is set'}`;
   if (s.trouble === 'overdue') return `${who}'s follow-up was due ${s.due ? dayAndTime(s.due, now) : 'earlier'}`;
   return `A scheduled message waits for ${who} to review`;
 }
@@ -42,18 +46,18 @@ export default function Team({ id }: { id?: string }) {
         <section aria-labelledby="stuck">
           <h1 id="stuck" className="text-xl">{data.stuck.length ? `${plural(data.stuck.length, 'student')} ${data.stuck.length === 1 ? 'needs' : 'need'} you` : 'Nobody is stuck'}</h1>
           <p className="text-soft">{data.team} team, {plural(data.open, 'open student')}. The most urgent come first.</p>
-          {data.reviews.length > 0 && <div className="mt-4 max-w-md">{data.reviews.map((r) => <ReviewRow key={r.id} review={r} />)}</div>}
+          {data.reviews.length > 0 && <div className="mt-4 max-w-md">{data.reviews.map((r) => <ReviewRow key={r.id} review={r} onAnswered={(student, helps) => helps && go(`${base}/team/${student}`)} />)}</div>}
           {data.stuck.length === 0 ? <Empty icon={<CheckCircle size={34} weight="fill" />} title="Everyone has been answered in time">Students appear here after 15 minutes without a reply, after three missed follow-ups, or when nobody has accepted them.</Empty> : (
             <ul className="mt-4 divide-y divide-line border-y border-line">
               {data.stuck.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-                  <span className={cx('w-1 self-stretch rounded-full', s.trouble === 'unassigned' || s.trouble === 'waiting' ? 'bg-due' : 'bg-marigold')} aria-hidden />
+                  <span className={cx('w-1 self-stretch rounded-full', URGENT.has(s.trouble) ? 'bg-due' : 'bg-marigold')} aria-hidden />
                   <div className="min-w-0 flex-1 basis-60">
                     <button type="button" className="text-left text-base font-[600] hover:underline" onClick={() => go(`${base}/team/${s.id}`)}>{s.name}</button>
-                    <div className={s.trouble === 'unassigned' || s.trouble === 'waiting' ? 'text-due' : ''}>{trouble(s, now)}</div>
+                    <div className={URGENT.has(s.trouble) ? 'text-due' : ''}>{trouble(s, now)}</div>
                     <div className="text-sm text-soft">{courseName(s.course)}, {LANGUAGES[s.language]}</div>
                   </div>
-                  <div className="flex gap-2"><Button size="sm" kind="quiet" onClick={() => go(`${base}/team/${s.id}`)}>Open</Button><Button size="sm" kind={s.trouble === 'unassigned' ? 'primary' : 'plain'} onClick={() => setMoving(s)}>{s.ownerId ? 'Move' : 'Give to someone'}</Button></div>
+                  <div className="flex gap-2"><Button size="sm" kind="quiet" onClick={() => go(`${base}/team/${s.id}`)}>Open</Button><Button size="sm" kind={s.trouble === 'unassigned' || s.trouble === 'left' ? 'primary' : 'plain'} onClick={() => setMoving(s)}>{s.ownerId ? 'Move' : 'Give to someone'}</Button></div>
                 </li>
               ))}
             </ul>

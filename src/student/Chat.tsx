@@ -2,12 +2,12 @@ import { PaperPlaneRight, PhoneSlash, Phone as PhoneIcon, ShieldCheck, VideoCame
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findContacts } from '../shared/contacts.ts';
 import { SHARE_FIELDS, type ShareField } from '../shared/domain.ts';
-import { clockTime, dayName, fullDate } from '../shared/time.ts';
+import { clockTime, fullDate } from '../shared/time.ts';
 import { Button, cx, rupees, useDo } from '../ui/kit.tsx';
 import { courseName, listed, talkTime } from '../ui/words.ts';
 import type { StudentSession } from './api.ts';
 import { Failed, type RoomProps } from './Room.tsx';
-import { fieldName } from './words.ts';
+import { dayIn, fieldName } from './words.ts';
 
 type Message = StudentSession['messages'][number];
 
@@ -40,8 +40,8 @@ export function Chat({ api, session, language, t, refresh, now, onChoices }: Roo
         <div className="flex min-h-full flex-col justify-end gap-2">
           <p className="mx-auto mb-2 max-w-[36ch] text-center text-sm text-soft">{t(enquired ? 'hello' : 'welcomeBack', { name: session.firstName })}</p>
           {session.messages.map((m) => {
-            const label = dayName(m.at, now);
-            const head = label !== day && label !== 'Today';
+            const label = dayIn(language, m.at, now);
+            const head = label !== day && label !== dayIn(language, now, now);
             day = label;
             return <div key={m.id} className="contents">{head && <p className="my-1 text-center text-sm text-soft">{label}</p>}<Bubble m={m} session={session} language={language} t={t} api={api} refresh={refresh} onChoices={onChoices} /></div>;
           })}
@@ -110,7 +110,7 @@ function Bubble({ m, session, language, t, api, refresh, onChoices }: { m: Messa
     const missed = m.data['state'] === 'missed';
     const Icon = missed ? PhoneSlash : m.data['callKind'] === 'video' ? VideoCamera : PhoneIcon;
     if (!talked && !missed) return null;
-    return <p className="mx-auto flex items-center gap-1.5 rounded-md bg-well px-3 py-1.5 text-sm text-soft"><Icon size={16} aria-hidden /> {missed ? `${t('missedCall')} ${m.by ?? ''}` : `${t(m.data['callKind'] === 'video' ? 'videoCall' : 'voiceCall')}, ${talkTime(talked)}`}{time}</p>;
+    return <p className="mx-auto flex items-center gap-1.5 rounded-md bg-well px-3 py-1.5 text-sm text-soft"><Icon size={16} aria-hidden /> {missed ? t('missedCall', { name: m.by ?? '' }) : `${t(m.data['callKind'] === 'video' ? 'videoCall' : 'voiceCall')}, ${talkTime(talked)}`}{time}</p>;
   }
   return null;
 }

@@ -1,4 +1,5 @@
 import type { Language } from '../shared/domain.ts';
+import { clockTime, dayName, istParts } from '../shared/time.ts';
 
 /** Every sentence a student can see, in both languages, side by side. */
 const TEXT = {
@@ -25,6 +26,7 @@ const TEXT = {
   send: ['Ask for help', 'मदद माँगें'],
   sending: ['Sending', 'भेज रहे हैं'],
   sample: ['Test page. Please use a made-up name and number.', 'यह टेस्ट पेज है। कृपया नकली नाम और नंबर डालें।'],
+  fill: ['Fill it in for me', 'मेरे लिए भर दें'],
   thanksDesk: ['Thank you. Please take a seat, a counsellor will call your name.', 'धन्यवाद। कृपया बैठिए, काउंसलर आपका नाम पुकारेंगे।'],
   nextVisitor: ['Next visitor', 'अगले विज़िटर'],
   check: ['Please check the marked fields.', 'कृपया निशान वाली जगहें देखें।'],
@@ -38,8 +40,8 @@ const TEXT = {
   choices: ['My choices', 'मेरी पसंद'],
   phone: ['Sample phone', 'सैंपल फ़ोन'],
   finding: ['Finding the right counsellor for you', 'आपके लिए सही काउंसलर ढूँढ रहे हैं'],
-  withYou: ['is helping you', 'आपकी मदद कर रहे हैं'],
-  shut: ['The office opens', 'ऑफ़िस खुलेगा'],
+  withYou: ['{name} is helping you', 'काउंसलर: {name}'],
+  shut: ['The office opens {when}', 'ऑफ़िस {when} खुलेगा'],
   hello: ['Thanks, {name}. Your enquiry is with us. Write here any time, and the counsellor will reply in this chat.', 'धन्यवाद {name}। आपकी पूछताछ हमें मिल गई है। यहाँ कभी भी लिखें, काउंसलर इसी चैट में जवाब देंगे।'],
   welcomeBack: ['Hello {name}. This is your private page. Messages from now on appear here.', 'नमस्ते {name}। यह आपका निजी पेज है। अब से मैसेज यहाँ दिखेंगे।'],
   write: ['Write a message', 'मैसेज लिखें'],
@@ -51,8 +53,7 @@ const TEXT = {
   sessionWord: ['Session', 'सेशन'],
   checkedOn: ['Approval record checked', 'मान्यता की जाँच'],
   notChecked: ['Approval not checked yet. Ask your counsellor.', 'मान्यता की जाँच बाकी है। काउंसलर से पूछें।'],
-  callOver: ['Call', 'कॉल'],
-  missedCall: ['Missed call from', 'मिस्ड कॉल:'],
+  missedCall: ['Missed call from {name}', 'मिस्ड कॉल: {name}'],
   // Choices
   mayContact: ['How may we contact you?', 'हम आपसे कैसे संपर्क करें?'],
   mayContactNote: ['Changes work at once, even for messages already scheduled.', 'बदलाव तुरंत लागू होता है, पहले से तय मैसेज पर भी।'],
@@ -87,7 +88,9 @@ const TEXT = {
   left: ['Your private page is closed', 'आपका निजी पेज बंद हो गया'],
   leftNote: ['Ask your counsellor for a new link when you want to come back.', 'दोबारा आने के लिए काउंसलर से नया लिंक माँगें।'],
   // Calls
-  calling: ['is calling', 'कॉल कर रहे हैं'],
+  calling: ['{name} is calling', '{name} का कॉल'],
+  office: ['EduCRM office', 'EduCRM ऑफ़िस'],
+  simulatedCall: ['Simulated phone call', 'टेस्ट के लिए नकली कॉल'],
   videoCall: ['Video call', 'वीडियो कॉल'],
   voiceCall: ['Voice call', 'वॉइस कॉल'],
   answer: ['Answer', 'उठाएँ'],
@@ -101,12 +104,30 @@ const TEXT = {
   linkUsed: ['This link has already been used', 'यह लिंक इस्तेमाल हो चुका है'],
   linkUsedNote: ['It works once, so nobody else can open your conversation. Ask your counsellor for a new one.', 'यह सिर्फ़ एक बार खुलता है, ताकि कोई और आपकी बातचीत न देख सके। काउंसलर से नया लिंक माँगें।'],
   ended: ['This page has ended', 'यह पेज खत्म हो गया है'],
+  // Says nothing about an earlier record, in case the number belongs to somebody else.
+  onPhone: ['Carry on from your phone', 'अब अपने फ़ोन से आगे बढ़ें'],
+  onPhoneNote: ['For your safety this page has closed. Open the private link on your phone. If you have none, ask your counsellor for one.', 'आपकी सुरक्षा के लिए यह पेज बंद हो गया है। अपने फ़ोन पर आया निजी लिंक खोलें। लिंक न मिले तो काउंसलर से माँगें।'],
 } as const;
 export type Word = keyof typeof TEXT;
 export type Say = (word: Word, fill?: Record<string, string>) => string;
 
 export const speak = (language: Language): Say => (word, fill = {}) =>
   Object.entries(fill).reduce((s, [k, v]) => s.replace(`{${k}}`, v), TEXT[word][language === 'hi' ? 1 : 0] as string);
+
+const HI_DAY: Record<string, string> = { Today: 'आज', Tomorrow: 'कल', Yesterday: 'कल' };
+const hiDate = new Intl.DateTimeFormat('hi-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+/** "Yesterday" or "कल", "Mon 28 Dec" or "सोम, 28 दिस॰". */
+export function dayIn(language: Language, at: number, now: number): string {
+  const day = dayName(at, now);
+  return language === 'hi' ? (HI_DAY[day] ?? hiDate.format(at)) : day;
+}
+/** Inside a sentence: "tomorrow at 10:00 am" or "कल सुबह 10:00 बजे". */
+export function whenIn(language: Language, at: number, now: number): string {
+  const day = dayIn(language, at, now);
+  if (language === 'en') return `${/^(Today|Tomorrow|Yesterday)$/.test(day) ? day.toLowerCase() : day} at ${clockTime(at)}`;
+  const hour = istParts(at).hour;
+  return `${day} ${hour < 12 ? 'सुबह' : hour < 16 ? 'दोपहर' : hour < 20 ? 'शाम' : 'रात'} ${clockTime(at).replace(/ [ap]m$/, '')} बजे`;
+}
 
 const FIELD_HI: Record<string, string> = { name: 'पूरा नाम', mobile: 'मोबाइल नंबर', email: 'ईमेल', programme: 'प्रोग्राम और सेशन', qualification: 'सबसे ऊँची पढ़ाई' };
 export const fieldName = (language: Language, id: string, english: string) => (language === 'hi' ? (FIELD_HI[id] ?? english) : english);

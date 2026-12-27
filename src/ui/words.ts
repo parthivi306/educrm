@@ -1,9 +1,13 @@
-import { COURSES, type CourseId } from '../shared/domain.ts';
+import { COURSES, type Channel, type CourseId } from '../shared/domain.ts';
 
 export const courseName = (id: string) => COURSES[id as CourseId]?.label ?? id;
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
-const SOURCES: Record<string, string> = { website: 'Website', whatsapp: 'WhatsApp', walk_in: 'Walk-in', referral: 'Referral', call: 'Phone call', desk: 'Walk-in' };
+/** Channel names in the middle of a sentence: "stopped web chat", "write on WhatsApp". */
+export const channelWord = (c: Channel): string => ({ chat: 'web chat', whatsapp: 'WhatsApp', sms: 'SMS', email: 'email', call: 'calls', video: 'video', visit: 'visits' })[c];
+export const channelVia = (c: Channel): string => ({ chat: 'on web chat', whatsapp: 'on WhatsApp', sms: 'by SMS', email: 'by email', call: 'by phone', video: 'by video', visit: 'in person' })[c];
+
+const SOURCES: Record<string, string> = { website: 'Website', whatsapp: 'WhatsApp', sms: 'SMS', email: 'Email', walk_in: 'Walk-in', referral: 'Referral', call: 'Phone call', desk: 'Walk-in' };
 export const sourceName = (id: string) => SOURCES[id] ?? id.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 /** 372 becomes "6 min 12 s". */

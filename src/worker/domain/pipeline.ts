@@ -1,11 +1,11 @@
 import { hideContacts } from '../../shared/contacts.ts';
-import type { Budget, CloseReason, Language, StepKind } from '../../shared/domain.ts';
+import { COURSES, LANGUAGES, type Budget, type CloseReason, type Language, type StepKind } from '../../shared/domain.ts';
 import { readPromise } from '../../shared/promise.ts';
 import { DAY, clockTime, dayName } from '../../shared/time.ts';
 import type { Actor, Ctx, StaffActor } from '../context.ts';
 import { newId } from '../kit/crypto.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
-import { acceptOffer } from './allocate.ts';
+import { acceptOffer, allocateAfresh, serveQueue } from './allocate.ts';
 import { addEvent, restage, setPermission, studentById, touchStudent, type StudentRow } from './students.ts';
 
 /** Staff text with a phone number, email or payment ID is refused before it is stored anywhere. */
@@ -33,6 +33,38 @@ export function ensureAccepted(ctx: Ctx, actor: StaffActor, student: StudentRow)
 
 export function requireVersion(student: { version: number }, version: number): void {
   if (student.version !== version) throw conflict('Someone changed this record while you were typing. Your text is still here. Check the latest details, then save again.', 'changed');
+}
+
+// ── Correcting what is known about the student ───────────────────────────────
+
+export interface DetailsInput {
+  version: number;
+  name: string;
+  language: Language;
+  course: string;
+  ledBy: 'self' | 'guardian' | 'unknown';
+}
+const LED_BY = { self: 'the student, 18 or older', guardian: 'a parent or guardian', unknown: 'not asked yet' };
+
+/** Contact details are not here on purpose. Only the student can change those. */
+export function saveDetails(ctx: Ctx, actor: StaffActor, student: StudentRow, input: DetailsInput): void {
+  requireVersion(student, input.version);
+  const name = cleanText(ctx, actor, input.name, 80).replace(/\s+/g, ' ');
+  if (name.length < 2) throw badRequest('Enter a name.', 'name');
+  const course = (id: string) => COURSES[id as keyof typeof COURSES]?.label ?? id;
+  const changes = [
+    { field: 'name', from: student.name, to: name },
+    { field: 'language', from: LANGUAGES[student.language], to: LANGUAGES[input.language] },
+    { field: 'course', from: course(student.course), to: course(input.course) },
+    { field: 'who enquired', from: LED_BY[student.led_by], to: LED_BY[input.ledBy] },
+  ].filter((c) => c.from !== c.to);
+  if (!changes.length) return;
+  ensureAccepted(ctx, actor, student);
+  ctx.db.run('UPDATE students SET name = ?, language = ?, course = ?, led_by = ?, version = version + 1 WHERE id = ?', name, input.language, input.course, input.ledBy, student.id);
+  addEvent(ctx, student.id, { kind: 'details', actor, data: { changes } });
+  // Which fields, not what they said. The log is read by people who may not see names.
+  ctx.audit(actor, 'student.details', 'done', { target: student.id, detail: { fields: changes.map((c) => c.field) } });
+  touchStudent(ctx, student);
 }
 
 // ── Next steps ────────────────────────────────────────────────────────────────
@@ -109,6 +141,7 @@ export function closeStudent(ctx: Ctx, actor: StaffActor, student: StudentRow, v
   addEvent(ctx, student.id, { kind: 'stage', actor, data: { from: student.stage, to: 'closed', reason, stopped } });
   ctx.audit(actor, 'student.close', 'done', { target: student.id, reason, detail: { scheduledMessagesStopped: stopped } });
   touchStudent(ctx, student);
+  serveQueue(ctx, student.team_id);
 }
 
 export function reopenStudent(ctx: Ctx, actor: Actor, student: StudentRow, why: string): void {
@@ -119,6 +152,11 @@ export function reopenStudent(ctx: Ctx, actor: Actor, student: StudentRow, why: 
   restage(ctx, student.id, why);
   ctx.audit(actor, 'student.reopen', 'done', { target: student.id, reason: why });
   touchStudent(ctx, student);
+  // Whoever helped them before may have left since.
+  if (ctx.db.one<{ status: string }>('SELECT status FROM staff WHERE id = ?', student.owner_id)?.status !== 'active') {
+    ctx.db.run('UPDATE students SET owner_id = NULL WHERE id = ?', student.id);
+    allocateAfresh(ctx, student.id);
+  }
 }
 
 // ── "Catch the promise" ───────────────────────────────────────────────────────

@@ -93,7 +93,7 @@ export function Door({ workspace }: { workspace: string }) {
   return (
     <Frame>
       <h1 className="text-xl">Three checks before any student record opens</h1>
-      <p className="mt-1 text-soft">A password on its own opens nothing. All three are checked again on every request after you sign in.</p>
+      <p className="mt-1 text-soft">A password alone opens nothing. All three are checked again on every request.</p>
       <ol className="mt-6 space-y-3">
         <Step n={1} icon={<Browser size={22} />} title="This browser" done={browser.status === 'approved'} doneText={`${browser.label}, registered to the office`}>
           <p className="text-soft">
@@ -102,7 +102,7 @@ export function Door({ workspace }: { workspace: string }) {
           <p className="my-3 font-[600] tracking-[0.14em] text-2xl [font-stretch:88%]" aria-label={`Number ${browser.confirm.split('').join(' ')}`}>{browser.confirm.slice(0, 3)} {browser.confirm.slice(3)}</p>
           {info.demo ? <Approve api={api} what="browser" onDone={setAccess}>Approve as the IT approver</Approve> : <Waiting>Read the number to your IT approver. This page continues by itself.</Waiting>}
         </Step>
-        <Step n={2} icon={<WifiHigh size={22} />} title="This network" done={ready} locked={browser.status !== 'approved'} doneText={`${access.network.address}, approved as an office network`}>
+        <Step n={2} icon={<WifiHigh size={22} />} title="This network" done={ready} locked={browser.status !== 'approved'} doneText={`${access.network.address === 'this computer' ? 'This computer' : access.network.address}, approved as an office network`}>
           <p className="text-soft">You are connecting from <b className="text-ink">{access.network.address}</b>. Student data opens only from networks IT has approved for the office.</p>
           <div className="mt-3">
             {info.demo ? <Approve api={api} what="network" onDone={setAccess}>Approve this connection</Approve> : <Waiting>Ask IT to approve this office connection.</Waiting>}

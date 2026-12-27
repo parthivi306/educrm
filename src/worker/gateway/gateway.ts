@@ -1,8 +1,8 @@
 import { hideContacts, normaliseEmail, normaliseIndianMobile } from '../../shared/contacts.ts';
 import { CHANNELS, COURSES, TEMPLATES, type Channel, type PermissionChannel, type SendState, type TemplateId } from '../../shared/domain.ts';
-import { DAY, HOUR, MINUTE, fullDate } from '../../shared/time.ts';
+import { DAY, MINUTE, fullDate } from '../../shared/time.ts';
 import { SYSTEM, type Actor, type Ctx, type Job, type StaffActor } from '../context.ts';
-import { saveContact } from '../domain/intake.ts';
+import { receiveFirstMessage, saveContact } from '../domain/intake.ts';
 import { cleanText, ensureAccepted, isStopWord, reopenStudent, suggestFrom } from '../domain/pipeline.ts';
 import { addEvent, firstName, markAnswered, markWaiting, patchEvent, permissionsOf, restage, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { newId, newToken } from '../kit/crypto.ts';
@@ -103,11 +103,9 @@ export function queueMessage(ctx: Ctx, actor: StaffActor, student: StudentRow, i
     id, client_id: input.clientId, student_id: student.id, staff_id: actor.id, channel: input.channel, contact_ref: contact?.ref ?? null, template: input.template,
     body, state, due_at: due, created_at: now, permission_version: version, transport: chat ? 'live' : null, event_id: eventId, ...(chat ? { sent_at: now } : {}),
   });
-  if (chat) markAnswered(ctx, student.id);
-  else {
-    ctx.schedule('dispatch', id, due);
-    if (due <= now) markAnswered(ctx, student.id);
-  }
+  if (!chat) ctx.schedule('dispatch', id, due);
+  // A link to the private page is no answer to what the student asked.
+  if (due <= now && input.template !== 'open_link') markAnswered(ctx, student.id);
   restage(ctx, student.id, 'Reply received');
   touchStudent(ctx, student);
   return { actionId: id, state };
@@ -194,6 +192,17 @@ export function invite(ctx: Ctx, studentId: string, issuedBy: string, purpose = 
   return `${ctx.env.STUDENT_ORIGIN}/i/${ctx.id}#${token}`;
 }
 
+/**
+ * Sends a one-time link to the phone itself, on the first channel the student
+ * allows. Whoever holds that phone gets in, and nobody else.
+ */
+export function sendPrivateLink(ctx: Ctx, actor: StaffActor, student: StudentRow): 'whatsapp' | 'sms' | null {
+  const allowed = permissionsOf(ctx, student.id);
+  const channel = (['whatsapp', 'sms'] as const).find((c) => allowed[c]?.state === 'granted' && contactFor(ctx, student.id, c));
+  if (channel) queueMessage(ctx, actor, student, { clientId: newId('ln'), channel, body: '', template: 'open_link', sendAt: null });
+  return channel ?? null;
+}
+
 export function cancelAction(ctx: Ctx, actor: StaffActor, student: StudentRow, actionId: string): void {
   const action = ctx.db.one<ActionRow>(`SELECT * FROM actions WHERE id = ? AND student_id = ? AND state IN ('queued','held')`, actionId, student.id);
   if (!action) throw conflict('This message can no longer be cancelled.', 'too_late');
@@ -246,13 +255,16 @@ function applyStatus(ctx: Ctx, provider: string, report: Extract<ProviderReport,
 }
 
 function receiveText(ctx: Ctx, provider: string, report: Extract<ProviderReport, { type: 'message' }>): void {
-  const address = report.channel === 'email' ? normaliseEmail(report.from) : (normaliseIndianMobile(report.from) ?? report.from);
+  const address = report.channel === 'email' ? normaliseEmail(report.from) : normaliseIndianMobile(report.from, ctx.isDemo);
   const actor: Actor = { kind: 'provider', id: provider };
   const matches = address
     ? ctx.db.all<StudentRow>(`SELECT DISTINCT s.* FROM contacts c JOIN students s ON s.id = c.student_id WHERE c.fingerprint = ? AND c.status = 'active' AND s.merged_into IS NULL`, ctx.keys.fingerprint(address))
     : [];
   if (!matches.length) {
-    ctx.audit(actor, 'message.receive', 'refused', { reason: 'unknown_sender', detail: { channel: report.channel } });
+    const wanted = address && report.text.trim() && !isStopWord(report.text);
+    const fresh = wanted ? receiveFirstMessage(ctx, actor, { id: `${provider}:${report.eventId}`, channel: report.channel, address, name: report.name ?? null, text: report.text }) : null;
+    if (fresh) receiveFromStudent(ctx, fresh, report.channel, report.text, actor);
+    else ctx.audit(actor, 'message.receive', 'refused', { reason: 'unknown_sender', detail: { channel: report.channel } });
     return;
   }
   let student = matches[0]!;
@@ -292,5 +304,3 @@ export function receiveFromStudent(ctx: Ctx, student: StudentRow, channel: Chann
   touchStudent(ctx, student);
   return eventId;
 }
-
-export const INVITE_HOURS = 2 * HOUR;

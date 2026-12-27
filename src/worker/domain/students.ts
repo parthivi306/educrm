@@ -10,7 +10,8 @@ export interface StudentRow {
   language: Language;
   course: string;
   university_pref: string | null;
-  led_by: 'self' | 'guardian';
+  /** 'unknown' until someone asks, for a person who wrote in without the form. */
+  led_by: 'self' | 'guardian' | 'unknown';
   stage: Stage;
   close_reason: string | null;
   closed_at: number | null;

@@ -10,7 +10,7 @@ export function Qr({ value, size = 184, label }: { value: string; size?: number;
     return { path, side: modules.size };
   }, [value]);
   return (
-    <svg role="img" aria-label={label} width={size} height={size} viewBox={`-3 -3 ${side + 6} ${side + 6}`} shapeRendering="crispEdges" className="rounded-md border border-line bg-white">
+    <svg role="img" aria-label={label} width={size} height={size} viewBox={`-3 -3 ${side + 6} ${side + 6}`} shapeRendering="crispEdges" className="shrink-0 rounded-md border border-line bg-white">
       <path d={path} fill="#10271d" />
     </svg>
   );

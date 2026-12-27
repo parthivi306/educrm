@@ -53,9 +53,9 @@ const WORDS = ['amber', 'cedar', 'copper', 'indigo', 'jasmine', 'lotus', 'marigo
 
 export function seedDemo(ctx: Ctx): void {
   const real = ctx.real();
-  // Judges may open this at 6 pm or on a Sunday. If the office is shut, or about to
-  // shut, the workspace starts at 11 am on a working day and says so on screen.
-  const calm = isOpen(real) && isOpen(real + 2 * HOUR);
+  // Judges may open this at 6 pm or on a Sunday. If the office is shut, only just open or
+  // about to shut, the workspace starts at 11 am on a working day and says so on screen.
+  const calm = isOpen(real - 45 * MINUTE) && isOpen(real + 2 * HOUR);
   const start = calm ? real : istAt(nextOpen(istStartOfDay(real) + 10 * HOUR), 0, 11 * 60) + (real % MINUTE);
   ctx.setMeta('clock_offset', String(Math.round((start - real) / MINUTE) * MINUTE));
   ctx.setMeta('expires_at', String(real + DAY));
@@ -78,13 +78,16 @@ export function seedDemo(ctx: Ctx): void {
     db.insert('programmes', { id: `${uni}-${course}`, university_id: uni, course, title: { mba: 'Online MBA', mca: 'Online MCA', mcom: 'Online M.Com', ma: 'Online MA', bba: 'Online BBA', bca: 'Online BCA', bcom: 'Online B.Com', ba: 'Online BA' }[course]!, mode: 'Online', session: 'January 2027', fee, fee_basis: basis, exam, recognition, source: 'Illustrative record', checked_at: checked === null ? null : now - checked * DAY });
 
   // ── Small helpers that write the past ──────────────────────────────────────
-  /** A working day `back` days ago, at a set time. Sundays slide to Saturday. */
+  /** `back` working days ago, at a set time. Nothing in this office ever happens on a Sunday. */
   const on = (back: number, hour: number, minute = 0): number => {
-    const at = istAt(now, -back, hour * 60 + minute);
-    return istParts(at).weekday === 0 ? at - DAY : at;
+    let day = 0;
+    for (let left = back; left > 0; ) if (istParts(istAt(now, --day, 720)).weekday !== 0) left--;
+    return istAt(now, day, hour * 60 + minute);
   };
-  const halfHour = (ms: number) => Math.ceil(ms / (30 * MINUTE)) * 30 * MINUTE;
+  /** Later today on the half hour, and before the office shuts. */
+  const today = (ms: number) => Math.min(Math.ceil((now + ms) / (30 * MINUTE)) * 30 * MINUTE, istAt(now, 0, 17 * 60 + 30));
   let phones = 0;
+  const SHARED = ['name', 'mobile', 'programme'];
 
   interface Past {
     at: number;
@@ -137,7 +140,7 @@ export function seedDemo(ctx: Ctx): void {
     for (const e of p.past) write(id, e);
     if (p.outcome) db.insert('outcomes', { id: newId('oc'), student_id: id, staff_id: p.owner!, course: p.course, budget: p.outcome.budget, session: p.outcome.session, summary: p.outcome.summary, created_at: p.outcome.at });
     if (p.step) db.insert('next_steps', { id: newId('ns'), student_id: id, owner_id: p.owner, kind: p.step.kind, note: p.step.note, due_at: p.step.due, missed: p.step.missed ?? 0, created_by: p.owner ?? 'system', created_at: p.created });
-    for (const a of p.apps ?? []) db.insert('applications', { id: newId('ap'), student_id: id, programme_id: a.id, session: 'January 2027', stage: a.stage ?? 'shortlisted', evidence: a.evidence ?? null, share_state: a.share ?? 'not_asked', created_at: a.at, updated_at: a.at });
+    for (const a of p.apps ?? []) db.insert('applications', { id: newId('ap'), student_id: id, programme_id: a.id, session: 'January 2027', stage: a.stage ?? 'shortlisted', evidence: a.evidence ?? null, share_state: a.share ?? 'not_asked', share_fields: JSON.stringify(a.share ? SHARED : []), share_version: a.share ? 2 : 0, share_changed_at: a.share ? a.at + 20 * MINUTE : null, created_at: a.at, updated_at: a.at });
     return id;
   };
   const sent = (at: number, by: string, channel: Channel, body: string, state = 'delivered'): Past => ({ at, kind: 'message', channel, dir: 'out', by, body, data: { state, transport: channel === 'chat' ? 'live' : 'simulated' } });
@@ -174,7 +177,7 @@ export function seedDemo(ctx: Ctx): void {
       sent(on(1, 12, 40), 'priya', 'whatsapp', 'Hello Aarav, how is the Aravali form going? Any page where you are stuck?'),
     ],
     outcome: { budget: '75k_150k', session: 'January 2027', summary, at: on(5, 15, 41) },
-    step: { kind: 'application', note: 'Finish the Aravali form together', due: halfHour(now + 4 * HOUR) },
+    step: { kind: 'application', note: 'Finish the Aravali form together', due: today(4 * HOUR) },
     apps: [{ id: 'aravali-mba', stage: 'started', evidence: 'seen_portal', at: on(4, 10, 20) }, { id: 'sahyadri-mba', at: on(4, 10, 21) }],
   });
   suggestFrom(ctx, hero, write(hero, got(heroLast, 'whatsapp', heroWords)), heroWords);
@@ -184,8 +187,8 @@ export function seedDemo(ctx: Ctx): void {
   // ── The rest of Priya's day ────────────────────────────────────────────────
   add({ name: 'Meera Iyer', language: 'en', course: 'mca', owner: 'priya', stage: 'contacted', source: 'whatsapp', created: on(1, 14, 20), waiting: now - 22 * MINUTE, past: [sent(on(1, 14, 26), 'priya', 'whatsapp', 'Hello Meera, thanks for writing. Did you study maths in your degree? Some MCA programmes ask for it.'), got(now - 22 * MINUTE, 'whatsapp', 'Yes, in my BSc. Which one has online exams?'), moved(now - 22 * MINUTE, 'new', 'contacted', 'The student replied')] });
   add({ name: 'Rohan Das', language: 'hi', course: 'mba', owner: 'priya', stage: 'counselled', source: 'referral', created: on(8, 11, 0), past: [sent(on(8, 11, 9), 'priya', 'chat', 'Namaste Rohan, main Priya. Aapke liye kaunsa time call ke liye theek rahega?', 'seen'), got(on(8, 11, 30), 'chat', 'Shaam ko 5 ke baad'), call(on(7, 17, 5), 'priya', 'phone', 540), { at: on(7, 17, 16), kind: 'outcome', by: 'priya', body: 'Comparing with a private institute. Wants the approval status in writing.', data: { course: 'mba', budget: 'under_75k', session: 'January 2027' } }, moved(on(7, 17, 16), 'new', 'counselled', 'Counselling outcome saved'), call(on(1, 17, 0), 'priya', 'phone', 0)], outcome: { budget: 'under_75k', session: 'January 2027', summary: 'Comparing with a private institute. Wants the approval status in writing.', at: on(7, 17, 16) }, step: { kind: 'callback', note: 'Share the recognition record he asked for', due: on(1, 17, 30), missed: 1 } });
-  add({ name: 'Fatima Sheikh', language: 'hi', course: 'mcom', owner: 'priya', stage: 'counselled', source: 'website', created: on(6, 15, 10), past: [sent(on(6, 15, 18), 'priya', 'chat', 'Namaste Fatima, M.Com ke liye aapki B.Com complete ho gayi hai?', 'seen'), got(on(6, 15, 25), 'chat', 'Haan, 2024 mein'), moved(on(6, 15, 25), 'new', 'contacted', 'The student replied'), { at: on(5, 16, 0), kind: 'outcome', by: 'priya', body: 'Prefers Kaveri because the exam centre is in her city.', data: { course: 'mcom', budget: 'under_75k', session: 'January 2027' } }, moved(on(5, 16, 0), 'contacted', 'counselled', 'Counselling outcome saved')], outcome: { budget: 'under_75k', session: 'January 2027', summary: 'Prefers Kaveri because the exam centre is in her city.', at: on(5, 16, 0) }, step: { kind: 'documents', note: 'Check the degree certificate', due: halfHour(now + 90 * MINUTE) }, apps: [{ id: 'kaveri-mcom', at: on(5, 16, 5) }] });
-  add({ name: 'Karan Bedi', language: 'en', course: 'mba', owner: 'priya', stage: 'applying', source: 'website', created: on(11, 10, 40), past: [sent(on(11, 10, 52), 'priya', 'chat', 'Hello Karan, I can help you compare the two programmes you picked.', 'seen'), got(on(11, 11, 5), 'chat', 'Great, I am free now.'), call(on(11, 11, 10), 'priya', 'voice', 815), chose(on(3, 12, 0), 'priya', 'sahyadri-mba', 'submitted', 'Seen on the university portal with the student'), moved(on(3, 12, 0), 'counselled', 'applying', 'Sahyadri Digital University: Submitted')], outcome: { budget: '75k_150k', session: 'January 2027', summary: 'Decided on Sahyadri for the exam centre in Pune.', at: on(11, 11, 26) }, step: { kind: 'application', note: 'Ask whether the university has replied', due: nextOpen(on(0, 11) + DAY) }, apps: [{ id: 'sahyadri-mba', stage: 'submitted', evidence: 'seen_portal', share: 'agreed', at: on(4, 12, 0) }] });
+  add({ name: 'Fatima Sheikh', language: 'hi', course: 'mcom', owner: 'priya', stage: 'counselled', source: 'website', created: on(6, 15, 10), past: [sent(on(6, 15, 18), 'priya', 'chat', 'Namaste Fatima, M.Com ke liye aapki B.Com complete ho gayi hai?', 'seen'), got(on(6, 15, 25), 'chat', 'Haan, 2024 mein'), moved(on(6, 15, 25), 'new', 'contacted', 'The student replied'), { at: on(5, 16, 0), kind: 'outcome', by: 'priya', body: 'Prefers Kaveri because the exam centre is in her city.', data: { course: 'mcom', budget: 'under_75k', session: 'January 2027' } }, moved(on(5, 16, 0), 'contacted', 'counselled', 'Counselling outcome saved')], outcome: { budget: 'under_75k', session: 'January 2027', summary: 'Prefers Kaveri because the exam centre is in her city.', at: on(5, 16, 0) }, step: { kind: 'documents', note: 'Check the degree certificate', due: today(90 * MINUTE) }, apps: [{ id: 'kaveri-mcom', at: on(5, 16, 5) }] });
+  add({ name: 'Karan Bedi', language: 'en', course: 'mba', owner: 'priya', stage: 'applying', source: 'website', created: on(11, 10, 40), past: [sent(on(11, 10, 52), 'priya', 'chat', 'Hello Karan, I can help you compare the two programmes you picked.', 'seen'), got(on(11, 11, 5), 'chat', 'Great, I am free now.'), call(on(11, 11, 10), 'priya', 'voice', 815), { at: on(11, 11, 26), kind: 'outcome', by: 'priya', body: 'Decided on Sahyadri for the exam centre in Pune.', data: { course: 'mba', budget: '75k_150k', session: 'January 2027' } }, moved(on(11, 11, 26), 'contacted', 'counselled', 'Counselling outcome saved'), chose(on(4, 12, 0), 'priya', 'sahyadri-mba'), { at: on(4, 12, 5), kind: 'share', by: 'priya', data: { university: 'Sahyadri Digital University', state: 'pending', fields: SHARED } }, { at: on(4, 12, 20), kind: 'share', data: { university: 'Sahyadri Digital University', state: 'agreed', fields: SHARED } }, chose(on(3, 12, 0), 'priya', 'sahyadri-mba', 'submitted', 'Seen on the university portal with the student'), moved(on(3, 12, 0), 'counselled', 'applying', 'Sahyadri Digital University: Submitted')], outcome: { budget: '75k_150k', session: 'January 2027', summary: 'Decided on Sahyadri for the exam centre in Pune.', at: on(11, 11, 26) }, step: { kind: 'application', note: 'Ask whether the university has replied', due: nextOpen(on(0, 11) + DAY) }, apps: [{ id: 'sahyadri-mba', stage: 'submitted', evidence: 'seen_portal', share: 'agreed', at: on(4, 12, 0) }] });
   add({ name: 'Ishita Roy', language: 'en', course: 'ma', owner: 'priya', stage: 'contacted', source: 'walk_in', created: on(2, 12, 30), past: [{ at: on(2, 12, 45), kind: 'visit', channel: 'visit', dir: 'in', by: 'priya', body: 'Asked about MA English. Will talk to her family first.' }, moved(on(2, 12, 45), 'new', 'contacted', 'The student visited the office')] });
 
   // ── The rest of the team ───────────────────────────────────────────────────
@@ -205,6 +208,8 @@ export function seedDemo(ctx: Ctx): void {
   brief('Ritu Saxena', 'sana', 'en', 'ma', 'contacted', 1);
   const lost = brief('Tenzin Dolma', 'kabir', 'hi', 'mba', 'new', 1, { past: [], source: 'website', waiting: now - 34 * MINUTE });
   db.run('UPDATE students SET owner_id = NULL, accepted_at = NULL, created_at = ?, last_event_at = ?, queue_reason = ? WHERE id = ?', now - 34 * MINUTE, now - 34 * MINUTE, 'Offered to two people and not accepted in time', lost);
+  for (const [i, tried] of ['priya', 'kabir'].entries())
+    db.insert('offers', { id: newId('of'), student_id: lost, staff_id: tried, state: 'expired', summary: 'Hindi · next in rotation', detail: '[]', created_at: now - (34 - i * 5) * MINUTE, expires_at: now - (29 - i * 5) * MINUTE, decided_at: now - (29 - i * 5) * MINUTE });
   db.run('DELETE FROM next_steps WHERE student_id = ?', lost);
   db.run(`UPDATE events SET at = ? WHERE student_id = ?`, now - 34 * MINUTE, lost);
   for (const [name, owner, language, course, stage, back] of [['Arnav Joshi', 'dev', 'hi', 'bba', 'contacted', 2], ['Simran Kaur', 'dev', 'hi', 'bca', 'counselled', 6], ['Mohit Rana', 'dev', 'hi', 'bcom', 'contacted', 4], ['Payal Shah', 'dev', 'en', 'bba', 'contacted', 1], ['Joel Fernandes', 'tara', 'en', 'bca', 'contacted', 3], ['Aisha Khan', 'tara', 'en', 'ba', 'counselled', 8], ['Rahul Pillai', 'tara', 'en', 'bcom', 'contacted', 5]] as const)
@@ -217,11 +222,13 @@ export function seedDemo(ctx: Ctx): void {
   const ends: Array<[number, CloseReason | null]> = [[0, 'no_response'], [1, 'other_provider'], [2, 'budget'], [4, null], [1, 'no_response'], [2, 'postponed'], [3, 'not_eligible'], [2, 'other_provider'], [4, null], [1, 'budget']];
   for (let i = 0; i < 38; i++) {
     const [reached, reason] = ends[i % ends.length]!;
-    const created = on(6 + ((i * 5) % 22), 10 + (i % 7), (i * 13) % 60);
+    const back = 6 + ((i * 5) % 19);
+    const created = on(back, 10 + (i % 7), (i * 13) % 60);
+    const closed = on(back - 4, 11 + (i % 6), (i * 17) % 60);
     const owner = ['priya', 'kabir', 'sana', 'dev', 'tara'][i % 5]!;
     db.insert('students', {
-      id: newId('st'), name: `${first[i % 16]} ${family[i % 11]}`, language: i % 3 ? 'hi' : 'en', course: ['mba', 'mca', 'mcom', 'bba', 'bcom'][i % 5]!, stage: 'closed', close_reason: reason ?? 'classes_started', closed_at: created + 5 * DAY,
-      owner_id: owner, team_id: i % 5 > 2 ? 'ug' : 'pg', accepted_at: created, source: sources[i % 7]!, created_at: created, last_event_at: created + 5 * DAY, first_reply_at: reached ? created + (3 + ((i * 7) % 24)) * MINUTE : null, reached,
+      id: newId('st'), name: `${first[i % 16]} ${family[i % 11]}`, language: i % 3 ? 'hi' : 'en', course: ['mba', 'mca', 'mcom', 'bba', 'bcom'][i % 5]!, stage: 'closed', close_reason: reason ?? 'classes_started', closed_at: closed,
+      owner_id: owner, team_id: i % 5 > 2 ? 'ug' : 'pg', accepted_at: created, source: sources[i % 7]!, created_at: created, last_event_at: closed, first_reply_at: reached ? created + (3 + ((i * 7) % 24)) * MINUTE : null, reached,
     });
   }
   ctx.audit(SYSTEM, 'workspace.open', 'done', { detail: { kind: 'demo', sampleData: true } });

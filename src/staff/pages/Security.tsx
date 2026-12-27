@@ -18,10 +18,14 @@ type Tab = 'alerts' | 'log' | 'stops';
 export default function Security() {
   const { api, me } = useSession();
   const log = can(me.role, 'audit.read');
-  const [tab, setTab] = useState<Tab>('alerts');
+  const [chosen, setTab] = useState<Tab | null>(null);
   const [evidence, setEvidence] = useState<string | null>(null);
   const { data, error, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<{ now: number; alerts: Alert[]; stops: Stop[] }>('/alerts') });
   const open = data?.alerts.filter((a) => a.open) ?? [];
+  // With nothing to handle, a manager starts on the log. The choice is made once, so a new alert never moves the page.
+  const quiet = log && data && !data.alerts.length;
+  useEffect(() => { if (data) setTab((t) => t ?? (quiet ? 'log' : 'alerts')); }, [data, quiet]);
+  const tab = chosen ?? 'alerts';
   return (
     <div className="scroll h-full px-5 py-5 sm:px-8">
       <div className="mx-auto max-w-[1080px]">
@@ -35,7 +39,7 @@ export default function Security() {
           ))}
         </div>
         <div className="pt-4">
-          {error && !data ? <Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice> : !data ? <Bones rows={5} className="px-0" /> : tab === 'alerts' ? (
+          {error && !data ? <Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice> : !data || !chosen ? <Bones rows={5} className="px-0" /> : tab === 'alerts' ? (
             data.alerts.length === 0 ? <Empty icon={<SealCheck size={34} weight="fill" />} title="No alerts">Refused exports, unknown browsers, repeated requests and other attempts will show up here as they happen.</Empty> : <ul className="space-y-2.5">{data.alerts.map((a) => <AlertCard key={a.id} a={a} onEvidence={log ? setEvidence : undefined} />)}</ul>
           ) : tab === 'stops' ? (
             data.stops.length === 0 ? <Empty title="No message has been stopped">When a student withdraws permission, scheduled messages are stopped at the moment of sending and listed here.</Empty> : (

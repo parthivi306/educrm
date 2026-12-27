@@ -2,23 +2,24 @@ import { WAIT_TARGET_MINUTES, type Language } from '../../shared/domain.ts';
 import { HOUR, MINUTE, workingTimeBetween } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
-import { teamLoads } from './allocate.ts';
+import { allocateAfresh, serveQueue, teamLoads } from './allocate.ts';
 import { logList, reviewsFor } from './record.ts';
-import { addEvent, firstName, patchEvent, touchStudent, type StudentRow } from './students.ts';
+import { addEvent, patchEvent, touchStudent, type StudentRow } from './students.ts';
 
 interface FloorRow extends StudentRow {
   owner_name: string | null;
+  owner_status: string | null;
   step_due: number | null;
   step_missed: number | null;
 }
-export type Trouble = 'unassigned' | 'waiting' | 'overdue' | 'missed' | 'held';
+export type Trouble = 'unassigned' | 'left' | 'waiting' | 'overdue' | 'missed' | 'held';
 
 /** The team lead's question is "who is stuck, and who can take them?" */
 export function teamFloor(ctx: Ctx, actor: StaffActor) {
   const now = ctx.now();
   const teamId = actor.teamId!;
   const rows = ctx.db.all<FloorRow>(
-    `SELECT s.*, p.name AS owner_name, n.due_at AS step_due, n.missed AS step_missed FROM students s LEFT JOIN staff p ON p.id = s.owner_id
+    `SELECT s.*, p.name AS owner_name, p.status AS owner_status, n.due_at AS step_due, n.missed AS step_missed FROM students s LEFT JOIN staff p ON p.id = s.owner_id
      LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open' WHERE s.team_id = ? AND s.stage <> 'closed' AND s.merged_into IS NULL`, teamId);
   const held = new Set(ctx.db.all<{ student_id: string }>(`SELECT DISTINCT student_id FROM actions WHERE state = 'held'`).map((r) => r.student_id));
   const stuck = rows
@@ -26,19 +27,21 @@ export function teamFloor(ctx: Ctx, actor: StaffActor) {
       const wait = s.waiting_since ? workingTimeBetween(s.waiting_since, now) : 0;
       const trouble: Trouble | null = !s.owner_id
         ? 'unassigned'
-        : wait > WAIT_TARGET_MINUTES * MINUTE
-          ? 'waiting'
-          : (s.step_missed ?? 0) >= 3
-            ? 'missed'
-            : s.step_due !== null && now - s.step_due > HOUR
-              ? 'overdue'
-              : held.has(s.id)
-                ? 'held'
-                : null;
+        : s.owner_status !== 'active'
+          ? 'left'
+          : wait > WAIT_TARGET_MINUTES * MINUTE
+            ? 'waiting'
+            : (s.step_missed ?? 0) >= 3
+              ? 'missed'
+              : s.step_due !== null && now - s.step_due > HOUR
+                ? 'overdue'
+                : held.has(s.id)
+                  ? 'held'
+                  : null;
       return { id: s.id, name: s.name, course: s.course, language: s.language as Language, stage: s.stage, ownerId: s.owner_id, owner: s.owner_name, trouble, why: s.queue_reason, wait, due: s.step_due, missed: s.step_missed ?? 0, version: s.version, since: s.waiting_since ?? s.created_at };
     })
     .filter((s) => s.trouble);
-  const order: Trouble[] = ['unassigned', 'waiting', 'missed', 'overdue', 'held'];
+  const order: Trouble[] = ['unassigned', 'left', 'waiting', 'missed', 'overdue', 'held'];
   stuck.sort((a, b) => order.indexOf(a.trouble!) - order.indexOf(b.trouble!) || b.wait - a.wait || a.since - b.since);
 
   const people = teamLoads(ctx, teamId).map((p) => {
@@ -77,16 +80,38 @@ export function reassign(ctx: Ctx, actor: StaffActor, student: StudentRow, toId:
   ctx.db.run('UPDATE students SET owner_id = ?, accepted_at = ?, cover_id = NULL, cover_until = NULL, queue_reason = NULL, version = version + 1 WHERE id = ?', to.id, now, student.id);
   ctx.db.run('UPDATE staff SET last_assigned_at = ? WHERE id = ?', now, to.id);
   ctx.db.run(`UPDATE next_steps SET owner_id = ? WHERE student_id = ? AND state = 'open'`, to.id, student.id);
-  const pending = ctx.db.all<{ id: string; event_id: number }>(`SELECT id, event_id FROM actions WHERE student_id = ? AND state = 'queued'`, student.id);
+  const held = holdMessages(ctx, student.id);
+  addEvent(ctx, student.id, { kind: 'assign', actor, body: note, data: { from: from?.id ?? null, fromName: from?.name ?? null, to: to.id, toName: to.name, held } });
+  ctx.audit(actor, taking ? 'student.takeover' : 'student.reassign', 'done', { target: student.id, detail: { from: from?.id ?? null, to: to.id, messagesHeld: held } });
+  touchStudent(ctx, { ...student, owner_id: to.id });
+  if (from) ctx.touch(`today:${from.id}`);
+  serveQueue(ctx, student.team_id);
+}
+
+/** Scheduled messages wait for whoever helps the student next. Nothing goes out in a name that no longer applies. */
+function holdMessages(ctx: Ctx, studentId: string): number {
+  const pending = ctx.db.all<{ id: string; event_id: number }>(`SELECT id, event_id FROM actions WHERE student_id = ? AND state = 'queued'`, studentId);
   for (const p of pending) {
     ctx.db.run(`UPDATE actions SET state = 'held', reason = 'The student moved to someone else' WHERE id = ?`, p.id);
     ctx.unschedule('dispatch', p.id);
     patchEvent(ctx, p.event_id, { state: 'held', reason: 'The student moved to someone else' });
   }
-  addEvent(ctx, student.id, { kind: 'assign', actor, body: note, data: { from: from?.id ?? null, fromName: from?.name ?? null, to: to.id, toName: to.name, held: pending.length } });
-  ctx.audit(actor, taking ? 'student.takeover' : 'student.reassign', 'done', { target: student.id, detail: { from: from?.id ?? null, to: to.id, messagesHeld: pending.length } });
-  touchStudent(ctx, { ...student, owner_id: to.id });
-  if (from) ctx.touch(`today:${from.id}`);
+  return pending.length;
+}
+
+/** The course belongs to another team. That team's own allocation decides who takes the student. */
+export function passToTeam(ctx: Ctx, actor: StaffActor, student: StudentRow, teamId: string): void {
+  if (student.stage === 'closed') throw conflict('This student is closed.', 'closed');
+  const team = ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', teamId);
+  if (!team || teamId === student.team_id) throw badRequest('Choose another team.', 'team');
+  const held = holdMessages(ctx, student.id);
+  ctx.db.run('UPDATE students SET team_id = ?, owner_id = NULL, accepted_at = NULL, cover_id = NULL, cover_until = NULL, version = version + 1 WHERE id = ?', teamId, student.id);
+  addEvent(ctx, student.id, { kind: 'assign', actor, data: { from: student.owner_id, toName: `the ${team.name} team`, team: team.name, held } });
+  ctx.audit(actor, 'student.pass', 'done', { target: student.id, detail: { from: student.owner_id, team: teamId, messagesHeld: held } });
+  touchStudent(ctx, student);
+  allocateAfresh(ctx, student.id);
+  ctx.db.run(`UPDATE next_steps SET owner_id = (SELECT owner_id FROM students WHERE id = ?1) WHERE student_id = ?1 AND state = 'open'`, student.id);
+  serveQueue(ctx, student.team_id);
 }
 
 export function setShift(ctx: Ctx, actor: StaffActor, staffId: string, input: { onShift: boolean; awayUntil: number | null }): void {
@@ -103,6 +128,7 @@ export function setShift(ctx: Ctx, actor: StaffActor, staffId: string, input: { 
   }
   ctx.audit(actor, 'shift.change', 'done', { target: p.id, detail: { onShift: input.onShift, awayUntil: input.awayUntil } });
   ctx.touch(`team:${actor.teamId}`, `today:${p.id}`);
+  if (input.onShift && input.awayUntil === null) serveQueue(ctx, actor.teamId!);
 }
 
 /** Students an absent counsellor still owns, so the lead chooses who covers which. */
@@ -122,5 +148,3 @@ export function coverStudents(ctx: Ctx, actor: StaffActor, fromId: string, toId:
   ctx.touch(`team:${actor.teamId}`, `today:${fromId}`, `today:${toId}`);
   return rows.length;
 }
-
-export const handedOver = (name: string) => `Moved to ${firstName(name)}`;

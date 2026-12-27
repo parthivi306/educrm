@@ -41,9 +41,12 @@ export function guestFrom(ctx: Ctx, incoming: Incoming): GuestActor | null {
   const gid = incoming.headers.get('x-guest') ?? '';
   const token = /^[0-9a-z]{10}$/.test(gid) ? readCookie(incoming.headers.get('cookie'), cookieName(gid)) : null;
   if (!token) return null;
-  const row = ctx.db.one<{ verifier: string; student_id: string; proven: number; from_event: number; expires_at: number; ended_at: number | null }>('SELECT * FROM guests WHERE gid = ?', gid);
-  if (!row || row.ended_at || row.expires_at < ctx.real() || !sameText(row.verifier, ctx.keys.verifier(token))) return null;
-  return { kind: 'guest', id: row.student_id, gid, proven: row.proven === 1, fromEvent: row.from_event };
+  const row = ctx.db.one<{ verifier: string; student_id: string; from_event: number; expires_at: number; ended_at: number | null; end_reason: string | null }>('SELECT * FROM guests WHERE gid = ?', gid);
+  if (!row || !sameText(row.verifier, ctx.keys.verifier(token))) return null;
+  // Says nothing about an earlier record, in case this browser belongs to somebody else.
+  if (row.end_reason === 'joined') throw new Refusal(401, 'use_phone_link', 'Please continue from the private link sent to your phone.');
+  if (row.ended_at || row.expires_at < ctx.real()) return null;
+  return { kind: 'guest', id: row.student_id, gid, fromEvent: row.from_event };
 }
 
 // ── Before there is a session ─────────────────────────────────────────────────
@@ -104,8 +107,8 @@ export function redeem(ctx: Ctx, incoming: Incoming, token: string) {
     if (!row || ctx.db.run('UPDATE invitations SET used_at = ? WHERE verifier = ? AND used_at IS NULL', ctx.real(), verifier) !== 1) throw new Refusal(410, 'link_used', 'This link has expired or was already opened. Ask your counsellor for a new one.');
     const student = studentById(ctx, row.student_id)!;
     const session = openGuest(ctx, student.merged_into ?? student.id);
-    addEvent(ctx, student.merged_into ?? student.id, { kind: 'system', actor: { kind: 'guest', id: student.id, gid: session.gid, proven: true, fromEvent: 0 }, body: 'Opened the private chat link' });
-    ctx.audit({ kind: 'guest', id: student.id, gid: session.gid, proven: true, fromEvent: 0 }, 'link.open', 'done', { target: student.id });
+    addEvent(ctx, student.merged_into ?? student.id, { kind: 'system', actor: { kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 }, body: 'Opened the private chat link' });
+    ctx.audit({ kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 }, 'link.open', 'done', { target: student.id });
     return { body: { gid: session.gid }, cookie: guestCookie(incoming, session) };
   });
 }
@@ -154,12 +157,10 @@ post('/messages', z.object({ clientId: z.string().min(8).max(64), text: z.string
   return { ok: true };
 });
 post('/permissions', z.object({ channel: z.enum(PERMISSION_CHANNELS), allow: z.boolean() }), (ctx, g, s, { body }) => {
-  if (!g.proven) throw new Refusal(403, 'not_allowed', 'Open your private link to change this.');
   setPermission(ctx, g, s, body.channel, body.allow, 'student_page', CONSENT.version);
   return { ok: true };
 });
 post('/sharing/:id', z.object({ agree: z.boolean(), version: z.number().int() }), (ctx, g, s, { id, body }) => {
-  if (!g.proven) throw new Refusal(403, 'not_allowed', 'Open your private link to change this.');
   decideShare(ctx, g, s, id, body);
   return { ok: true };
 });

@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, SHARE_FIELDS, STEP_KINDS,
-  type ApplicationStage, type Budget, type CloseReason, type Evidence, type ShareField, type StepKind,
+  APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS,
+  type ApplicationStage, type Budget, type CloseReason, type CourseId, type Evidence, type Language, type ShareField, type StepKind,
 } from '../../shared/domain.ts';
 import { findContacts } from '../../shared/contacts.ts';
 import { dayAndTime } from '../../shared/time.ts';
@@ -91,7 +91,7 @@ export function StepDialog({ record, onClose, again }: DialogProps & { again?: b
   const { student, step } = record;
   const [kind, setKind] = useState<StepKind>(step?.kind ?? 'callback');
   const [note, setNote] = useState(step?.note ?? '');
-  const [due, setDue] = useState<number | null>(quickTimes(record.now)[0] ?? null);
+  const [due, setDue] = useState<number | null>(!again && step && step.due_at > record.now ? step.due_at : (quickTimes(record.now)[0] ?? null));
   const { busy, error, change } = useChange(student.id, onClose);
   const save = () =>
     again && step
@@ -105,6 +105,45 @@ export function StepDialog({ record, onClose, again }: DialogProps & { again?: b
       <When label="When" value={due} onChange={setDue} now={record.now} />
       {!again && <Field label="Note" hint="Optional" error={contactWarning(note)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
       {again && step && step.missed >= 2 && <Notice tone="due">This will be attempt {step.missed + 2}. Your team lead sees students after three missed attempts, so someone can help.</Notice>}
+    </Dialog>
+  );
+}
+
+// ── Correcting what is known ─────────────────────────────────────────────────
+
+type LedBy = StudentRecord['student']['ledBy'];
+const LED_BY: Record<LedBy, string> = { unknown: 'Not asked yet', self: 'The student, 18 or older', guardian: 'A parent or guardian' };
+
+/** Names from a WhatsApp profile are often wrong, and people change their minds about the course. */
+export function DetailsDialog({ record, onClose, onPassed }: DialogProps & { onPassed: () => void }) {
+  const { student } = record;
+  const [name, setName] = useState(student.name);
+  const [language, setLanguage] = useState<Language>(student.language);
+  const [course, setCourse] = useState(student.course);
+  const [ledBy, setLedBy] = useState<LedBy>(student.ledBy);
+  const [who, setWho] = useState<'keep' | 'pass'>('keep');
+  const level = COURSES[course as CourseId]?.level ?? '';
+  // "Not sure yet" belongs to every team, so it never moves anyone.
+  const elsewhere = !!level && level !== student.teamLevel;
+  const pass = elsewhere && who === 'pass';
+  const first = firstName(name) || 'this student';
+  const { busy, error, change } = useChange(student.id, () => { onClose(); if (pass) onPassed(); });
+  const save = () => void change('/details', { version: student.version, name, language, course, ledBy, pass }, pass ? `${first} went to the ${level} team, with the whole timeline` : 'Details saved');
+  return (
+    <Dialog title={`Correct ${firstName(student.name)}'s details`} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={name.trim().length < 2 || !!contactWarning(name)} onClick={save}>{pass ? 'Save and pass on' : 'Save details'}</Button></>}>
+      {error && <Notice tone="stop">{error.message}</Notice>}
+      <Field label="Full name" error={contactWarning(name)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Course">{(id) => <select id={id} className="field" value={course} onChange={(e) => setCourse(e.target.value)}>{entries(COURSES).map(([k, c]) => <option key={k} value={k}>{c.label}</option>)}</select>}</Field>
+        <Field label="Language">{(id) => <select id={id} className="field" value={language} onChange={(e) => setLanguage(e.target.value as Language)}>{entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
+      </div>
+      <Field label="Who enquired?" hint={ledBy === 'unknown' ? 'Ask before going further. Under 18, a parent or guardian should enquire.' : undefined}>{(id, by) => <select id={id} aria-describedby={by} className="field" value={ledBy} onChange={(e) => setLedBy(e.target.value as LedBy)}>{entries(LED_BY).filter(([k]) => k !== 'unknown' || student.ledBy === 'unknown').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
+      {elsewhere && (
+        <Choice label={`${COURSES[course as CourseId].label} belongs to the ${level} team`} value={who} onChange={setWho}
+          options={[{ value: 'keep', label: `Keep ${first} with me` }, { value: 'pass', label: `Pass ${first} to that team`, note: 'The whole timeline goes along, and someone who speaks the same language takes over.' }]} />
+      )}
+      <p className="text-sm text-soft">Phone and email aren't here. Only the student can change those, on the private page.</p>
     </Dialog>
   );
 }

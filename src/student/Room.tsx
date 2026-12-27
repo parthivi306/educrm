@@ -1,7 +1,6 @@
 import { ChatCircleDots, DeviceMobile, SlidersHorizontal, type Icon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../shared/domain.ts';
-import { dayAndTime } from '../shared/time.ts';
 import { useOfficeNow } from '../ui/clock.ts';
 import { ApiError, Bones, Monogram, cx } from '../ui/kit.tsx';
 import { StudentApi, listen, type StudentSession } from './api.ts';
@@ -10,7 +9,7 @@ import { Chat } from './Chat.tsx';
 import { Choices } from './Choices.tsx';
 import { LanguageSwitch, Page } from './Page.tsx';
 import { SamplePhone } from './SamplePhone.tsx';
-import { speak, type Say } from './words.ts';
+import { speak, whenIn, type Say } from './words.ts';
 
 export interface RoomProps {
   api: StudentApi;
@@ -59,7 +58,10 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
   const newest = session?.messages.at(-1)?.id ?? 0;
   useEffect(() => { if (tab === 'chat') setRead(newest); }, [tab, newest]);
 
-  if (over) return <Page language={spoken}><div className="py-16 text-center"><h1 className="text-xl">{t(over.code === 'left' ? 'left' : 'ended')}</h1><p className="mt-2 text-soft">{over.status === 401 ? t('leftNote') : over.message}</p></div></Page>;
+  if (over) {
+    const [title, note] = over.code === 'use_phone_link' ? [t('onPhone'), t('onPhoneNote')] : over.code === 'left' ? [t('left'), t('leftNote')] : [t('ended'), over.status === 401 ? t('leftNote') : over.message];
+    return <Page language={spoken} onLanguage={setLanguage}><div className="py-16 text-center"><h1 className="text-xl">{title}</h1><p className="mt-2 text-soft">{note}</p></div></Page>;
+  }
   if (!session) return <Page language={spoken}><Bones rows={6} className="px-0" /></Page>;
 
   const props: RoomProps = { api, session, language: spoken, t, refresh };
@@ -71,8 +73,8 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
       <header className="flex items-center gap-3 border-b border-line bg-white px-4 py-3">
         {session.counsellor ? <Monogram name={session.counsellor} size={40} /> : <span className="flex size-10 items-center justify-center rounded-md bg-leaf-tint" aria-hidden><span className="size-2.5 animate-pulse-slow rounded-full bg-leaf" /></span>}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-[600]">{session.counsellor ? `${session.counsellor} ${t('withYou')}` : t('finding')}</h1>
-          <p className="truncate text-sm text-soft">{!live ? t('offline').split(/[.।]/)[0] : session.open ? 'EduCRM' : `${t('shut')} ${dayAndTime(session.nextOpen, now)}`}</p>
+          <h1 className="truncate text-base font-[600]">{session.counsellor ? t('withYou', { name: session.counsellor }) : t('finding')}</h1>
+          <p className="truncate text-sm text-soft">{!live ? t('offline').split(/[.।]/)[0] : session.open ? 'EduCRM' : t('shut', { when: whenIn(spoken, session.nextOpen, now) })}</p>
         </div>
         <LanguageSwitch language={spoken} onChange={setLanguage} />
       </header>

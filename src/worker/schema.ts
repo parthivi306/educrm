@@ -142,8 +142,8 @@ CREATE TABLE invitations (
   expires_at INTEGER NOT NULL, used_at INTEGER
 ) WITHOUT ROWID;
 CREATE TABLE guests (
-  gid TEXT PRIMARY KEY, verifier TEXT NOT NULL, student_id TEXT NOT NULL, proven INTEGER NOT NULL, from_event INTEGER NOT NULL,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended_at INTEGER
+  gid TEXT PRIMARY KEY, verifier TEXT NOT NULL, student_id TEXT NOT NULL, from_event INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT
 ) WITHOUT ROWID;
 CREATE TABLE sim_messages (
   id TEXT PRIMARY KEY, channel TEXT NOT NULL, fingerprint TEXT NOT NULL, direction TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL

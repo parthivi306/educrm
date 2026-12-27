@@ -6,7 +6,8 @@ import type { Incoming } from '../access/proof.ts';
 import { finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
 import { SYSTEM, type Ctx } from '../context.ts';
 import { callById, setAnswer } from '../gateway/calls.ts';
-import { invite } from '../gateway/gateway.ts';
+import { handleCallback, invite } from '../gateway/gateway.ts';
+import { signSimulator } from '../gateway/providers.ts';
 import { newId } from '../kit/crypto.ts';
 import { Refusal, badRequest } from '../kit/refusal.ts';
 
@@ -120,6 +121,27 @@ route('POST', '/demo/answer', true, z.object({ callId: z.string().max(40) }), as
   if (!call || call.kind !== 'phone') throw badRequest('Only a simulated phone call can be answered here.', 'call');
   ctx.commit(() => setAnswer(ctx, call, null, false));
   return { body: { ok: true } };
+});
+const STRANGERS: Array<[string | null, string]> = [
+  ['Zoya Merchant', 'Hi, I saw your page. Which online MBA is good for someone with a full-time job?'],
+  [null, 'Namaste, MCA ki fees kitni hai? Main Indore se hoon.'],
+  ['Farid Alam', 'B.Com complete ho gaya hai. Ab MBA karna hai, kal shaam 5 baje call karna'],
+  ['Nisha Thomas', 'Is the online BCA degree valid for government jobs?'],
+  [null, 'मुझे ऑनलाइन एमए करना है, जानकारी चाहिए'],
+  ['Gaurav Negi', 'Do you help with M.Com admission for January?'],
+];
+/** Somebody nobody knows writes on WhatsApp. It arrives through the signed callback, like a real provider's would. */
+route('POST', '/demo/stranger', true, z.object({ channel: z.enum(['whatsapp', 'sms', 'email']).default('whatsapp') }), async (ctx, incoming, body) => {
+  await reviewer(ctx, incoming);
+  const eventId = newId('sim');
+  const n = ctx.db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM enquiries WHERE consent_version = 0`)!.n;
+  const [name, text] = STRANGERS[n % STRANGERS.length]!;
+  const from = body.channel === 'email' ? `first.message.${n + 1}@example.com` : `+9159${String(10_000_000 + n * 7_919)}`;
+  const raw = JSON.stringify({ type: 'message', eventId, channel: body.channel, from, name, text });
+  await handleCallback(ctx, 'simulator', incoming.url.href, new Headers({ 'x-signature': signSimulator(ctx, raw) }), raw);
+  const fresh = ctx.db.one<{ name: string; owner: string | null }>('SELECT s.name, p.name AS owner FROM enquiries e JOIN students s ON s.id = e.student_id LEFT JOIN staff p ON p.id = s.owner_id WHERE e.submission_id = ?', `first:simulator:${eventId}`);
+  if (!fresh) throw new Refusal(429, 'slow_down', 'Too many new people wrote in this hour. The rest are only logged.');
+  return { body: fresh };
 });
 route('POST', '/demo/provider', true, z.object({ next: z.enum(['deliver', 'refuse', 'timeout', 'repeat']) }), async (ctx, incoming, body) => {
   await reviewer(ctx, incoming);

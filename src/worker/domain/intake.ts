@@ -1,11 +1,12 @@
-import { CONSENT, COURSES, LANGUAGES, PERMISSION_CHANNELS, type Language } from '../../shared/domain.ts';
+import { CONSENT, COURSES, LANGUAGES, PERMISSION_CHANNELS, type Channel, type Language } from '../../shared/domain.ts';
 import { hideContacts, maskEmail, maskPhone, normaliseIndianMobile } from '../../shared/contacts.ts';
+import { guessCourse, guessLanguage, readName } from '../../shared/firstMessage.ts';
 import { HOUR, MINUTE } from '../../shared/time.ts';
-import type { Actor, Ctx, GuestActor } from '../context.ts';
+import { SYSTEM, type Actor, type Ctx, type GuestActor } from '../context.ts';
 import { newId, newToken, randomId } from '../kit/crypto.ts';
 import { badRequest } from '../kit/refusal.ts';
 import { allocate, teamForCourse } from './allocate.ts';
-import { addEvent, firstName, markWaiting, studentById, touchStudent, type StudentRow } from './students.ts';
+import { addEvent, markWaiting, studentById, touchStudent, type StudentRow } from './students.ts';
 
 export interface EnquiryInput {
   submissionId: string;
@@ -28,25 +29,25 @@ export function saveContact(ctx: Ctx, studentId: string, kind: 'phone' | 'email'
   return ref;
 }
 
-export function openGuest(ctx: Ctx, studentId: string, options: { hours?: number; proven?: boolean } = {}): { gid: string; token: string; hours: number } {
+const GUEST_HOURS = 12;
+export function openGuest(ctx: Ctx, studentId: string): { gid: string; token: string; hours: number } {
   const gid = randomId(10);
   const token = newToken();
   const now = ctx.real();
-  const hours = options.hours ?? 12;
   const from = ctx.db.one<{ id: number | null }>('SELECT MAX(id) AS id FROM events WHERE student_id = ?', studentId)?.id ?? 0;
-  ctx.db.insert('guests', { gid, verifier: ctx.keys.verifier(token), student_id: studentId, proven: options.proven === false ? 0 : 1, from_event: from, created_at: now, expires_at: now + hours * HOUR });
-  return { gid, token, hours };
+  ctx.db.insert('guests', { gid, verifier: ctx.keys.verifier(token), student_id: studentId, from_event: from, created_at: now, expires_at: now + GUEST_HOURS * HOUR });
+  return { gid, token, hours: GUEST_HOURS };
 }
 
+// ── The form: website, desk code and desk tablet ──────────────────────────────
+
 /**
- * One door for the website form, the desk QR code and the kiosk.
- *
  * A matching number only suggests the same person. Families share phones, so the
  * enquiry becomes its own record and a counsellor decides. The visitor is told
  * nothing either way and never sees an earlier conversation.
  */
 export function receiveEnquiry(ctx: Ctx, input: EnquiryInput, guest: GuestActor | null): { studentId: string; guest: { gid: string; token: string; hours: number } | null } {
-  const mobile = normaliseIndianMobile(input.mobile);
+  const mobile = normaliseIndianMobile(input.mobile, ctx.isDemo);
   if (!mobile) throw badRequest('Enter a 10-digit Indian mobile number.', 'mobile');
   const name = input.name.replace(/\s+/g, ' ').trim();
   if (name.length < 2 || hideContacts(name).hidden.length) throw badRequest('Enter a full name.', 'name');
@@ -61,9 +62,9 @@ export function receiveEnquiry(ctx: Ctx, input: EnquiryInput, guest: GuestActor 
   }
 
   // Someone returning through their own private session is already known.
-  const known = guest?.proven ? studentById(ctx, guest.id) : null;
+  const known = guest ? studentById(ctx, guest.id) : null;
   if (known && !known.merged_into) {
-    addEnquiry(ctx, known.id, input, { kind: 'guest', id: known.id, gid: guest!.gid, proven: true, fromEvent: 0 });
+    addEnquiry(ctx, known.id, input, guest!);
     markWaiting(ctx, known.id);
     touchStudent(ctx, known);
     return { studentId: known.id, guest: null };
@@ -81,16 +82,15 @@ export function receiveEnquiry(ctx: Ctx, input: EnquiryInput, guest: GuestActor 
   for (const channel of PERMISSION_CHANNELS)
     ctx.db.insert('permissions', { student_id: id, channel, state: 'granted', version: 1, wording_version: CONSENT.version, source: 'enquiry_form', changed_at: now });
   const session = openGuest(ctx, id);
-  addEnquiry(ctx, id, input, { kind: 'guest', id, gid: session.gid, proven: true, fromEvent: 0 });
+  addEnquiry(ctx, id, input, { kind: 'guest', id, gid: session.gid, fromEvent: 0 });
   if (twin) ctx.db.insert('reviews', { id: newId('rv'), kind: 'same_number', student_id: id, other_student_id: twin.id, team_id: teamId, created_at: now });
   allocate(ctx, id, twin?.owner_id && twin.team_id === teamId ? { prefer: twin.owner_id, preferWhy: 'Same number as a student you already help' } : {});
   return { studentId: id, guest: session };
 }
 
 function addEnquiry(ctx: Ctx, studentId: string, input: EnquiryInput, actor: Actor): void {
-  const id = newId('en');
   ctx.db.insert('enquiries', {
-    id, submission_id: input.submissionId, student_id: studentId, course: input.course, university_pref: input.university, source: input.source,
+    id: newId('en'), submission_id: input.submissionId, student_id: studentId, course: input.course, university_pref: input.university, source: input.source,
     campaign: input.campaign, consent_version: CONSENT.version, consent_text: CONSENT[input.language], created_at: ctx.now(),
   });
   addEvent(ctx, studentId, {
@@ -100,28 +100,51 @@ function addEnquiry(ctx: Ctx, studentId: string, input: EnquiryInput, actor: Act
   ctx.audit(actor, 'enquiry.receive', 'done', { target: studentId, detail: { source: input.source, consentVersion: CONSENT.version } });
 }
 
-/** A counsellor or team lead answers "is this the same person?" */
-export function resolveSameNumber(ctx: Ctx, actor: Actor, review: { id: string; student_id: string; other_student_id: string }, same: boolean): string {
-  const now = ctx.now();
-  if (ctx.db.run(`UPDATE reviews SET state = ?, decided_by = ?, decided_at = ? WHERE id = ? AND state = 'open'`, same ? 'same' : 'different', actor.id, now, review.id) !== 1) throw badRequest('Someone already answered this.', 'already_done');
-  ctx.audit(actor, 'student.identity', 'done', { target: review.student_id, detail: { same, other: review.other_student_id } });
-  const from = studentById(ctx, review.student_id)!;
-  const into = studentById(ctx, review.other_student_id)!;
-  if (!same) {
-    addEvent(ctx, from.id, { kind: 'note', actor, body: 'Checked: a different person who shares this phone number.' });
-    touchStudent(ctx, from);
-    return from.id;
-  }
-  for (const table of ['events', 'enquiries', 'guests', 'suggestions', 'next_steps']) ctx.db.run(`UPDATE ${table} SET student_id = ? WHERE student_id = ?`, into.id, from.id);
-  // The older record's choices stand. A new form must not quietly restore a withdrawn channel.
-  ctx.db.run('DELETE FROM permissions WHERE student_id = ?', from.id);
-  ctx.db.run(`UPDATE contacts SET status = 'retired' WHERE student_id = ?`, from.id);
-  ctx.db.run(`UPDATE offers SET state = 'released', decided_at = ? WHERE student_id = ? AND state = 'offered'`, now, from.id);
-  ctx.unschedule('offer_expiry', from.id);
-  ctx.db.run('UPDATE students SET merged_into = ?, owner_id = NULL, version = version + 1 WHERE id = ?', into.id, from.id);
-  ctx.db.run('UPDATE students SET waiting_since = IFNULL(waiting_since, ?), last_in_at = ?, version = version + 1 WHERE id = ?', from.waiting_since, from.last_in_at, into.id);
-  addEvent(ctx, into.id, { kind: 'note', actor, body: `New enquiry joined to this record: same person, confirmed with ${firstName(into.name)}.` });
-  touchStudent(ctx, from);
-  touchStudent(ctx, into);
-  return into.id;
+// ── Someone who simply writes in ──────────────────────────────────────────────
+
+export interface FirstMessage {
+  id: string;
+  channel: Extract<Channel, 'whatsapp' | 'sms' | 'email'>;
+  /** Already normalised. */
+  address: string;
+  name: string | null;
+  text: string;
 }
+/** More than this in an hour is a flood, not a busy day. The rest are logged and not stored. */
+const FIRST_MESSAGES_PER_HOUR = 60;
+const ROBOT = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?|notifications?|newsletter)\b/i;
+
+/**
+ * An unknown number or address writes first. It becomes an enquiry like any other,
+ * but they agreed to nothing beyond this conversation: we may answer on the channel
+ * they chose, and every other channel stays off until they allow it themselves.
+ */
+export function receiveFirstMessage(ctx: Ctx, actor: Actor, m: FirstMessage): StudentRow | null {
+  const now = ctx.now();
+  const lately = ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM enquiries WHERE consent_version = 0 AND created_at > ?', now - HOUR)!.n;
+  if (lately >= FIRST_MESSAGES_PER_HOUR || ROBOT.test(m.address)) return null;
+  const course = guessCourse(m.text);
+  const language = guessLanguage(m.text);
+  const teamId = teamForCourse(ctx, course);
+  const id = newId('st');
+  ctx.db.insert('students', {
+    id, name: readName(m.name) ?? guestName(ctx, m.address), language, course, led_by: 'unknown', team_id: teamId,
+    source: m.channel, created_at: now, last_in_at: now, waiting_since: now, last_event_at: now,
+  });
+  saveContact(ctx, id, m.channel === 'email' ? 'email' : 'phone', m.address);
+  ctx.db.insert('permissions', { student_id: id, channel: m.channel, state: 'granted', version: 1, wording_version: 0, source: 'wrote_first', changed_at: now });
+  ctx.db.insert('enquiries', {
+    id: newId('en'), submission_id: `first:${m.id}`, student_id: id, course, source: m.channel, consent_version: 0, consent_text: 'Wrote to the office first. No form was filled in.', created_at: now,
+  });
+  addEvent(ctx, id, { kind: 'first', channel: m.channel, actor: SYSTEM });
+  ctx.audit(actor, 'enquiry.receive', 'done', { target: id, detail: { source: m.channel, consentVersion: 0 } });
+  allocate(ctx, id);
+  return studentById(ctx, id);
+}
+
+/** "Guest 274" until somebody learns the real name. The digits only tell two guests apart. */
+function guestName(ctx: Ctx, address: string): string {
+  const mark = [...ctx.keys.fingerprint(address)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 900, 7);
+  return `Guest ${100 + mark}`;
+}
+export const isGuestName = (name: string) => /^Guest \d{3}$/.test(name);

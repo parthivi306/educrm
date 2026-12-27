@@ -19,7 +19,6 @@ export interface GuestActor {
   kind: 'guest';
   id: string;
   gid: string;
-  proven: boolean;
   fromEvent: number;
 }
 export type Actor = StaffActor | GuestActor | { kind: 'system'; id: null } | { kind: 'provider'; id: string } | { kind: 'visitor'; id: null; deviceId?: string; network?: string };

@@ -1,4 +1,4 @@
-import { CalendarBlank, Check, LockKey, Plus, X } from '@phosphor-icons/react';
+import { CalendarBlank, Check, LockKey, Minus, Plus, X } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CHANNELS, EVIDENCE, PERMISSION_CHANNELS, SHARE_FIELDS, SHARE_LABEL, STEP_KINDS, type Budget } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
@@ -18,7 +18,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-export function Panel({ record, onOutcome, onProgrammes }: { record: StudentRecord; onOutcome: () => void; onProgrammes: () => void }) {
+export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: StudentRecord; onOutcome: () => void; onProgrammes: () => void; onDetails: () => void }) {
   const { me } = useSession();
   const { student } = record;
   // A team lead reads every record in the team, and writes only in their own.
@@ -47,22 +47,22 @@ export function Panel({ record, onOutcome, onProgrammes }: { record: StudentReco
           {PERMISSION_CHANNELS.map((c) => {
             const p = record.permissions[c];
             return (
-              <li key={c} className={cx('flex items-center gap-1.5', !p?.allowed && 'text-stop')} title={p ? `Since ${fullDate(p.at)}` : undefined}>
-                {p?.allowed ? <Check size={15} weight="bold" className="text-leaf" aria-hidden /> : <X size={15} weight="bold" aria-hidden />}
-                {CHANNELS[c]}<span className="sr-only">{p?.allowed ? ' allowed' : ' not allowed'}</span>{p && !p.allowed && <span>stopped</span>}
+              <li key={c} className={cx('flex items-center gap-1.5', !p ? 'text-soft' : !p.allowed && 'text-stop')} title={p ? `Since ${fullDate(p.at)}` : `${firstName(student.name)} was never asked about this`}>
+                {!p ? <Minus size={15} aria-hidden /> : p.allowed ? <Check size={15} weight="bold" className="text-leaf" aria-hidden /> : <X size={15} weight="bold" aria-hidden />}
+                {CHANNELS[c]}{!p ? <span>not asked</span> : p.allowed ? <span className="sr-only"> allowed</span> : <span>stopped</span>}
               </li>
             );
           })}
         </ul>
         <p className="mt-2 text-sm text-soft">Only {firstName(student.name)} can change these, on the private page.</p>
       </Section>
-      <Section title="Details">
+      <Section title="Details" action={writes && open && <Button size="sm" kind="quiet" onClick={onDetails}>Correct</Button>}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <dt className="text-soft">Phone</dt><dd className="flex items-center gap-1.5">{record.contacts.phone ? <><LockKey size={14} className="text-soft" aria-hidden />{record.contacts.phone}</> : 'Not given'}</dd>
           <dt className="text-soft">Email</dt><dd className="flex items-center gap-1.5">{record.contacts.email ? <><LockKey size={14} className="text-soft" aria-hidden />{record.contacts.email}</> : 'Not given'}</dd>
           <dt className="text-soft">Came from</dt><dd>{sourceName(student.source)}, {fullDate(student.createdAt)}</dd>
           <dt className="text-soft">Interested in</dt><dd>{courseName(student.course)}{student.universityPref ? `. ${student.universityPref}` : ''}</dd>
-          <dt className="text-soft">Enquiry by</dt><dd>{student.ledBy === 'guardian' ? 'A parent or guardian' : 'The student'}</dd>
+          <dt className="text-soft">Enquiry by</dt><dd className={student.ledBy === 'unknown' ? 'text-due' : undefined}>{student.ledBy === 'guardian' ? 'A parent or guardian' : student.ledBy === 'self' ? 'The student, 18 or older' : 'Not asked yet. Check they are 18 or older'}</dd>
           <dt className="text-soft">Counsellor</dt><dd>{student.owner?.name ?? 'Nobody yet'}{student.cover ? `. ${firstName(student.cover.name)} covers until ${dayAndTime(student.cover.until, record.now)}` : ''}</dd>
         </dl>
         {record.contacts.offered.length > 0 && <p className="mt-2 rounded-md bg-due-tint px-2.5 py-1.5 text-sm text-due">{firstName(student.name)} typed a new {listed(record.contacts.offered.map((c) => (c.kind === 'phone' ? 'number' : 'email')))} in a message. It is hidden, and unused until they confirm it on the private page.</p>}
@@ -72,7 +72,7 @@ export function Panel({ record, onOutcome, onProgrammes }: { record: StudentReco
 }
 
 function NextStep({ record, writes }: { record: StudentRecord; writes: boolean }) {
-  const [dialog, setDialog] = useState<'set' | 'again' | null>(null);
+  const [dialog, setDialog] = useState<'set' | 'next' | 'again' | null>(null);
   const { busy, error, change } = useChange(record.student.id);
   const { step, now } = record;
   const late = !!step && step.due_at < now;
@@ -91,7 +91,7 @@ function NextStep({ record, writes }: { record: StudentRecord; writes: boolean }
           </div>
           {writes && (
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button size="sm" kind="primary" busy={busy} icon={<Check size={15} weight="bold" aria-hidden />} onClick={() => void change(`/steps/${step.id}/settle`, { result: 'done' }).then((ok) => ok && setDialog('set'))}>Done</Button>
+              <Button size="sm" kind="primary" busy={busy} icon={<Check size={15} weight="bold" aria-hidden />} onClick={() => void change(`/steps/${step.id}/settle`, { result: 'done' }).then((ok) => ok && setDialog('next'))}>Done</Button>
               <Button size="sm" onClick={() => setDialog('again')}>No answer</Button>
             </div>
           )}
@@ -103,7 +103,7 @@ function NextStep({ record, writes }: { record: StudentRecord; writes: boolean }
         </div>
       )}
       {error && <p className="mt-2 text-sm text-stop" role="alert">{error.message}</p>}
-      {dialog && <StepDialog key={dialog} record={record} again={dialog === 'again'} onClose={() => setDialog(null)} />}
+      {dialog && <StepDialog key={dialog} record={dialog === 'next' ? { ...record, step: null } : record} again={dialog === 'again'} onClose={() => setDialog(null)} />}
     </Section>
   );
 }

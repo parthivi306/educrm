@@ -1,6 +1,6 @@
 import { ChartBar, ClipboardText, Compass, IdentificationCard, ListChecks, ShieldCheck, SignOut, Student, UserPlus, UsersThree, type Icon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { ROLE_LABEL, can, type Action } from '../shared/policy.ts';
 import { clockTime, isOpen, shortDay } from '../shared/time.ts';
@@ -8,6 +8,7 @@ import { useOfficeNow } from '../ui/clock.ts';
 import { Mark } from '../ui/Mark.tsx';
 import { Bones, Empty, Menu, Monogram, cx } from '../ui/kit.tsx';
 import { clearDrafts } from './lib/drafts.ts';
+import { GuideContext } from './lib/guide.ts';
 import { CallProvider } from './lib/calls.tsx';
 import { useSession } from './lib/session.tsx';
 import { Today } from './pages/Today.tsx';
@@ -25,17 +26,17 @@ const PAGES: Array<{ path: string; label: string; icon: Icon; action: Action }> 
   { path: '/team', label: 'Team', icon: UsersThree, action: 'team.read' },
   { path: '/students', label: 'Students', icon: Student, action: 'student.list' },
   { path: '/business', label: 'Business', icon: ChartBar, action: 'business.read' },
-  { path: '/security', label: 'Security', icon: ShieldCheck, action: 'alert.read' },
   { path: '/access', label: 'Access', icon: IdentificationCard, action: 'device.approve' },
+  { path: '/security', label: 'Security', icon: ShieldCheck, action: 'alert.read' },
 ];
 
 export function Shell() {
   const { me, base } = useSession();
   const [path] = useLocation();
   const pages = PAGES.filter((p) => can(me.role, p.action));
-  // IT starts where IT works. Everyone else starts on their first page.
-  const home = `${base}${me.role === 'it' ? '/access' : pages[0]!.path}`;
+  const home = `${base}${pages[0]!.path}`;
   const [guide, setGuide] = useState(false);
+  const openGuide = useCallback(() => setGuide(true), []);
   const page = (action: Action, node: ReactNode) => (can(me.role, action) ? node : <Empty title="This page belongs to another role">Your role is {ROLE_LABEL[me.role].toLowerCase()}. The server would refuse this too.</Empty>);
   return (
     <CallProvider>
@@ -45,20 +46,22 @@ export function Shell() {
           <Strip />
           <div className="flex min-h-0 flex-1">
             <main className="min-h-0 min-w-0 flex-1" id="main">
-              <Suspense fallback={<Bones rows={6} className="p-6" />}>
-                <Switch>
-                  <Route path={`${base}/today`}>{page('today.read', <Today />)}</Route>
-                  <Route path={`${base}/today/:id`}>{(p) => page('today.read', <Today id={p.id} />)}</Route>
-                  <Route path={`${base}/students`}>{page('student.list', <Students />)}</Route>
-                  <Route path={`${base}/students/:id`}>{(p) => page('student.read', <Students id={p.id} />)}</Route>
-                  <Route path={`${base}/team`}>{page('team.read', <Team />)}</Route>
-                  <Route path={`${base}/team/:id`}>{(p) => page('team.read', <Team id={p.id} />)}</Route>
-                  <Route path={`${base}/business`}>{page('business.read', <Business />)}</Route>
-                  <Route path={`${base}/security`}>{page('alert.read', <Security />)}</Route>
-                  <Route path={`${base}/access`}>{page('device.approve', <Access />)}</Route>
-                  <Route><Redirect to={home} replace /></Route>
-                </Switch>
-              </Suspense>
+              <GuideContext value={me.demo && !guide ? openGuide : null}>
+                <Suspense fallback={<Bones rows={6} className="p-6" />}>
+                  <Switch>
+                    <Route path={`${base}/today`}>{page('today.read', <Today />)}</Route>
+                    <Route path={`${base}/today/:id`}>{(p) => page('today.read', <Today id={p.id} />)}</Route>
+                    <Route path={`${base}/students`}>{page('student.list', <Students />)}</Route>
+                    <Route path={`${base}/students/:id`}>{(p) => page('student.read', <Students id={p.id} />)}</Route>
+                    <Route path={`${base}/team`}>{page('team.read', <Team />)}</Route>
+                    <Route path={`${base}/team/:id`}>{(p) => page('team.read', <Team id={p.id} />)}</Route>
+                    <Route path={`${base}/business`}>{page('business.read', <Business />)}</Route>
+                    <Route path={`${base}/security`}>{page('alert.read', <Security />)}</Route>
+                    <Route path={`${base}/access`}>{page('device.approve', <Access />)}</Route>
+                    <Route><Redirect to={home} replace /></Route>
+                  </Switch>
+                </Suspense>
+              </GuideContext>
             </main>
             {me.demo && guide && <Suspense fallback={null}><Guide onClose={() => setGuide(false)} /></Suspense>}
           </div>
@@ -113,7 +116,7 @@ function Strip() {
   const shifted = me.demo && Math.abs(me.clockOffset) > 60_000;
   return (
     <div className="flex h-8 shrink-0 items-center gap-x-4 overflow-hidden border-b border-line bg-well px-4 text-sm whitespace-nowrap text-soft sm:px-5">
-      <span className="flex items-center gap-1.5" title="This browser and this network are checked on every request"><ShieldCheck size={15} weight="fill" className="text-leaf" aria-hidden /> <span className="hidden sm:inline">Registered browser on</span> {me.network}</span>
+      <span className="flex items-center gap-1.5" title="This browser and this network are checked on every request"><ShieldCheck size={15} weight="fill" className="text-leaf" aria-hidden /> <span><span className="max-sm:hidden">Registered browser on </span>{me.network}</span></span>
       {me.demo && <span className="hidden items-center gap-1.5 md:flex"><ClipboardText size={15} aria-hidden /> Test workspace, made-up students</span>}
       <span className="ml-auto" title={shifted ? 'This test workspace runs on its own office clock, so it is open whenever you visit' : 'Office time, IST'}>{shifted ? 'Test clock ' : ''}{shortDay(now)}, {clockTime(now)}{!isOpen(now) && ', office shut'}</span>
       <span role="status" className={cx('flex items-center gap-1.5', live === 'paused' && 'font-[560] text-due')}>

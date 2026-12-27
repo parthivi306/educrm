@@ -1,9 +1,10 @@
-import { Microphone, MicrophoneSlash, PhoneDisconnect, VideoCamera, VideoCameraSlash, X } from '@phosphor-icons/react';
+import { ArrowsInSimple, ArrowsOutSimple, Microphone, MicrophoneSlash, PhoneDisconnect, VideoCamera, VideoCameraSlash, X } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
+import { can } from '../../shared/policy.ts';
 import { describe, mediaFlows, mediaProblem, openMedia, type IcePlan, type Media } from '../../ui/media.ts';
-import { ApiError, Button, IconButton, Monogram, Tag, cx, useTick } from '../../ui/kit.tsx';
+import { ApiError, Button, IconButton, Monogram, cx, useTick } from '../../ui/kit.tsx';
 import { firstName, runningTime, talkTime } from '../../ui/words.ts';
 import { liveTopics } from './live.ts';
 import { useSession } from './session.tsx';
@@ -40,7 +41,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const live = useRef<Current | null>(null);
   const answered = useRef(false);
   const [streams, setStreams] = useState<{ local: MediaStream; remote: MediaStream } | null>(null);
-  const [, go] = useLocation();
+  const [path, go] = useLocation();
 
   const update = useCallback((patch: Partial<Current>) => {
     if (!live.current) return;
@@ -146,7 +147,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
           onEnd={() => void end()}
           onAnswer={() => void api.tell('/demo/answer', { callId: current.id }).then(check).catch(() => undefined)}
           onClose={close}
-          onOutcome={() => { close(); go(`${base}/students/${current.studentId}?do=outcome`); }}
+          onOutcome={() => {
+            close();
+            // Stay where the counsellor is, if that is already this student.
+            go(`${path.endsWith(`/${current.studentId}`) ? path : `${base}/${can(me.role, 'today.read') ? 'today' : 'students'}/${current.studentId}`}?do=outcome`);
+          }}
         />
       )}
     </CallContext>
@@ -162,12 +167,16 @@ function CallCard({ call, streams, muted, hidden, demo, onMute, onHide, onEnd, o
   const phone = call.kind === 'phone';
   const words = { starting: phone ? 'Starting' : 'Getting the microphone ready', ringing: phone ? `Ringing ${name}'s phone` : `Ringing on ${name}'s private page`, connecting: 'Connecting', connected: runningTime(((now - (call.since ?? now)) / 1000) | 0), ended: call.result ?? 'Call finished' }[call.phase];
   const over = call.phase === 'ended';
+  const [large, setLarge] = useState(false);
+  const video = call.kind === 'video' && !!streams && !over;
+  // Beside the conversation, never on top of the message box.
   return (
-    <section aria-label={`Call with ${call.name}`} className="fixed right-4 bottom-4 z-40 w-[min(360px,calc(100vw-32px))] animate-arrive overflow-hidden rounded-lg bg-rail text-white shadow-panel on-dark">
-      {call.kind === 'video' && streams && !over && (
+    <section aria-label={`Call with ${call.name}`} className={cx('fixed top-11 right-3 z-40 animate-arrive overflow-hidden rounded-lg bg-rail text-white shadow-panel on-dark min-[1180px]:top-auto min-[1180px]:bottom-3', video && large ? 'w-[min(760px,calc(100vw-24px))]' : 'w-[min(320px,calc(100vw-24px))] min-[1180px]:w-[294px]')}>
+      {video && (
         <div className="relative aspect-video bg-black">
+          <IconButton label={large ? 'Make the video smaller' : 'Make the video larger'} onClick={() => setLarge(!large)} className="absolute top-2 left-2 z-10 bg-rail/70 text-white hover:bg-rail hover:text-white">{large ? <ArrowsInSimple size={18} /> : <ArrowsOutSimple size={18} />}</IconButton>
           <Stream stream={streams.remote} className="size-full object-cover" label={`${name}'s video`} />
-          <Stream stream={streams.local} muted className="absolute right-2 bottom-2 h-20 rounded-md border border-white/30 object-cover" label="Your video" />
+          <Stream stream={streams.local} muted className={cx('absolute right-2 bottom-2 rounded-md border border-white/30 object-cover', large ? 'h-28' : 'h-14')} label="Your video" />
         </div>
       )}
       {call.kind === 'voice' && streams && !over && <Stream stream={streams.remote} audio label={`${name}'s voice`} />}
@@ -178,13 +187,13 @@ function CallCard({ call, streams, muted, hidden, demo, onMute, onHide, onEnd, o
             <div className="truncate font-[600]">{call.name}</div>
             <div className={cx('text-sm', call.phase === 'connected' ? 'text-marigold' : 'text-rail-soft')} role="status">{words}</div>
           </div>
-          {phone && <Tag tone="dashed" className="border-white/40 text-rail-soft">Simulated</Tag>}
+          {phone && !over && <span className="rounded-sm border border-dashed border-rail-soft px-1.5 py-px text-xs">Simulated</span>}
           {over && <IconButton label="Close" className="text-white hover:bg-white/10 hover:text-white" onClick={onClose}><X size={18} /></IconButton>}
         </div>
         {phone && call.phase === 'ringing' && (
           <div className="mt-3 rounded-md bg-white/8 p-3 text-sm text-rail-soft">
-            No real number is dialled. Answer on the sample phone{demo ? ', or pick up here.' : '.'}
-            {demo && <Button size="sm" className="mt-2" onClick={onAnswer}>Pick up as {name}</Button>}
+            <p>No real number is dialled. Answer on the sample phone{demo ? ', or here.' : '.'}</p>
+            {demo && <Button size="sm" className="mt-2.5" onClick={onAnswer}>Pick up as {name}</Button>}
           </div>
         )}
         {over ? (

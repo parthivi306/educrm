@@ -239,9 +239,9 @@ export function Toasts({ children }: { children: ReactNode }) {
   return (
     <ToastContext value={show}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4" role="status" aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 top-10 z-50 flex flex-col items-center gap-2 px-4 lg:top-auto lg:right-auto lg:bottom-4 lg:left-[76px] lg:items-start" role="status" aria-live="polite">
         {list.map((t) => (
-          <div key={t.id} className={cx('pointer-events-auto flex max-w-lg animate-arrive items-start gap-2.5 rounded-md px-4 py-3 text-white shadow-panel', t.tone === 'stop' ? 'bg-stop' : 'bg-rail')}>
+          <div key={t.id} className={cx('pointer-events-auto flex max-w-lg animate-arrive lg:max-w-sm items-start gap-2.5 rounded-md px-4 py-3 text-white shadow-panel', t.tone === 'stop' ? 'bg-stop' : 'bg-rail')}>
             {t.tone === 'stop' ? <WarningCircle size={20} weight="fill" className="mt-px shrink-0" aria-hidden /> : <CheckCircle size={20} weight="fill" className="mt-px shrink-0 text-marigold" aria-hidden />}
             <span>{t.text}</span>
           </div>

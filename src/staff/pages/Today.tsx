@@ -1,4 +1,4 @@
-import { ArrowRight, CaretRight, HandWaving, LinkSimple, MagnifyingGlass, QrCode, UsersFour } from '@phosphor-icons/react';
+import { ArrowRight, CaretRight, Compass, HandWaving, LinkSimple, MagnifyingGlass, QrCode, UsersFour } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
@@ -8,7 +8,8 @@ import { CHANNEL_ICON } from '../../ui/channels.tsx';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, IconButton, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { Qr } from '../../ui/Qr.tsx';
-import { courseName, firstName, listed, plural } from '../../ui/words.ts';
+import { channelVia, courseName, firstName, listed, plural } from '../../ui/words.ts';
+import { useGuide } from '../lib/guide.ts';
 import { useSession } from '../lib/session.tsx';
 import type { Bucket, Review, Today as TodayData, TodayPerson } from '../lib/types.ts';
 import { Record } from '../record/Record.tsx';
@@ -78,7 +79,7 @@ export function Today({ id }: { id?: string }) {
         <div className="scroll min-h-0 flex-1 px-2 pb-4">
           {error && !data ? <div className="p-2"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div> : !data ? <Bones rows={6} className="px-2" /> : (
             <>
-              {reviews.map((r) => <ReviewRow key={r.id} review={r} />)}
+              {reviews.map((r) => <ReviewRow key={r.id} review={r} onAnswered={(student, helps) => (helps ? open(student) : id === r.studentId && go(`${base}/today`))} />)}
               {GROUPS.map(({ bucket, title }) => {
                 const rows = people.filter((p) => p.bucket === bucket);
                 if (!rows.length) return null;
@@ -129,6 +130,7 @@ function Row({ p, now, on, onOpen }: { p: TodayPerson; now: number; on: boolean;
 /** Nothing opens by itself, because every opened record is logged. */
 function Start({ data, now, onOpen }: { data: TodayData; now: number; onOpen: (id: string) => void }) {
   const { me } = useSession();
+  const guide = useGuide();
   const hour = istParts(now).hour;
   const count = (b: Bucket) => data.people.filter((p) => p.bucket === b).length;
   const first = data.people[0];
@@ -150,19 +152,31 @@ function Start({ data, now, onOpen }: { data: TodayData; now: number; onOpen: (i
           </button>
         )}
         <p className="mt-6 text-sm text-soft">Records open only when you choose one, and each opening is logged. Press <kbd className="rounded border border-edge bg-white px-1.5">j</kbd> and <kbd className="rounded border border-edge bg-white px-1.5">k</kbd> to move through the list.</p>
+        {guide && <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-4 text-sm text-soft">Reviewing EduCRM? The guide says what to try, and lets you be the student. <Button size="sm" icon={<Compass size={16} aria-hidden />} onClick={guide}>Open the guide</Button></p>}
       </div>
     </div>
   );
 }
 
+interface Answered { studentId: string; helps?: boolean; helper?: string | null; link?: 'whatsapp' | 'sms' | null }
+
 /** Two people, one phone number. A family, or the same student again? A person decides. */
-export function ReviewRow({ review: r }: { review: Review }) {
+export function ReviewRow({ review: r, onAnswered }: { review: Review; onAnswered?: (studentId: string, helps: boolean) => void }) {
   const { api } = useSession();
   const queries = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const { busy, error, run } = useDo();
-  const answer = (choice: string, said: string) => void run(() => api.post(`/reviews/${r.id}`, { choice })).then((ok) => { void queries.invalidateQueries(); if (ok) { toast(said); setOpen(false); } });
+  const older = firstName(r.otherName ?? '');
+  const newer = firstName(r.name);
+  const answer = (choice: string) => void run(async () => {
+    const a = await api.post<Answered>(`/reviews/${r.id}`, { choice });
+    toast(choice === 'different' ? 'Kept as two students' : choice !== 'same' ? 'Added to the right timeline'
+      : a.helps ? `Joined into one timeline. ${a.link ? `A private link went to the phone ${channelVia(a.link)}` : 'No link was sent, because the student stopped WhatsApp and SMS'}.`
+      : a.helper ? `Joined. ${a.helper} helps them from here.` : 'Joined. They are waiting for the next free counsellor.');
+    setOpen(false);
+    if (choice === 'same') onAnswered?.(a.studentId, !!a.helps);
+  }).then(() => queries.invalidateQueries());
   const shared = r.kind === 'shared_message';
   const Icon = shared ? HandWaving : UsersFour;
   return (
@@ -174,18 +188,26 @@ export function ReviewRow({ review: r }: { review: Review }) {
       </button>
       {open && (
         <Dialog title={shared ? 'Two students share this number' : 'Is this the same person?'} onClose={() => setOpen(false)}
-          footer={shared ? undefined : <><Button busy={busy} onClick={() => answer('different', 'Kept as two students')}>Different people</Button><Button kind="primary" busy={busy} onClick={() => answer('same', 'Joined into one timeline')}>Same person, join them</Button></>}>
+          footer={shared ? undefined : <><Button disabled={busy} onClick={() => answer('different')}>Different people</Button><Button kind="primary" busy={busy} onClick={() => answer('same')}>Same person, join them</Button></>}>
           {error && <Notice tone="stop">{error.message}</Notice>}
           {shared ? (
             <>
               <p>A {CHANNELS[r.channel!]} message came from a number that both {r.name} and {r.otherName} use:</p>
               <blockquote className="rounded-md border border-line bg-paper px-3.5 py-2.5">{r.text}</blockquote>
-              <div className="flex flex-wrap gap-2"><Button kind="primary" busy={busy} onClick={() => answer(r.studentId, 'Added to the right timeline')}>{r.name} sent it</Button><Button kind="primary" busy={busy} onClick={() => answer(r.otherId!, 'Added to the right timeline')}>{r.otherName} sent it</Button></div>
+              <div className="flex flex-wrap gap-2"><Button kind="primary" busy={busy} onClick={() => answer(r.studentId)}>{r.name} sent it</Button><Button kind="primary" busy={busy} onClick={() => answer(r.otherId!)}>{r.otherName} sent it</Button></div>
             </>
           ) : (
             <>
               <p><b>{r.name}</b> just enquired with the same phone number as <b>{r.otherName}</b>, who is already a student here.</p>
-              <p className="text-soft">Families often share a phone, so nothing was joined automatically and {firstName(r.name)} was told nothing about {firstName(r.otherName ?? '')}. Ask, then choose. If you join them, choices {firstName(r.otherName ?? '')} made earlier, such as stopping SMS, still hold.</p>
+              <p>Families often share a phone, so nothing was joined and {newer} was told nothing. Ask, then choose.</p>
+              <div className="rounded-md bg-well px-3.5 py-3 text-sm">
+                <b>If you join them</b>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  <li>Everything goes on {older}'s timeline, and nothing is lost.</li>
+                  <li>Any “stop” on either record still holds.</li>
+                  <li>The page {newer} has open closes, and a one-time link goes to the phone itself. Anybody can type somebody else's number, so the form alone never opens an earlier record.</li>
+                </ul>
+              </div>
             </>
           )}
         </Dialog>

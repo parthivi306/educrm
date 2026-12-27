@@ -8,7 +8,7 @@ import { Button, Notice, cx, useDo } from '../../ui/kit.tsx';
 import { Mark } from '../../ui/Mark.tsx';
 import { openWorkspace } from '../lib/api.ts';
 import type { TimelineEvent } from '../lib/types.ts';
-import { TimelineItem } from '../record/TimelineItem.tsx';
+import { DayLine, TimelineItem, dayLabel } from '../record/TimelineItem.tsx';
 
 const ROLES = [
   ['Counsellor', 'Who needs me next, and what did we agree?'],
@@ -84,7 +84,10 @@ export function Landing() {
                 <div className="flex items-center gap-1.5 text-sm text-soft"><LockKey size={15} aria-hidden /> +91 ••••• ••919</div>
               </div>
               <ol className="space-y-0">
-                {samples(now).map((e, i, all) => <TimelineItem key={e.id} event={e} student="Aarav" now={now} last={i === all.length - 1} />)}
+                {samples(now).map((e, i, all) => {
+                  const day = dayLabel(e.at, now);
+                  return [i === 0 || day !== dayLabel(all[i - 1]!.at, now) ? <DayLine key={`d${e.id}`}>{day}</DayLine> : null, <TimelineItem key={e.id} event={e} student="Aarav" now={now} last={i === all.length - 1} />];
+                })}
               </ol>
             </div>
             <ul className="mt-5 grid gap-x-6 gap-y-1.5 text-sm text-rail-soft xl:grid-cols-2">

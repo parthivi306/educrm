@@ -1,5 +1,5 @@
 import {
-  CalendarCheck, CalendarX, ChatText, Check, Checks, CircleNotch, Clock, Flag, HandPalm, NotePencil, Prohibit, Question, ShareNetwork, ShieldCheck, ShieldSlash, Student, UserSwitch, XCircle, type Icon,
+  CalendarCheck, CalendarX, ChatText, Check, Checks, CircleNotch, Clock, Flag, HandPalm, IdentificationCard, NotePencil, Prohibit, Question, ShareNetwork, ShieldCheck, ShieldSlash, Student, UserPlus, UserSwitch, UsersThree, XCircle, type Icon,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 import {
@@ -9,7 +9,7 @@ import {
 import { DAY, clockTime, dayAndTime, fullDate } from '../../shared/time.ts';
 import { CHANNEL_ICON, TransportTag } from '../../ui/channels.tsx';
 import { Button, Tag, cx, rupees } from '../../ui/kit.tsx';
-import { courseName, firstName, listed, sourceName, talkTime } from '../../ui/words.ts';
+import { channelVia, channelWord, courseName, firstName, listed, sourceName, talkTime } from '../../ui/words.ts';
 import type { TimelineEvent } from '../lib/types.ts';
 
 const STATE_ICON: Record<SendState, Icon> = { queued: Clock, held: HandPalm, sending: CircleNotch, accepted: Check, delivered: Checks, failed: XCircle, unknown: Question, blocked: Prohibit, cancelled: XCircle, saved: Check, seen: Checks };
@@ -156,6 +156,12 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
   const who = e.by === 'staff' ? firstName(e.byName ?? 'Staff') : e.by === 'guest' ? student : 'EduCRM';
   const strong = (t: ReactNode) => <span className="font-[560] text-ink">{t}</span>;
   switch (e.kind) {
+    case 'first':
+      return { icon: UserPlus, tone: 'good', text: <>{strong('New person')}. They wrote first, so we may answer {channelVia(e.channel ?? 'whatsapp')}. Everything else stays off until they allow it</> };
+    case 'join':
+      return d.same ? { icon: UsersThree, tone: 'good', text: <>{who} {strong('joined a newer enquiry')} from the same phone number into this record</> } : { icon: UsersThree, text: <>{who} checked: a different person with the same phone number</> };
+    case 'details':
+      return { icon: IdentificationCard, text: <>{who} corrected {listed((d.changes as Array<{ field: string }>).map((c) => c.field))}</>, more: (d.changes as Array<{ field: string; from: string; to: string }>).map((c) => <div key={c.field}>{c.to} <span className="text-soft">instead of {c.from}</span></div>) };
     case 'assign':
       if (d.accepted) return { icon: UserSwitch, text: <>{who} accepted this student</> };
       if (d.cover) return { icon: UserSwitch, text: <>{strong(d.coverName)} covers for {firstName(d.ownerName ?? '')} until {dayAndTime(d.until, now)}</> };
@@ -173,8 +179,8 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
       return { icon: CalendarCheck, text: <>Next step: {strong(kind)}, {dayAndTime(d.dueAt, now)}{e.body ? `. ${e.body}` : ''}</> };
     }
     case 'permission': {
-      const channel = CHANNELS[d.channel as PermissionChannel] ?? d.channel;
-      const how = d.source === 'stop_message' ? ' by replying STOP' : d.source === 'student_message' ? `. ${who} recorded it from a message` : ' on the private page';
+      const channel = channelWord(d.channel as PermissionChannel) ?? d.channel;
+      const how = d.source === 'stop_message' ? ' by replying STOP' : d.source === 'joined_record' ? ' on the newer enquiry' : d.source === 'student_message' ? `. ${who} recorded it from a message` : ' on the private page';
       return d.state === 'withdrawn' ? { icon: ShieldSlash, tone: 'stop', text: <>{student} {strong(`stopped ${channel}`)}{how}</> } : { icon: ShieldCheck, tone: 'good', text: <>{student} {strong(`allowed ${channel}`)}{how}</> };
     }
     case 'share': {
@@ -196,6 +202,9 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
 }
 
 /** Splits the line into days, newest at the bottom. */
+export const DayLine = ({ children }: { children: ReactNode }) => (
+  <li className="my-2 flex items-center gap-3 text-sm text-soft first:mt-0" role="separator"><span className="font-[560]">{children}</span><span className="h-px flex-1 bg-line" /></li>
+);
 export function dayLabel(at: number, now: number): string {
   const time = dayAndTime(at, now);
   const name = time.slice(0, time.lastIndexOf(','));

@@ -31,8 +31,8 @@ export interface Suggestion {
 export interface StudentRecord {
   now: number;
   student: {
-    id: string; name: string; language: Language; course: string; universityPref: string | null; ledBy: 'self' | 'guardian'; stage: Stage; closeReason: string | null;
-    source: string; createdAt: number; waitingSince: number | null; version: number; teamId: string;
+    id: string; name: string; language: Language; course: string; universityPref: string | null; ledBy: 'self' | 'guardian' | 'unknown'; stage: Stage; closeReason: string | null;
+    source: string; createdAt: number; waitingSince: number | null; version: number; teamId: string; teamLevel: string;
     owner: { id: string; name: string } | null; cover: { id: string; name: string; until: number } | null; accepted: boolean; queueReason: string | null; own: boolean;
   };
   offer: { state: string; summary: string; expiresAt: number | null } | null;
@@ -51,7 +51,7 @@ export interface StudentRecord {
 export interface Programme {
   id: string; course: string; title: string; mode: string; session: string; fee: number; fee_basis: string; exam: string; recognition: 'listed' | 'not_checked'; source: string; checked_at: number | null; university: string; city: string;
 }
-export type Trouble = 'unassigned' | 'waiting' | 'missed' | 'overdue' | 'held';
+export type Trouble = 'unassigned' | 'left' | 'waiting' | 'missed' | 'overdue' | 'held';
 export interface StuckStudent {
   id: string; name: string; course: string; language: Language; stage: Stage; ownerId: string | null; owner: string | null; trouble: Trouble; why: string | null; wait: number; due: number | null; missed: number; version: number; since: number;
 }

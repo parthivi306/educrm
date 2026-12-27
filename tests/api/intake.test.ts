@@ -28,9 +28,13 @@ describe('05 · one enquiry, one record, no wrong merges', () => {
     await phone.post('/permissions', { channel: 'whatsapp', allow: false });
     const { id } = (await priya.get('/today')).body.reviews[0];
     const out = await priya.post(`/reviews/${id}`, { choice: 'same' });
-    expect(out.body.studentId).toBe(ravi.id);
+    expect(out.body).toMatchObject({ studentId: ravi.id, helps: true, link: 'sms' });
     expect((await record(priya, ravi.id)).permissions.whatsapp.allowed).toBe(false);
     expect(await find(priya, 'Seema Kumar')).toBeUndefined();
+  });
+  it('refuses to answer the same question twice', async () => {
+    const { id } = (await sql(`SELECT id FROM reviews LIMIT 1`))[0];
+    expect((await priya.post(`/reviews/${id}`, { choice: 'same' })).body.error.code).toBe('already_done');
   });
   it('a returning student in the same private session is not duplicated', async () => {
     const phone = new Phone(w.id);

@@ -87,7 +87,7 @@ export function todayFor(ctx: Ctx, actor: StaffActor) {
      FROM students s
      LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open'
      LEFT JOIN staff p ON p.id = s.owner_id
-     LEFT JOIN events e ON e.id = (SELECT MAX(id) FROM events x WHERE x.student_id = s.id AND x.kind IN ('message','call','visit','enquiry','note','outcome'))
+     LEFT JOIN events e ON e.id = (SELECT MAX(id) FROM events x WHERE x.student_id = s.id AND x.kind IN ('message','call','visit','enquiry','note','outcome') AND (s.waiting_since IS NULL OR x.direction = 'in'))
      WHERE s.stage <> 'closed' AND s.merged_into IS NULL AND ${allowed.sql}`, ...allowed.args);
   const endOfDay = istStartOfDay(now) + DAY;
   const people = rows.map((s) => {
@@ -110,7 +110,7 @@ export function todayFor(ctx: Ctx, actor: StaffActor) {
     };
   });
   const rank: Record<Bucket, number> = { offer: 0, waiting: 1, overdue: 2, today: 3, none: 4, later: 5 };
-  people.sort((a, b) => rank[a.bucket] - rank[b.bucket] || (a.bucket === 'waiting' ? (a.since ?? 0) - (b.since ?? 0) : (a.offerExpires ?? a.due ?? Infinity) - (b.offerExpires ?? b.due ?? Infinity)) || (a.id < b.id ? -1 : 1));
+  people.sort((a, b) => rank[a.bucket] - rank[b.bucket] || (a.bucket === 'waiting' ? (a.since ?? 0) - (b.since ?? 0) : (a.offerExpires ?? a.due ?? Infinity) - (b.offerExpires ?? b.due ?? Infinity)) || (a.since ?? 0) - (b.since ?? 0) || (a.id < b.id ? -1 : 1));
   logList(ctx, actor, 'today', people.map((p) => p.id));
   return { now, people, reviews: reviewsFor(ctx, actor) };
 }
@@ -154,7 +154,7 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
     now,
     student: {
       id: s.id, name: s.name, language: s.language, course: s.course, universityPref: s.university_pref, ledBy: s.led_by, stage: s.stage, closeReason: s.close_reason,
-      source: s.source, createdAt: s.created_at, waitingSince: s.waiting_since, version: s.version, teamId: s.team_id,
+      source: s.source, createdAt: s.created_at, waitingSince: s.waiting_since, version: s.version, teamId: s.team_id, teamLevel: ctx.db.one<{ level: string }>('SELECT level FROM teams WHERE id = ?', s.team_id)?.level ?? '',
       owner: s.owner_id ? { id: s.owner_id, name: names.get(s.owner_id) ?? '' } : null,
       cover: s.cover_id && (s.cover_until ?? 0) > now ? { id: s.cover_id, name: names.get(s.cover_id) ?? '', until: s.cover_until } : null,
       accepted: !!s.accepted_at, queueReason: s.queue_reason, own,

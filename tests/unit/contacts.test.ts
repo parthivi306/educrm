@@ -19,6 +19,10 @@ it('normalises the ways an Indian mobile is written', () => {
   for (const v of ['9876543210', '09876543210', '+91 98765 43210', '0091-9876543210']) expect(normaliseIndianMobile(v)).toBe('+919876543210');
   for (const v of ['12345', '5876543210', '98765432101234', '']) expect(normaliseIndianMobile(v)).toBeNull();
 });
+it('accepts a made-up number starting with 5 only when asked to', () => {
+  expect(normaliseIndianMobile('5876543210', true)).toBe('+915876543210');
+  expect(normaliseIndianMobile('4876543210', true)).toBeNull();
+});
 
 it('masks leave nothing usable', () => {
   expect(maskPhone('+919876543210')).toBe('+91 ••••• ••210');

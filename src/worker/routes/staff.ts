@@ -1,21 +1,21 @@
 import { z } from 'zod';
-import { APPLICATION_STAGES, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, SHARE_FIELDS, STEP_KINDS, TEMPLATES } from '../../shared/domain.ts';
+import { APPLICATION_STAGES, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS, TEMPLATES } from '../../shared/domain.ts';
 import type { Action } from '../../shared/policy.ts';
 import { endSessions } from '../access/gate.ts';
 import type { Incoming } from '../access/proof.ts';
 import { issueSignInCode } from '../access/signin.ts';
 import type { Ctx, SocketTag, StaffActor } from '../context.ts';
-import { acceptOffer } from '../domain/allocate.ts';
+import { acceptOffer, teamForCourse } from '../domain/allocate.ts';
 import { addApplication, askToShare, moveApplication, shareApplication } from '../domain/applications.ts';
 import { businessView } from '../domain/business.ts';
-import { resolveSameNumber } from '../domain/intake.ts';
-import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveOutcome, settleStep, settleSuggestion } from '../domain/pipeline.ts';
+import { resolveSameNumber } from '../domain/join.ts';
+import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveDetails, saveOutcome, settleStep, settleSuggestion } from '../domain/pipeline.ts';
 import { listStudents, programmesFor, readStudent, todayFor } from '../domain/record.ts';
 import { accessView, actionEvidence, addNetwork, alertList, approveDevice, auditList, endStaffSessions, recentStops, removeNetwork, resolveAlert, revokeDevice, setAccount, verifyLog } from '../domain/security.ts';
 import { addEvent, firstName, restage, studentById, studentFor, touchStudent } from '../domain/students.ts';
-import { coverStudents, reassign, setShift, teamFloor } from '../domain/team.ts';
+import { coverStudents, passToTeam, reassign, setShift, teamFloor } from '../domain/team.ts';
 import { callById, endCall, icePlan, reportConnected, setOffer, startCall, type CallRow } from '../gateway/calls.ts';
-import { cancelAction, queueMessage, receiveFromStudent, releaseAction } from '../gateway/gateway.ts';
+import { cancelAction, queueMessage, receiveFromStudent, releaseAction, sendPrivateLink } from '../gateway/gateway.ts';
 import { channelStatus } from '../gateway/providers.ts';
 import { newToken } from '../kit/crypto.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
@@ -113,6 +113,15 @@ post('/students/:id/programmes', 'student.contact', z.object({ clientId: z.strin
   touchStudent(ctx, s);
   return { ok: true };
 });
+post('/students/:id/details', 'student.record',
+  z.object({ version: z.number().int(), name: z.string().max(80), language: oneOf(LANGUAGES), course: oneOf(COURSES), ledBy: z.enum(['self', 'guardian', 'unknown']), pass: z.boolean().default(false) }),
+  (ctx, a, { id, body }) => {
+    const s = studentFor(ctx, a, 'student.record', id);
+    saveDetails(ctx, a, s, body);
+    // "Not sure yet" belongs to every team, so it never moves anyone.
+    if (body.pass && body.course !== 'unsure') passToTeam(ctx, a, studentById(ctx, id)!, teamForCourse(ctx, body.course));
+    return { ok: true };
+  });
 post('/students/:id/notes', 'student.record', z.object({ body: z.string() }), (ctx, a, { id, body }) => {
   const s = studentFor(ctx, a, 'student.record', id);
   addEvent(ctx, id, { kind: 'note', actor: a, body: cleanText(ctx, a, body.body) });
@@ -161,7 +170,14 @@ post('/reviews/:id', 'student.identity', z.object({ choice: z.string().max(40) }
   const r = ctx.db.one<{ id: string; kind: string; student_id: string; other_student_id: string; data: string }>(`SELECT * FROM reviews WHERE id = ? AND state = 'open'`, id);
   if (!r) throw conflict('Someone already answered this.', 'already_done');
   studentFor(ctx, a, 'student.identity', r.student_id);
-  if (r.kind === 'same_number') return { studentId: resolveSameNumber(ctx, a, r, body.choice === 'same') };
+  if (r.kind === 'same_number') {
+    const same = body.choice === 'same';
+    const { studentId, held } = resolveSameNumber(ctx, a, r, same);
+    for (const m of held) receiveFromStudent(ctx, studentById(ctx, studentId)!, m.channel, m.text, { kind: 'provider', id: 'reviewed' });
+    const s = studentById(ctx, studentId)!;
+    const helps = s.owner_id === a.id || (s.cover_id === a.id && (s.cover_until ?? 0) > ctx.now());
+    return { studentId, helps, helper: s.owner_id && !helps ? (ctx.db.one<{ name: string }>('SELECT name FROM staff WHERE id = ?', s.owner_id)?.name ?? null) : null, link: same && helps ? sendPrivateLink(ctx, a, s) : null };
+  }
   const target = body.choice === r.student_id || body.choice === r.other_student_id ? studentById(ctx, body.choice) : null;
   if (!target) throw badRequest('Choose who sent this message.', 'person');
   const { channel, text } = JSON.parse(r.data) as { channel: 'whatsapp' | 'sms' | 'email'; text: string };

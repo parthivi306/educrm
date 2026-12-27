@@ -6,7 +6,7 @@ import { CHANNELS, TEMPLATES, type TemplateId } from '../../shared/domain.ts';
 import { DAY, dayAndTime, fullDate } from '../../shared/time.ts';
 import { CHANNEL_ICON, TransportTag } from '../../ui/channels.tsx';
 import { Button, Dialog, Menu, cx, useDo, useToast } from '../../ui/kit.tsx';
-import { courseName, firstName } from '../../ui/words.ts';
+import { channelVia, channelWord, courseName, firstName } from '../../ui/words.ts';
 import { keepDraft, readDraft } from '../lib/drafts.ts';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord } from '../lib/types.ts';
@@ -36,7 +36,8 @@ export function Composer({ record }: { record: StudentRecord }) {
   /** Why a channel can't be used right now, in words. */
   const closedFor = (c: Out): string | null => {
     if (c === 'chat') return null;
-    if (!permissions[c]?.allowed) return `${name} stopped ${CHANNELS[c]}`;
+    if (!permissions[c]) return `${name} has not allowed ${channelWord(c)} yet`;
+    if (!permissions[c].allowed) return `${name} stopped ${channelWord(c)}`;
     if (c === 'email' ? !contacts.email : !contacts.phone) return `${name} has not shared ${c === 'email' ? 'an email address' : 'a phone number'}`;
     return null;
   };
@@ -112,8 +113,8 @@ export function Composer({ record }: { record: StudentRecord }) {
           {template && <p className="mt-2.5 border-t border-line pt-2.5">{preview(record, template, null)}</p>}
         </div>
       ) : (
-        <textarea ref={box} rows={2} className="field resize-none" aria-label={`Message to ${name} by ${CHANNELS[channel]}`} aria-invalid={found.length > 0 || undefined}
-          placeholder={`Write to ${name} by ${CHANNELS[channel]}`} value={draft.text} maxLength={2000}
+        <textarea ref={box} rows={2} className="field resize-none" aria-label={`Message to ${name} ${channelVia(channel)}`} aria-invalid={found.length > 0 || undefined}
+          placeholder={`Write to ${name} ${channelVia(channel)}`} value={draft.text} maxLength={2000}
           onChange={(e) => type(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
@@ -138,15 +139,15 @@ export function Composer({ record }: { record: StudentRecord }) {
           </span>
         </div>
       )}
-      {later && <SendLater record={record} template={template} channel={CHANNELS[channel]} busy={busy} onClose={() => setLater(false)} onPick={(at) => void send(at).then((ok) => ok && setLater(false))} error={error?.message ?? null} />}
+      {later && <SendLater record={record} template={template} channel={channel} busy={busy} onClose={() => setLater(false)} onPick={(at) => void send(at).then((ok) => ok && setLater(false))} error={error?.message ?? null} />}
     </div>
   );
 }
 
-function SendLater({ record, template, channel, busy, error, onClose, onPick }: { record: StudentRecord; template: TemplateId | null; channel: string; busy: boolean; error: string | null; onClose: () => void; onPick: (at: number) => void }) {
+function SendLater({ record, template, channel, busy, error, onClose, onPick }: { record: StudentRecord; template: TemplateId | null; channel: Out; busy: boolean; error: string | null; onClose: () => void; onPick: (at: number) => void }) {
   const [at, setAt] = useState<number | null>(() => quickTimes(record.now)[0] ?? null);
   return (
-    <Dialog title={`Send this ${channel} message later`} onClose={onClose} footer={<><Button onClick={onClose}>Back</Button><Button kind="primary" busy={busy} disabled={!at} onClick={() => at && onPick(at)}>Schedule</Button></>}>
+    <Dialog title={channel === 'email' ? 'Send this email later' : `Send this ${channelWord(channel)} message later`} onClose={onClose} footer={<><Button onClick={onClose}>Back</Button><Button kind="primary" busy={busy} disabled={!at} onClick={() => at && onPick(at)}>Schedule</Button></>}>
       <When label="When should it go out?" value={at} onChange={setAt} now={record.now} error={error} />
       {template && <p className="rounded-md bg-leaf-tint px-3 py-2.5">{preview(record, template, at)}</p>}
       <p className="text-sm text-soft">At that moment the system checks permission, ownership and the contact again. If {firstName(record.student.name)} has withdrawn permission by then, it won't be sent.</p>

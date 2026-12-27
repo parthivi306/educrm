@@ -43,10 +43,13 @@ const NUMBER = /\d+(?:,\d{2,3}(?!\d))*/g;
 const JOINER = /^[\s().\-_/,\u0001]{0,3}$/;
 const MOBILE = /^(?:0091|91|0)?[6-9]\d{9}$/;
 
-/** Indian mobiles start 6 to 9. A course code, fee or application number does not fit this shape. */
-export function normaliseIndianMobile(raw: string): string | null {
+/**
+ * Indian mobiles start 6 to 9. A course code, fee or application number does not fit this shape.
+ * Test workspaces also accept a leading 5, because no real phone has one.
+ */
+export function normaliseIndianMobile(raw: string, sample = false): string | null {
   const digits = flatten(raw).replace(/\D/g, '');
-  const match = /^(?:0091|91|0)?([6-9]\d{9})$/.exec(digits);
+  const match = (sample ? /^(?:0091|91|0)?([5-9]\d{9})$/ : /^(?:0091|91|0)?([6-9]\d{9})$/).exec(digits);
   return match ? `+91${match[1]}` : null;
 }
 
