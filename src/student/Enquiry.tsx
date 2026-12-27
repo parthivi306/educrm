@@ -28,18 +28,19 @@ export function Enquiry({ workspace, desk }: { workspace: string; desk: boolean 
   const [problem, setProblem] = useState<Problem>({});
   const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID());
   const [thanks, setThanks] = useState(false);
-  const { busy, error, run } = useDo();
+  const { busy, error, run, clear } = useDo();
   const top = useRef<HTMLFormElement>(null);
 
   useEffect(() => { api.get<Form>('/form').then(setForm).catch((e: ApiError) => setGone(e)); }, [api]);
+  // On a desk tablet the next visitor must never see the last one's details: not after sending them, and not after walking away from them.
+  const leftOpen = tablet && !!(v.name || v.mobile);
   useEffect(() => {
-    if (!thanks) return;
-    // The next visitor must never see the last one's details.
-    const timer = setTimeout(again, 12_000);
+    if (!thanks && !leftOpen) return;
+    const timer = setTimeout(again, thanks ? 12_000 : 120_000);
     return () => clearTimeout(timer);
-  }, [thanks]);
+  }, [thanks, leftOpen, v]);
   const set = (patch: Partial<typeof v>) => { setV({ ...v, ...patch }); setProblem({}); };
-  function again() { setV({ ...blank, language: page }); setSubmissionId(crypto.randomUUID()); setThanks(false); }
+  function again() { setV({ ...blank, language: page }); setSubmissionId(crypto.randomUUID()); setThanks(false); setProblem({}); clear(); }
 
   // The consent box stays empty. Agreeing is for the person, even on a test page.
   const fill = () => {
@@ -76,8 +77,8 @@ export function Enquiry({ workspace, desk }: { workspace: string; desk: boolean 
       <p className="mt-2 text-soft">{t(desk ? 'introDesk' : 'intro')}</p>
       {form.demo && <div className="mt-4 flex items-center gap-3 rounded-md bg-due-tint px-3 py-2 text-sm text-due"><span className="flex-1">{t('sample')}</span><Button size="sm" className="min-h-10" onClick={fill}>{t('fill')}</Button></div>}
       <form ref={top} noValidate onSubmit={submit} className="mt-6 space-y-5">
-        <div data-field="name"><Field label={t('name')} error={problem.name && t(problem.name)}>{(id, by) => <input id={id} aria-describedby={by} aria-invalid={!!problem.name || undefined} className="field min-h-12" autoComplete="name" maxLength={80} value={v.name} onChange={(e) => set({ name: e.target.value })} />}</Field></div>
-        <div data-field="mobile"><Field label={t('mobile')} error={problem.mobile && t(problem.mobile)} hint={<span className="flex items-start gap-1.5"><LockKey size={15} className="mt-0.5 shrink-0 text-leaf" aria-hidden /> {t('mobileHint')}</span>}>{(id, by) => <input id={id} aria-describedby={by} aria-invalid={!!problem.mobile || undefined} className="field min-h-12" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={16} value={v.mobile} onChange={(e) => set({ mobile: e.target.value })} />}</Field></div>
+        <div data-field="name"><Field label={t('name')} error={problem.name && t(problem.name)}>{(id, by) => <input id={id} aria-describedby={by} aria-invalid={!!problem.name || undefined} className="field min-h-12" autoComplete={tablet ? 'off' : 'name'} maxLength={80} value={v.name} onChange={(e) => set({ name: e.target.value })} />}</Field></div>
+        <div data-field="mobile"><Field label={t('mobile')} error={problem.mobile && t(problem.mobile)} hint={<span className="flex items-start gap-1.5"><LockKey size={15} className="mt-0.5 shrink-0 text-leaf" aria-hidden /> {t('mobileHint')}</span>}>{(id, by) => <input id={id} aria-describedby={by} aria-invalid={!!problem.mobile || undefined} className="field min-h-12" type="tel" inputMode="tel" autoComplete={tablet ? 'off' : 'tel-national'} maxLength={16} value={v.mobile} onChange={(e) => set({ mobile: e.target.value })} />}</Field></div>
         <div data-field="course"><Field label={t('course')} error={problem.course && t(problem.course)}>{(id, by) => <select id={id} aria-describedby={by} aria-invalid={!!problem.course || undefined} className="field min-h-12" value={v.course} onChange={(e) => set({ course: e.target.value as CourseId })}><option value="" disabled>{t('chooseCourse')}</option><optgroup label={t('after12')}>{courses('After 12th')}</optgroup><optgroup label={t('afterGrad')}>{courses('After graduation')}</optgroup><option value="unsure">{t('unsure')}</option></select>}</Field></div>
         <Field label={<>{t('university')} <span className="font-normal text-soft">({t('optional')})</span></>}>{(id) => <select id={id} className="field min-h-12" value={v.university} onChange={(e) => set({ university: e.target.value })}><option value="">{t('helpDecide')}</option>{form.universities.map((u) => <option key={u.id} value={u.name}>{u.name}, {u.city}</option>)}</select>}</Field>
         <Pick label={t('speak')} value={v.language} onChange={(language) => set({ language: language as Language })} options={[['hi', 'हिंदी'], ['en', LANGUAGES.en]]} />

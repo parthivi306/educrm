@@ -12,6 +12,8 @@ test('new people, repeat enquiries, and a counsellor who leaves', async ({ brows
     await priya.getByRole('button', { name: 'Close the guide' }).click();
     await priya.getByRole('region', { name: 'New for you' }).getByRole('button').first().click();
     await priya.getByRole('button', { name: 'Accept', exact: true }).click();
+    // Gone once the screen has read the record again. A change made before that is refused as out of date.
+    await expect(priya.getByRole('button', { name: 'Accept', exact: true })).toHaveCount(0);
     await priya.getByRole('radio', { name: 'SMS' }).click();
     await expect(priya.getByText(/has not allowed SMS yet/)).toBeVisible();
     await expect(priya.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);

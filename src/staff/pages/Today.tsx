@@ -258,6 +258,8 @@ function DeskDialog({ onClose }: { onClose: () => void }) {
   const { api, me } = useSession();
   const toast = useToast();
   const walk = `${me.studentOrigin}/walk-in/${api.workspace}`;
+  /** Leaves nobody signed in on a device that many people use. */
+  const shared = `${walk}?tablet`;
   const form = `${me.studentOrigin}/e/${api.workspace}`;
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast('Link copied')).catch(() => toast(text, 'plain'));
   return (
@@ -266,8 +268,9 @@ function DeskDialog({ onClose }: { onClose: () => void }) {
         <Qr value={walk} label="QR code for the front desk form" />
         <div className="space-y-2.5">
           <h3>At the front desk</h3>
-          <p className="text-soft">A visitor scans this and types their own details, so nobody writes a number on paper. The timeline records it as a walk-in.</p>
-          <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => void window.open(walk, '_blank', 'noopener')}>Open the desk form</Button><Button size="sm" kind="quiet" icon={<LinkSimple size={16} aria-hidden />} onClick={() => copy(walk)}>Copy link</Button></div>
+          <p className="text-soft">Visitors scan this with their own phone and type their details, so nobody writes a number on paper. The timeline records it as a walk-in.</p>
+          <p className="text-soft">For a tablet or computer that stays at the desk, use the form below. It forgets each visitor.</p>
+          <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => void window.open(shared, '_blank', 'noopener')}>Open the desk form</Button><Button size="sm" kind="quiet" icon={<LinkSimple size={16} aria-hidden />} onClick={() => copy(shared)}>Copy link</Button></div>
         </div>
       </div>
       <hr className="border-line" />
