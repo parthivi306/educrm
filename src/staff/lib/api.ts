@@ -63,7 +63,8 @@ export class StaffApi {
       setServerTime(extra.serverTime);
       return this.send<T>(method, path, data, true);
     }
-    if (path.startsWith('/api/staff/') && LOST.has(code)) this.onLost(code, message);
+    // The network is checked on every kind of request, the others only once somebody has signed in.
+    if (LOST.has(code) && (path.startsWith('/api/staff/') || code === 'network')) this.onLost(code, message);
     throw new ApiError(status, code, message, extra);
   }
   /** Nobody is here. The session ends on the server, and the screen is cleared even if the server can't be reached. */

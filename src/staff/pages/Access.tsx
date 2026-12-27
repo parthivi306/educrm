@@ -175,7 +175,7 @@ function NetworkDialog({ view, onClose, onDone }: { view: AccessView; onClose: (
         <Field label="Name">{(id) => <input id={id} className="field" placeholder="Gurugram, second line" maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} autoFocus />}</Field>
         <Field label="Office">{(id) => <select id={id} className="field" value={office} onChange={(e) => setOffice(e.target.value)}>{view.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>
       </div>
-      <Field label="Public address or range" hint="For example 203.0.113.10. Ranges wider than /24 are refused.">{(id, by) => <input id={id} aria-describedby={by} className="field" spellCheck={false} value={cidr} onChange={(e) => setCidr(e.target.value)} />}</Field>
+      <Field label="Public address or range" hint="For example 203.0.113.10. If the line has an IPv4 and an IPv6 address, add both.">{(id, by) => <input id={id} aria-describedby={by} className="field" spellCheck={false} value={cidr} onChange={(e) => setCidr(e.target.value)} />}</Field>
       {range && <Tick checked={checked} onChange={setChecked}>The internet provider confirmed that this whole range belongs to this office</Tick>}
       <Notice>Many broadband and mobile lines share one public address between customers. A fixed address from the provider is what makes this check strong.</Notice>
     </Dialog>

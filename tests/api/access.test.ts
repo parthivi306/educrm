@@ -70,6 +70,16 @@ describe('01 · office gate', () => {
     expect(out.text).not.toContain('Aarav');
     expect(await alerts()).toContain('network_mismatch');
   });
+  it('lets the reviewer of a test workspace approve the second address of a line, and only that one', async () => {
+    // Providers move a connection between its IPv4 and its IPv6 address, sometimes in the middle of a page.
+    const second = '2001:db8:1:2::7';
+    const from = async (ip: string) => (await priya.send('GET', '/api/staff/today', undefined, { ip })).status;
+    expect(await from(second)).toBe(403);
+    expect((await w.office.send('GET', '/api/demo/tools', undefined, { ip: second })).body.error.code).toBe('network');
+    expect((await w.office.send('POST', '/api/demo/approve', { what: 'network' }, { ip: second })).body.network).toMatchObject({ approved: true });
+    expect([await from(second), await from('2001:db8:1:2:aaaa::1'), await from(priya.ip)]).toEqual([200, 200, 200]);
+    expect([await from('2001:db8:1:3::7'), await from('198.51.100.99')]).toEqual([403, 403]);
+  });
   it('refuses a missing network address instead of guessing', async () => {
     const out = await priya.send('GET', '/api/staff/today', undefined, { headers: { 'cf-connecting-ip': 'garbage' } });
     expect(out.status).toBe(403);

@@ -85,7 +85,8 @@ const latest = async (ctx: Ctx, id: string) => ctx.db.one<BrowserRow>('SELECT id
 
 async function reviewer(ctx: Ctx, incoming: Incoming): Promise<BrowserRow> {
   const b = await browserGate(ctx, incoming);
-  if (!b || b.status !== 'approved' || !matchNetwork(ctx, incoming.seen, b.office_id)) throw new Refusal(403, 'browser_proof', 'Approve this browser and network first.');
+  if (!b || b.status !== 'approved') throw new Refusal(403, 'browser_proof', 'Approve this browser first.');
+  if (!matchNetwork(ctx, incoming.seen, b.office_id)) throw new Refusal(403, 'network', `This connection (${maskIp(incoming.seen.ip)}) isn't an approved office network.`);
   return b;
 }
 route('POST', '/demo/code', true, z.object({ staffId: z.string().max(40) }), async (ctx, incoming, body) => {

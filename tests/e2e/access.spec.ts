@@ -142,3 +142,38 @@ test('a screen nobody is using warns for a minute, then signs itself out', async
   await page.goBack();
   await expect(page.locator('body')).not.toContainText('Aarav');
 });
+
+test('a line that switches to its second address closes the screen, and one click in a test workspace brings it back', async ({ browser }) => {
+  test.skip(!!process.env['BASE_URL'], 'On a deployed site only Cloudflare can say where a request comes from.');
+  const office = await Office.open(browser);
+  const priya = await office.signIn('Priya Nair');
+  await openStudent(priya, 'Aarav Sharma');
+  const from = (ip?: string) => office.context.setExtraHTTPHeaders(ip ? { 'cf-connecting-ip': ip } : {});
+
+  await test.step('in the middle of work', async () => {
+    await from('2001:db8:1:2::7');
+    // A refresh in the background may be refused first. Then the screen is closed before the click.
+    await priya.getByRole('link', { name: 'Students' }).click({ timeout: 2_000 }).catch(() => undefined);
+    await expect(priya.getByRole('heading', { name: 'Not an office network' })).toBeVisible();
+    await expect(priya.getByText(/2001:db8:1:2:•/)).toBeVisible();
+    await expect(priya.locator('body')).not.toContainText('Aarav');
+    await priya.getByRole('button', { name: 'Approve this connection too' }).click();
+    // Back where they were, without signing in again.
+    await expect(priya.getByRole('heading', { level: 1, name: /Students|Aarav Sharma/ })).toBeVisible();
+    await from();
+    await priya.getByRole('link', { name: 'Today' }).click();
+    await openStudent(priya, 'Aarav Sharma');
+  });
+
+  await test.step('in the middle of signing in', async () => {
+    const page = await office.context.newPage();
+    await page.goto(office.door);
+    await expect(page.getByRole('button', { name: /Arjun Rao/ })).toBeVisible();
+    await from('198.51.100.9');
+    await page.getByRole('button', { name: /Arjun Rao/ }).click();
+    await expect(page.getByText('198.51.100.•')).toBeVisible();
+    await page.getByRole('button', { name: 'Approve this connection' }).click();
+    await signInWithCode(page, 'Arjun Rao');
+  });
+  office.quiet(/403 /);
+});

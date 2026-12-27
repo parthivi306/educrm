@@ -41,6 +41,8 @@ export function Door({ workspace }: { workspace: string }) {
       try {
         const identity = await identityFor(workspace);
         const client = new StaffApi(workspace, identity);
+        // The provider switched to another address in the middle of signing in, so step 2 opens again.
+        client.onLost = () => void client.open<Access>('/open/browser').then((seen) => { if (current) setAccess(seen); }).catch(() => undefined);
         const about = await client.open<Info>('/open/info');
         let state = identity.device ? await client.open<Access>('/open/browser') : null;
         if (!state?.browser) {

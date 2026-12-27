@@ -56,6 +56,7 @@ An office starts with an empty database and a setup code that works once. Whoeve
 - **Nothing is simulated in an office.** A channel without a provider account is off, so "Delivered" always means delivered.
 - **The office's own website form can feed it.** IT creates a key under Access, Website forms. That key can add an enquiry and read nothing.
 - **Somebody leaves:** IT switches the account off, and the team lead shares out all their students in one step.
+- **An office line can have two addresses,** IPv4 and IPv6. IT approves both under Access. Otherwise people are refused whenever the provider switches from one to the other.
 
 ## What is real and what is simulated
 

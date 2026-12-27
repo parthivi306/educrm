@@ -126,5 +126,19 @@ test('an office starts from an empty database with one setup code', async ({ bro
     await expect(kavya.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
     for (const page of [asha, kavya, meena]) await expect(page.locator('body')).not.toContainText(/simulat|made-up|test workspace|\bguide\b/i);
   });
-  expect(heard.noise.filter((line) => !/asha: 403 \/api\/setup/.test(line))).toEqual([]);
+
+  await test.step('on another network the screen closes, and nobody can approve it for themselves', async () => {
+    await desk.setExtraHTTPHeaders({ 'cf-connecting-ip': '198.51.100.9' });
+    // A refresh in the background may be refused first. Then the screen is closed before the click.
+    await kavya.getByRole('link', { name: 'Students' }).click({ timeout: 2_000 }).catch(() => undefined);
+    await expect(kavya.getByRole('heading', { name: 'Not an office network' })).toBeVisible();
+    await expect(kavya.locator('body')).not.toContainText('Nitin');
+    await expect(kavya.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await expect(kavya.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+    await desk.setExtraHTTPHeaders({});
+    await kavya.getByRole('button', { name: 'Check again' }).click();
+    await expect(kavya.getByRole('heading', { level: 1, name: /Students|Nitin Verma/ })).toBeVisible();
+  });
+  // The wrong setup code, and the wrong network.
+  expect(heard.noise.filter((line) => !/asha: 403 \/api\/setup|: 403 \/api\/staff\//.test(line))).toEqual([]);
 });
