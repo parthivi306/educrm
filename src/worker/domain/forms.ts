@@ -68,8 +68,8 @@ const LINK_MINUTES = 30;
 export const OWN_ENQUIRY = 'own_enquiry';
 
 export function saveLead(ctx: Ctx, form: FormRow, lead: Lead): { ok: true; saved: 'new' | 'already'; link?: string; linkMinutes?: number } {
-  const submissionId = `form:${form.id}:${lead.id}`;
-  // A website that never got our answer sends the same enquiry again.
+  // A website that never got our answer sends the same enquiry again. Its id is kept only as a fingerprint, because some use the email address.
+  const submissionId = `form:${ctx.keys.fingerprint(`${form.id}:${lead.id}`)}`;
   if (ctx.db.one('SELECT 1 AS y FROM enquiries WHERE submission_id = ?', submissionId)) return { ok: true, saved: 'already' };
   const typed = lead.course.trim().toLowerCase();
   const course: CourseId = typed in COURSES ? (typed as CourseId) : guessCourse(lead.course);

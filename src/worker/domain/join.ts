@@ -52,7 +52,8 @@ function join(ctx: Ctx, actor: StaffActor, from: StudentRow, into: StudentRow): 
 
   ctx.db.run(`UPDATE offers SET state = 'released', decided_at = ? WHERE student_id = ? AND state IN ('offered','queued')`, now, from.id);
   ctx.unschedule('offer_expiry', from.id);
-  ctx.db.run('UPDATE students SET merged_into = ?, owner_id = NULL, cover_id = NULL, cover_until = NULL, waiting_since = NULL, version = version + 1 WHERE id = ?', into.id, from.id);
+  // What is left of the newer record is a signpost. It holds no name, so there is only one record to correct or to delete.
+  ctx.db.run(`UPDATE students SET merged_into = ?, name = '', university_pref = NULL, owner_id = NULL, cover_id = NULL, cover_until = NULL, waiting_since = NULL, version = version + 1 WHERE id = ?`, into.id, from.id);
   const earliest = (...times: Array<number | null>) => times.filter((t): t is number => t !== null).sort((a, b) => a - b)[0] ?? null;
   const unnamed = isGuestName(into.name);
   const unsure = into.course === 'unsure';
@@ -76,12 +77,12 @@ function join(ctx: Ctx, actor: StaffActor, from: StudentRow, into: StudentRow): 
 
 /** The shared number stays as it is. Any other address came from the newer page, so it waits until the student confirms it. */
 function joinContacts(ctx: Ctx, from: string, into: string): void {
-  for (const c of ctx.db.all<{ ref: string; fingerprint: string }>(`SELECT ref, fingerprint FROM contacts WHERE student_id = ? AND status <> 'retired'`, from)) {
+  for (const c of ctx.db.all<{ ref: string; fingerprint: string; status: string }>('SELECT ref, fingerprint, status FROM contacts WHERE student_id = ?', from)) {
     const same = ctx.db.one<{ ref: string }>(`SELECT ref FROM contacts WHERE student_id = ? AND fingerprint = ? AND status = 'active'`, into, c.fingerprint);
     if (same) {
       ctx.db.run('UPDATE actions SET contact_ref = ? WHERE student_id = ? AND contact_ref = ?', same.ref, from, c.ref);
-      ctx.db.run(`UPDATE contacts SET status = 'retired' WHERE ref = ?`, c.ref);
-    } else ctx.db.run(`UPDATE contacts SET student_id = ?, status = 'offered' WHERE ref = ?`, into, c.ref);
+      ctx.db.run('DELETE FROM contacts WHERE ref = ?', c.ref);
+    } else ctx.db.run('UPDATE contacts SET student_id = ?, status = ? WHERE ref = ?', into, c.status === 'retired' ? 'retired' : 'offered', c.ref);
   }
 }
 
@@ -123,6 +124,6 @@ function joinReviews(ctx: Ctx, actor: StaffActor, from: string, into: string): H
   ctx.db.run(`UPDATE reviews SET student_id = ? WHERE student_id = ? AND state = 'open'`, into, from);
   ctx.db.run(`UPDATE reviews SET other_student_id = ? WHERE other_student_id = ? AND state = 'open'`, into, from);
   const settled = ctx.db.all<{ kind: string; data: string }>(`SELECT kind, data FROM reviews WHERE state = 'open' AND student_id = ?1 AND other_student_id = ?1`, into);
-  ctx.db.run(`UPDATE reviews SET state = 'same', decided_by = ?1, decided_at = ?2 WHERE state = 'open' AND student_id = ?3 AND other_student_id = ?3`, actor.id, ctx.now(), into);
+  ctx.db.run(`UPDATE reviews SET state = 'same', data = '{}', decided_by = ?1, decided_at = ?2 WHERE state = 'open' AND student_id = ?3 AND other_student_id = ?3`, actor.id, ctx.now(), into);
   return settled.filter((r) => r.kind === 'shared_message').map((r) => JSON.parse(r.data) as HeldMessage);
 }

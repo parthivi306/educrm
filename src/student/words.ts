@@ -102,6 +102,16 @@ const TEXT = {
   leaveNote: ['Do this on a shared phone or computer.', 'साझा फ़ोन या कंप्यूटर पर ऐसा ज़रूर करें।'],
   left: ['Your private page is closed', 'आपका निजी पेज बंद हो गया'],
   leftNote: ['Ask your counsellor for a new link when you want to come back.', 'दोबारा आने के लिए काउंसलर से नया लिंक माँगें।'],
+  erase: ['Delete my details', 'मेरी जानकारी हटाएँ'],
+  eraseNote: ['Removes your name, number, email and every message from our records.', 'आपका नाम, नंबर, ईमेल और सभी मैसेज हमारे रिकॉर्ड से हट जाएँगे।'],
+  eraseSure: ['Delete everything for good?', 'सब कुछ हमेशा के लिए हटाएँ?'],
+  eraseSureNote: ['Your counsellor can no longer help you with an application. This can’t be undone. Backups keep a copy for up to 30 days.', 'इसके बाद काउंसलर आपकी मदद नहीं कर पाएँगे। इसे वापस नहीं लाया जा सकता। बैकअप में 30 दिन तक एक कॉपी रहती है।'],
+  eraseYes: ['Yes, delete everything', 'हाँ, सब हटाएँ'],
+  eraseNo: ['Keep my details', 'मेरी जानकारी रहने दें'],
+  erased: ['Your details are deleted', 'आपकी जानकारी हटा दी गई है'],
+  erasedNote: ['Your name, number, email and messages are gone from our records. If you need help again, just send a new enquiry.', 'आपका नाम, नंबर, ईमेल और मैसेज हमारे रिकॉर्ड से हट गए हैं। फिर मदद चाहिए तो नई पूछताछ भेजें।'],
+  erasedUni: ['{uni} already has your details. Please ask them directly to delete theirs.', '{uni} के पास आपकी जानकारी पहले से है। उसे हटाने के लिए सीधे उनसे कहें।'],
+  newEnquiry: ['Send a new enquiry', 'नई पूछताछ भेजें'],
   // Calls
   calling: ['{name} is calling', '{name} का कॉल'],
   office: ['EduCRM office', 'EduCRM ऑफ़िस'],
@@ -144,6 +154,9 @@ export function whenIn(language: Language, at: number, now: number): string {
   const hour = istParts(at).hour;
   return `${day} ${hour < 12 ? 'सुबह' : hour < 16 ? 'दोपहर' : hour < 20 ? 'शाम' : 'रात'} ${clockTime(at).replace(/ [ap]m$/, '')} बजे`;
 }
+
+/** Used until we know which language the student chose. */
+export const browserLanguage: Language = navigator.language.startsWith('hi') ? 'hi' : 'en';
 
 const FIELD_HI: Record<string, string> = { name: 'पूरा नाम', mobile: 'मोबाइल नंबर', email: 'ईमेल', programme: 'प्रोग्राम (सेशन सहित)', qualification: 'सबसे ऊँची पढ़ाई' };
 export const fieldName = (language: Language, id: string, english: string) => (language === 'hi' ? (FIELD_HI[id] ?? english) : english);

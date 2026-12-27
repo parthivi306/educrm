@@ -98,12 +98,17 @@ route('POST', '/demo/code', true, z.object({ staffId: z.string().max(40) }), asy
 route('POST', '/demo/student', true, z.object({ studentId: z.string().max(40).nullable().default(null) }), async (ctx, incoming, body) => {
   await reviewer(ctx, incoming);
   const id = body.studentId ?? ctx.meta('hero_student')!;
-  if (!ctx.db.one('SELECT 1 AS y FROM students WHERE id = ? AND merged_into IS NULL', id)) throw badRequest('Choose a student.', 'student');
+  if (!ctx.db.one('SELECT 1 AS y FROM students WHERE id = ? AND merged_into IS NULL', id)) throw badRequest('That student deleted their details. Open somebody else on the left, then press this again.', 'student');
   return { body: { link: ctx.commit(() => invite(ctx, id, 'demo')) } };
 });
 route('GET', '/demo/tools', true, null, async (ctx, incoming) => {
   await reviewer(ctx, incoming);
-  return { body: { now: ctx.now(), clockOffset: ctx.clockOffset, nextSend: ctx.meta('sim_next') ?? 'deliver', hero: ctx.meta('hero_student'),
+  const hero = ctx.meta('hero_student')!;
+  return { body: { now: ctx.now(), clockOffset: ctx.clockOffset, nextSend: ctx.meta('sim_next') ?? 'deliver',
+    // Missing once Aarav has deleted his details.
+    hero: ctx.db.one<{ id: string }>('SELECT id FROM students WHERE id = ?', hero)?.id ?? null,
+    // Someone who is Priya's and hasn't agreed to share something, so the last two checks always have a rule to break. Aarav, if he fits.
+    mine: ctx.db.one<{ id: string }>(`SELECT s.id FROM students s LEFT JOIN applications a ON a.student_id = s.id AND a.share_state <> 'agreed' WHERE s.owner_id = 'priya' AND s.merged_into IS NULL AND s.${OPEN} ORDER BY a.id IS NULL, s.id <> ?, s.id LIMIT 1`, hero)?.id ?? null,
     // Someone in the other team, so a reviewer can try to open a record that isn't theirs.
     outside: ctx.db.one<{ id: string }>(`SELECT id FROM students WHERE team_id = 'ug' AND ${OPEN} AND merged_into IS NULL ORDER BY id LIMIT 1`)?.id ?? null, rowsWritten: ctx.db.rowsWritten, rowsRead: ctx.db.rowsRead, jobs: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')!.n } };
 });

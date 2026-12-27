@@ -15,7 +15,7 @@ import type { Outcome, StaffApi } from './lib/api.ts';
 import { useSession } from './lib/session.tsx';
 import type { StudentRecord } from './lib/types.ts';
 
-interface Tools { now: number; clockOffset: number; nextSend: Mood; hero: string; outside: string | null }
+interface Tools { now: number; clockOffset: number; nextSend: Mood; /** Aarav, until he deletes his details. */ hero: string | null; mine: string | null; outside: string | null }
 type Mood = 'deliver' | 'refuse' | 'timeout' | 'repeat';
 
 /** For whoever is judging: what to try, and the controls that make rare things happen now. */
@@ -26,7 +26,7 @@ export default function Guide({ onClose }: { onClose: () => void }) {
     <aside aria-label="Guide for reviewers" className="scroll fixed top-8 right-0 bottom-0 z-20 w-[min(372px,100vw)] animate-arrive border-l border-line bg-paper shadow-panel max-lg:bottom-[62px]">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-paper py-2.5 pr-2.5 pl-5"><h2 className="text-lg">Guide for reviewers</h2><IconButton label="Close the guide" onClick={onClose}><X size={18} /></IconButton></header>
       <Part icon={<FlagCheckered size={19} />} title="Worth trying" open><Steps role={me.role} hero={tools?.hero} /></Part>
-      <Part icon={<DeviceMobile size={19} />} title="Be the student" open={me.role === 'counsellor'}><StudentSide /></Part>
+      <Part icon={<DeviceMobile size={19} />} title="Be the student" open={me.role === 'counsellor'}><StudentSide gone={tools?.hero === null} /></Part>
       <Part icon={<UserPlus size={19} />} title="Bring in somebody new" open={me.role === 'counsellor'}><Newcomers /></Part>
       <Part icon={<Clock size={19} />} title="Move the office clock"><OfficeClock tools={tools} /></Part>
       <Part icon={<ShieldCheck size={19} />} title="Try to break in">{tools && <Attacks tools={tools} />}</Part>
@@ -57,6 +57,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Schedule a WhatsApp message for later. As Aarav, stop WhatsApp under My choices. Move the clock on: the message is blocked and the number is never read.' },
     { text: 'Bring in somebody new, below. A counsellor has five minutes to accept, or the student moves on.' },
     { text: 'Send the enquiry form twice with one phone number and two names. You decide: same person, or a family sharing a phone.' },
+    { text: 'On the page of somebody new, open My choices and press Delete my details. The record closes here at once, and the log keeps only that it happened.' },
   ],
   lead: [
     { text: 'Tenzin has nobody. Give Tenzin to someone who speaks Hindi.' },
@@ -77,15 +78,16 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Connect a form under Website forms, then press Send a test enquiry. Priya has it a second later.' },
   ],
 };
-function Steps({ role, hero }: { role: Role; hero: string | undefined }) {
+function Steps({ role, hero }: { role: Role; hero: string | null | undefined }) {
   const { base, api } = useSession();
   const [, go] = useLocation();
   const here = `${location.origin}/w/${api.workspace}`;
   return (
     <>
+      {role === 'counsellor' && hero === null && <p className="mb-3 rounded-md bg-well px-3 py-2 text-sm">Aarav’s details were deleted in this workspace. To follow the first steps, open a new test workspace.</p>}
       <ol className="space-y-3">
         {STEPS[role].map((s, i) => (
-          <li key={i} className="flex gap-3"><span className="w-4 shrink-0 text-right font-[600] text-leaf">{i + 1}</span><div>{s.text}{s.to && hero && <Button size="sm" className="mt-1.5 flex" onClick={() => go(`${base}${s.to!.replace('HERO', hero)}`)}>{s.go}</Button>}</div></li>
+          <li key={i} className="flex gap-3"><span className="w-4 shrink-0 text-right font-[600] text-leaf">{i + 1}</span><div>{s.text}{s.to && (hero || !s.to.includes('HERO')) && <Button size="sm" className="mt-1.5 flex" onClick={() => go(`${base}${s.to!.replace('HERO', hero ?? '')}`)}>{s.go}</Button>}</div></li>
         ))}
       </ol>
       {role === 'it' && location.protocol === 'https:' && <div className="mt-4 flex items-center gap-4"><Qr value={here} size={120} label="QR code for this workspace" /><p className="text-sm text-soft">Scan with a phone on mobile data. Even with the right password it gets nothing.</p></div>}
@@ -94,7 +96,7 @@ function Steps({ role, hero }: { role: Role; hero: string | undefined }) {
   );
 }
 
-function StudentSide() {
+function StudentSide({ gone }: { gone: boolean }) {
   const { api, me } = useSession();
   const queries = useQueryClient();
   const [path] = useLocation();
@@ -106,6 +108,7 @@ function StudentSide() {
   const name = shown ? firstName(shown.name) : 'Aarav';
   const make = async () => ({ url: (await api.tell<{ link: string }>('/demo/student', { studentId: shown?.id ?? null })).link, name });
   const phone = me.studentOrigin.startsWith('https:');
+  if (gone && !shown) return <p>Open a student from your list first. Their private page then opens from here.</p>;
   return (
     <div className="space-y-3">
       <p>{name}'s private page works like the link a student receives. Put it next to this window and answer from there.</p>
@@ -187,19 +190,19 @@ const ATTACKS: Attack[] = [
   { title: 'Repeat a captured request', how: 'One correctly signed request, sent twice', run: async (api) => { const proof = await proofFor(api, '/api/staff/me'); await api.raw('GET', '/api/staff/me', undefined, { proof }); return api.raw('GET', '/api/staff/me', undefined, { proof }); } },
   { title: 'Change a request after signing', how: 'Signed for one address, sent to another', run: async (api) => api.raw('GET', '/api/staff/students', undefined, { proof: await proofFor(api, '/api/staff/me') }) },
   { title: 'Open another team’s student', how: 'A real record that isn’t yours', run: (api, t) => api.raw('GET', `/api/staff/students/${t.outside}`) },
-  { title: 'Ask for a phone number', how: 'No role has this permission', run: (api, t) => api.raw('GET', `/api/staff/students/${t.hero}/contact`) },
+  { title: 'Ask for a phone number', how: 'No role has this permission', run: (api, t) => api.raw('GET', `/api/staff/students/${t.mine}/contact`) },
   { title: 'Export every student', how: 'Refused for everyone, and reported', run: (api) => api.raw('POST', '/api/staff/export') },
 ];
-/** These two change a record, so they run only for the person who owns Aarav. */
+/** These two change a record, so they run only for Priya, on one of her own students. */
 const OWNER_ATTACKS: Attack[] = [
-  { title: 'Slip a number into a message', how: '“Call me on 98765 43210”', run: (api, t) => api.raw('POST', `/api/staff/students/${t.hero}/messages`, { clientId: crypto.randomUUID(), channel: 'chat', body: 'Call me on 98765 43210' }) },
+  { title: 'Slip a number into a message', how: '“Call me on 98765 43210”', run: (api, t) => api.raw('POST', `/api/staff/students/${t.mine}/messages`, { clientId: crypto.randomUUID(), channel: 'chat', body: 'Call me on 98765 43210' }) },
   {
-    title: 'Share without the student’s yes', how: 'Aarav’s details, straight to a university',
+    title: 'Share without the student’s yes', how: 'A student’s details, straight to a university',
     run: async (api, t) => {
-      const record = await api.get<StudentRecord>(`/students/${t.hero}`);
+      const record = await api.get<StudentRecord>(`/students/${t.mine}`);
       const target = record.applications.find((a) => a.share !== 'agreed');
-      if (!target) return { status: 0, body: { error: { message: 'Aarav has agreed to every request, so there is nothing to refuse. Withdraw one first.' } } };
-      return api.raw('POST', `/api/staff/students/${t.hero}/applications/${target.id}/share`);
+      if (!target) return { status: 0, body: { error: { message: 'Every student here has agreed to every request, so there is nothing to refuse.' } } };
+      return api.raw('POST', `/api/staff/students/${t.mine}/applications/${target.id}/share`);
     },
   },
 ];

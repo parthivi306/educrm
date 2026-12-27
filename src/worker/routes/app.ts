@@ -63,7 +63,7 @@ app.use('/api/open/*', only('staff'));
 app.use('/api/demo/*', only('staff'));
 
 /** Validation slips are normal typing. Everything else that was refused is recorded. */
-const QUIET = new Set(['invalid', 'empty', 'too_long', 'changed', 'already_done', 'past', 'template_needed', 'no_contact', 'not_online', 'exists', 'evidence', 'signed_out', 'closed', 'moved']);
+const QUIET = new Set(['invalid', 'empty', 'too_long', 'changed', 'already_done', 'past', 'template_needed', 'no_contact', 'not_online', 'exists', 'evidence', 'signed_out', 'closed', 'moved', 'erased']);
 
 function recordRefusal(ctx: Ctx, actor: StaffActor, action: string, error: Refusal): void {
   if (QUIET.has(error.code)) return;

@@ -7,9 +7,7 @@ import { StudentApi } from './api.ts';
 import { Enquiry } from './Enquiry.tsx';
 import { Page } from './Page.tsx';
 import { Room } from './Room.tsx';
-import { speak } from './words.ts';
-
-const language = navigator.language.startsWith('hi') ? 'hi' : 'en';
+import { browserLanguage as language, speak } from './words.ts';
 
 /** Trades a one-use link for a private session, then removes the token from the address bar. */
 function Opening({ workspace }: { workspace: string }) {

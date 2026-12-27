@@ -20,7 +20,7 @@ Every staff request passes the same gate. The data and its log entry are one tra
 | changes the log in the database | Every entry is sealed to the one before it with a secret key, so "Check the log" finds the change. |
 | withdraws consent while a message is waiting | The message is stopped at the moment of sending. The number isn't even read. |
 
-**How it is stored.** Each office has its own database. Phone numbers and email addresses are encrypted (AES-256-GCM) with a key kept outside that database, and only the message gateway opens one, for the moment of sending. Passwords are hashed with scrypt and always need a second step: a passkey, or a one-time code from IT. Consent is saved with its wording, version and time, and the student can withdraw it with one tap.
+**How it is stored.** Each office has its own database. Phone numbers and email addresses are encrypted (AES-256-GCM) with a key kept outside that database, and only the message gateway opens one, for the moment of sending. Passwords are hashed with scrypt and always need a second step: a passkey, or a one-time code from IT. Consent is saved with its wording, version and time. The student can withdraw it with one tap, or delete everything about them. Backups keep a copy for up to 30 days.
 
 **Check it yourself.** In a test workspace, sign in as Priya, open Guide and choose "Try to break in". It sends eight real attacks to the real server. `npm test` calls every route as every role.
 

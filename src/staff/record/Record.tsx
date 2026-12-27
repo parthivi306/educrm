@@ -1,5 +1,5 @@
-import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Headset, IdentificationCard, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
-import { useQuery } from '@tanstack/react-query';
+import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Eraser, Headset, IdentificationCard, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { CHANNELS, CLOSE_REASONS, STAGES, STAGE_LABEL, STAGE_MEANING, type Channel, type CloseReason } from '../../shared/domain.ts';
@@ -10,6 +10,7 @@ import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, type ApiError } from '../../ui/kit.tsx';
 import { courseName, firstName } from '../../ui/words.ts';
 import { useCalls } from '../lib/calls.tsx';
+import { dropDrafts } from '../lib/drafts.ts';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord, TimelineEvent } from '../lib/types.ts';
 import { Composer } from './Composer.tsx';
@@ -48,6 +49,16 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
     return () => { removeEventListener('keydown', keys); before?.focus(); };
   }, [drawer]);
 
+  const queries = useQueryClient();
+  const erased = (error as ApiError | null)?.code === 'erased';
+  useEffect(() => {
+    if (!erased) return;
+    dropDrafts(id);
+    // The copy in this tab goes too, as soon as nothing on the screen uses it.
+    return () => queries.removeQueries({ queryKey: ['student', id] });
+  }, [erased, id, queries]);
+
+  if (erased) return <Empty title="This student deleted their details" action={<Button onClick={onBack}>Back to my list</Button>} icon={<Eraser size={30} />}>Nothing is left to show. Their name, number and messages are gone, and the activity log keeps only that it happened.</Empty>;
   if (error && (!data || (error as ApiError).status === 404)) {
     const moved = (error as ApiError).code === 'moved';
     return (

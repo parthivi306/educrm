@@ -59,6 +59,7 @@ export function studentFor(ctx: Ctx, actor: StaffActor, action: Action, id: stri
   // Someone who just handed this student over is told so, instead of "not available".
   const last = ctx.db.one<{ data: string }>(`SELECT data FROM events WHERE student_id = ? AND kind = 'assign' AND json_extract(data, '$.from') = ? ORDER BY id DESC LIMIT 1`, id, actor.id);
   if (last) throw new Refusal(404, 'moved', `Moved to ${(JSON.parse(last.data) as { toName: string }).toName}.`, { target: id });
+  if (ctx.db.one(`SELECT 1 AS y FROM events WHERE student_id = ? AND kind = 'erased' LIMIT 1`, id)) throw new Refusal(410, 'erased', 'This student deleted their details.');
   const refusal = notAvailable();
   refusal.extra['target'] = id;
   refusal.extra['alert'] = 'outside_scope';

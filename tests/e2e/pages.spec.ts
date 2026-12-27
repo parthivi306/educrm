@@ -97,9 +97,18 @@ test('every student page is accessible in both languages', async ({ browser }) =
   await inspect(aarav, 'chat', ['phone', 'desk']);
   await aarav.getByRole('button', { name: 'मेरी पसंद' }).click();
   await inspect(aarav, 'choices', ['phone', 'desk']);
+  await aarav.getByRole('button', { name: 'मेरी जानकारी हटाएँ' }).click();
+  await inspect(aarav, 'delete everything?', ['phone', 'desk']);
   await aarav.getByRole('button', { name: 'सैंपल फ़ोन' }).click();
   await inspect(aarav, 'sample phone', ['phone']);
-  office.quiet();
+  await aarav.getByRole('button', { name: 'मेरी पसंद' }).click();
+  await aarav.getByRole('button', { name: 'मेरी जानकारी हटाएँ' }).click();
+  await aarav.getByRole('button', { name: 'हाँ, सब हटाएँ' }).click();
+  await expect(aarav.getByRole('heading', { name: 'आपकी जानकारी हटा दी गई है' })).toBeVisible();
+  await inspect(aarav, 'deleted', ['phone', 'desk']);
+  await expect(priya.getByRole('heading', { name: 'This student deleted their details' })).toBeVisible();
+  await inspect(priya, 'a deleted record');
+  office.quiet(/^phone: 401 \/api\/student\/live$/, /^staff: 410 \/api\/staff\/students\//);
 });
 
 test('a counsellor can find a student and answer without touching the mouse', async ({ browser }) => {

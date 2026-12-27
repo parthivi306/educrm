@@ -14,3 +14,7 @@ export function keepDraft(key: string, draft: Draft): void {
   else drafts.delete(key);
 }
 export const clearDrafts = () => drafts.clear();
+/** Drafts for one student, on every channel. */
+export function dropDrafts(studentId: string): void {
+  for (const key of [...drafts.keys()]) if (key.startsWith(`${studentId}:`)) drafts.delete(key);
+}

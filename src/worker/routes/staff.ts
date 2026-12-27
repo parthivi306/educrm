@@ -170,7 +170,8 @@ post('/reviews/:id', 'student.identity', z.object({ choice: z.string().max(40) }
   const target = body.choice === r.student_id || body.choice === r.other_student_id ? studentById(ctx, body.choice) : null;
   if (!target) throw badRequest('Choose who sent this message.', 'person');
   const { channel, text } = JSON.parse(r.data) as { channel: 'whatsapp' | 'sms' | 'email'; text: string };
-  ctx.db.run(`UPDATE reviews SET state = 'assigned', decided_by = ?, decided_at = ? WHERE id = ?`, a.id, ctx.now(), id);
+  // The words move to the timeline and leave no copy here.
+  ctx.db.run(`UPDATE reviews SET state = 'assigned', data = '{}', decided_by = ?, decided_at = ? WHERE id = ?`, a.id, ctx.now(), id);
   receiveFromStudent(ctx, target, channel, text, { kind: 'provider', id: 'reviewed' });
   ctx.audit(a, 'student.identity', 'done', { target: target.id, detail: { sharedNumber: true } });
   return { studentId: target.id };

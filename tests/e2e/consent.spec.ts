@@ -49,5 +49,30 @@ test('a student can say no at any time, and it takes effect at once @live', asyn
     await arjun.getByRole('button', { name: 'Check the log' }).click();
     await expect(arjun.getByText(/entries checked. None was changed or removed/)).toBeVisible();
   });
-  office.quiet();
+
+  await test.step('the student deletes everything, and the record closes in front of the counsellor', async () => {
+    const [remove, keep] = [aarav.getByRole('button', { name: 'मेरी जानकारी हटाएँ' }), aarav.getByRole('button', { name: 'मेरी जानकारी रहने दें' })];
+    await remove.click();
+    await expect(keep).toBeFocused();
+    await keep.click();
+    await expect(remove).toBeFocused();
+    await remove.click();
+    const refused = aarav.waitForResponse((r) => r.url().endsWith('/api/student/live') && r.status() === 401);
+    await aarav.getByRole('button', { name: 'हाँ, सब हटाएँ' }).click();
+    const goodbye = aarav.getByRole('heading', { name: 'आपकी जानकारी हटा दी गई है' });
+    await expect(goodbye).toBeFocused();
+    // Only the university can delete its own copy, so the page says which one has it.
+    await expect(aarav.getByText(/University के पास आपकी जानकारी पहले से है/)).toBeVisible();
+    await expect(priya.getByRole('heading', { name: 'This student deleted their details' })).toBeVisible();
+    await expect(priya.getByText('Aarav')).toHaveCount(0);
+    await priya.getByRole('button', { name: 'Back to my list' }).click();
+    await expect(priya.getByText('Planned for today')).toBeVisible();
+    // The page asks for its live line once more and is refused. That must not replace the goodbye.
+    await refused;
+    await expect(goodbye).toBeVisible();
+    const arjun = office.context.pages().at(-1)!;
+    await arjun.getByRole('tab', { name: 'Activity log' }).click();
+    await expect(arjun.getByRole('cell', { name: 'Student deleted their details' })).toBeVisible();
+  });
+  office.quiet(/^phone: 401 \/api\/student\/live$/, /^staff: 410 \/api\/staff\/students\//);
 });

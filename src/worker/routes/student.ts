@@ -7,6 +7,7 @@ import { maskIp } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
 import type { Ctx, GuestActor } from '../context.ts';
 import { applicationsOf, decideShare, pickProgramme } from '../domain/applications.ts';
+import { eraseStudent } from '../domain/erase.ts';
 import { OWN_ENQUIRY } from '../domain/forms.ts';
 import { openGuest, receiveEnquiry, saveContact } from '../domain/intake.ts';
 import { addEvent, firstName, permissionsOf, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
@@ -121,11 +122,14 @@ export function redeem(ctx: Ctx, incoming: Incoming, token: string) {
   return ctx.commit(() => {
     const verifier = ctx.keys.verifier(token);
     const row = ctx.db.one<{ student_id: string; purpose: string; issued_by: string }>('SELECT student_id, purpose, issued_by FROM invitations WHERE verifier = ? AND used_at IS NULL AND expires_at > ?', verifier, ctx.real());
-    if (!row || ctx.db.run('UPDATE invitations SET used_at = ? WHERE verifier = ? AND used_at IS NULL', ctx.real(), verifier) !== 1) throw new Refusal(410, 'link_used', 'This link has expired or was already opened. Ask your counsellor for a new one.');
-    const student = studentById(ctx, row.student_id)!;
-    const session = openGuest(ctx, student.merged_into ?? student.id, row.purpose === OWN_ENQUIRY && !student.merged_into);
-    addEvent(ctx, student.merged_into ?? student.id, { kind: 'system', actor: { kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 }, body: 'Opened the private chat link' });
-    ctx.audit({ kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 }, 'link.open', 'done', { target: student.id });
+    const invited = row && studentById(ctx, row.student_id);
+    // The record it was made for may have been joined to another one since, and that one may be gone.
+    const student = invited?.merged_into ? studentById(ctx, invited.merged_into) : invited;
+    if (!student || ctx.db.run('UPDATE invitations SET used_at = ? WHERE verifier = ? AND used_at IS NULL', ctx.real(), verifier) !== 1) throw new Refusal(410, 'link_used', 'This link has expired or was already opened. Ask your counsellor for a new one.');
+    const session = openGuest(ctx, student.id, row!.purpose === OWN_ENQUIRY && student === invited);
+    const actor: GuestActor = { kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 };
+    addEvent(ctx, student.id, { kind: 'system', actor, body: 'Opened the private chat link' });
+    ctx.audit(actor, 'link.open', 'done', { target: student.id });
     return { body: { gid: session.gid }, cookie: guestCookie(incoming, session) };
   });
 }
@@ -205,6 +209,7 @@ post('/contacts/:id', z.object({ use: z.boolean() }), (ctx, g, s, { id, body }) 
   touchStudent(ctx, s);
   return { ok: true };
 });
+post('/erase', z.object({ sure: z.literal(true) }), (ctx, g, s) => eraseStudent(ctx, g, s));
 post('/live', none, (ctx, g) => ({ ticket: ctx.ticket({ kind: 'guest', id: g.id, gid: g.gid, until: ctx.real() + 12 * HOUR }) }));
 post('/leave', none, (ctx, g, s) => {
   ctx.db.run('UPDATE guests SET ended_at = ? WHERE gid = ?', ctx.real(), g.gid);

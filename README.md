@@ -29,6 +29,7 @@ Every role has its own list under **Guide** in the app. The shortest tour:
 4. Schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
 5. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. Sign in as Arjun, the manager, to see the alerts.
 6. Open the same workspace in another browser. The right password gets you nothing until Rahul from IT approves that browser.
+7. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
 
 ## What was asked, and where it is
 
@@ -136,6 +137,7 @@ The sample data is in [src/worker/seed.ts](src/worker/seed.ts). All people, univ
 - WhatsApp from a business's own number. That needs Meta's approval of the business.
 - Call recording, and importing leads from a file.
 - A restore button. Cloudflare can take an office's database back to any minute of the last 30 days, but for now only a developer can do it.
+- A sealed copy for legal retention. When students delete their details, it happens at once. From 13 May 2027 India's data protection rules (rule 8(3)) ask companies to keep some data and logs for a year, so a lawyer should first decide what that means for a deletion.
 - A guarantee that data is stored in India. The [security note](docs/SECURITY.md) lists this and the other limits.
 
 Fonts: Anek Latin and Anek Devanagari (SIL Open Font License). Icons: Phosphor (MIT).

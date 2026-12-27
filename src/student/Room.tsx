@@ -1,4 +1,4 @@
-import { ChatCircleDots, DeviceMobile, SlidersHorizontal, type Icon } from '@phosphor-icons/react';
+import { ChatCircleDots, CheckCircle, DeviceMobile, SlidersHorizontal, type Icon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../shared/domain.ts';
 import { useOfficeNow } from '../ui/clock.ts';
@@ -9,7 +9,7 @@ import { Chat } from './Chat.tsx';
 import { Choices } from './Choices.tsx';
 import { LanguageSwitch, Page } from './Page.tsx';
 import { SamplePhone } from './SamplePhone.tsx';
-import { speak, whenIn, type Say } from './words.ts';
+import { browserLanguage, speak, whenIn, type Say } from './words.ts';
 
 export interface RoomProps {
   api: StudentApi;
@@ -27,40 +27,75 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
   const [over, setOver] = useState<ApiError | null>(null);
   const [live, setLive] = useState(true);
   const [language, setLanguage] = useState<Language | null>(null);
+  /** What the office has on file. It outlives the session, so the last page speaks the same language. */
+  const [onFile, setOnFile] = useState(browserLanguage);
+  /** Universities that already received something, for a student who has deleted everything here. */
+  const [received, setReceived] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>('chat');
   const [read, setRead] = useState<number | null>(null);
   const now = useOfficeNow();
   const busy = useRef(false);
   const again = useRef(false);
+  const finished = useRef(false);
 
   // One read at a time. Changes that arrive meanwhile cause one more.
   const refresh = useCallback(async () => {
+    if (finished.current) return;
     if (busy.current) { again.current = true; return; }
     busy.current = true;
     try {
       do {
         again.current = false;
         const next = await api.get<StudentSession>('/session');
+        if (finished.current) return;
         setSession(next);
+        setOnFile(next.language);
         setOver(null);
       } while (again.current);
     } catch (e) {
-      if (e instanceof ApiError && (e.status === 401 || e.status === 404)) { setSession(null); setOver(e); }
+      if (!finished.current && e instanceof ApiError && (e.status === 401 || e.status === 404)) { setSession(null); setOver(e); }
     } finally {
       busy.current = false;
     }
   }, [api]);
   useEffect(() => { void refresh(); return listen(api, () => void refresh(), setLive); }, [api, refresh]);
 
-  const spoken = language ?? session?.language ?? 'en';
+  /** The student ends this page. From then on the server refuses it, and that answer must not replace the goodbye. */
+  const finish = async (how: 'left' | 'erased') => {
+    finished.current = true;
+    try {
+      await (how === 'left' ? api.post('/leave') : api.post('/erase', { sure: true }));
+    } catch (e) {
+      finished.current = false;
+      throw e;
+    }
+    setReceived([...new Set(session?.sharing.filter((s) => s.sharedAt).map((s) => s.university))]);
+    setSession(null);
+    setOver(new ApiError(401, how, ''));
+  };
+
+  const spoken = language ?? onFile;
   const t = speak(spoken);
   useEffect(() => { document.documentElement.lang = spoken; }, [spoken]);
   const newest = session?.messages.at(-1)?.id ?? 0;
   useEffect(() => { if (tab === 'chat') setRead(newest); }, [tab, newest]);
 
+  if (over?.code === 'erased') {
+    return (
+      <Page language={spoken} onLanguage={setLanguage}>
+        <div className="py-16 text-center">
+          <CheckCircle size={44} weight="fill" className="mx-auto mb-3 text-leaf" aria-hidden />
+          <h1 className="text-xl outline-none" tabIndex={-1} ref={focus}>{t('erased')}</h1>
+          <p className="mt-2 text-soft">{t('erasedNote')}</p>
+          {received.map((uni) => <p key={uni} className="mt-4 rounded-lg border border-due-line bg-due-tint p-4 text-left">{t('erasedUni', { uni })}</p>)}
+          <a href={`/e/${workspace}`} className="mt-6 inline-flex min-h-11 items-center font-[560] text-leaf underline">{t('newEnquiry')}</a>
+        </div>
+      </Page>
+    );
+  }
   if (over) {
     const [title, note] = over.code === 'use_phone_link' ? [t('onPhone'), t('onPhoneNote')] : over.code === 'left' ? [t('left'), t('leftNote')] : [t('ended'), over.status === 401 ? t('leftNote') : over.message];
-    return <Page language={spoken} onLanguage={setLanguage}><div className="py-16 text-center"><h1 className="text-xl">{title}</h1><p className="mt-2 text-soft">{note}</p></div></Page>;
+    return <Page language={spoken} onLanguage={setLanguage}><div className="py-16 text-center"><h1 className="text-xl outline-none" tabIndex={-1} ref={focus}>{title}</h1><p className="mt-2 text-soft">{note}</p></div></Page>;
   }
   if (!session) return <Page language={spoken}><Bones rows={6} className="px-0" /></Page>;
 
@@ -79,7 +114,7 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
         <LanguageSwitch language={spoken} onChange={setLanguage} />
       </header>
       {session.phoneCall && <PhoneRinging {...props} />}
-      <main className="min-h-0 flex-1">{tab === 'chat' ? <Chat {...props} now={now} onChoices={() => setTab('choices')} /> : tab === 'choices' ? <Choices {...props} now={now} onLeft={() => { setSession(null); setOver(new ApiError(401, 'left', '')); }} /> : <SamplePhone {...props} now={now} />}</main>
+      <main className="min-h-0 flex-1">{tab === 'chat' ? <Chat {...props} now={now} onChoices={() => setTab('choices')} /> : tab === 'choices' ? <Choices {...props} now={now} finish={finish} /> : <SamplePhone {...props} now={now} />}</main>
       <nav className="grid border-t border-line bg-white pb-[env(safe-area-inset-bottom)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Pages">
         {tabs.map(([id, TabIcon, label, dot]) => (
           <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)} className={cx('relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-sm', tab === id ? 'font-[600] text-leaf' : 'text-soft')}>
@@ -91,6 +126,9 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
     </div>
   );
 }
+
+/** The page under the reader's hands has just been replaced, so a screen reader starts here. */
+const focus = (heading: HTMLElement | null) => heading?.focus();
 
 export function Failed({ error, t }: { error: ApiError | null; t: Say }) {
   if (!error) return null;

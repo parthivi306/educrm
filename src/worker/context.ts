@@ -243,6 +243,8 @@ export class Ctx {
         const id = t.slice(8);
         if (who.kind === 'guest') return who.id === id;
         const row = access.get(id);
+        // Deleted a moment ago. Whoever has it open must look again, and the id alone says nothing.
+        if (row === null) return who.role === 'counsellor' || who.role === 'lead';
         return !!row && (row.owner_id === who.id || row.cover_id === who.id || (who.role === 'lead' && row.team_id === who.teamId));
       }
       if (who.kind === 'guest') return false;

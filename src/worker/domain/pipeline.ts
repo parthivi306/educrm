@@ -150,7 +150,8 @@ export function reopenStudent(ctx: Ctx, actor: Actor, student: StudentRow, why: 
   ctx.db.run(`UPDATE students SET stage = 'new', close_reason = NULL, closed_at = NULL, accepted_at = IFNULL(accepted_at, ?), version = version + 1 WHERE id = ?`, ctx.now(), student.id);
   addEvent(ctx, student.id, { kind: 'stage', actor, data: { from: 'closed', to: 'new', because: why } });
   restage(ctx, student.id, why);
-  ctx.audit(actor, 'student.reopen', 'done', { target: student.id, reason: why });
+  // The reason stays on the timeline. The log can't be changed, so it never holds words somebody typed about a student.
+  ctx.audit(actor, 'student.reopen', 'done', { target: student.id });
   touchStudent(ctx, student);
   // Whoever helped them before may have left since.
   if (ctx.db.one<{ status: string }>('SELECT status FROM staff WHERE id = ?', student.owner_id)?.status !== 'active') {
