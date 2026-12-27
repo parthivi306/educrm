@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readPromise } from '../../src/shared/promise.ts';
+import { speak } from '../../src/student/words.ts';
 import { istAt, istParts } from '../../src/shared/time.ts';
 
 /** Tuesday 29 December 2026, 11:20 am IST. */
@@ -28,6 +29,9 @@ describe('a clear request becomes a proposed callback', () => {
       expect(found && 'at' in found ? new Date(found.at!).toISOString() : null).toBe(new Date(expected).toISOString());
     });
   }
+  it('the question offered on the student’s page is understood in both languages', () => {
+    for (const language of ['en', 'hi'] as const) expect(readPromise(speak(language)('start1'), SENT)).toMatchObject({ kind: 'callback', at: at(1, 17), ask: null });
+  });
   it('names who will be on the call', () => {
     expect(readPromise('Kal shaam 5 baje call karna, papa bhi honge', SENT)).toMatchObject({ withWhom: 'father' });
   });

@@ -102,3 +102,33 @@ test('signing in with a wrong password or code says what to do and opens nothing
   await signInWithCode(page, 'Priya Nair');
   await expect(page.getByText('Aarav Sharma').first()).toBeVisible();
 });
+
+test('a screen nobody is using warns for a minute, then signs itself out', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const page = await office.context.newPage();
+  // The page's own clock, so that an hour and a half passes in a moment.
+  await page.clock.install();
+  await page.goto(office.door);
+  await signInWithCode(page, 'Priya Nair');
+  await openStudent(page, 'Aarav Sharma');
+  const warning = page.getByRole('dialog', { name: 'Are you still there?' });
+
+  await page.clock.fastForward('01:28:50');
+  await expect(warning).toBeHidden();
+  await page.clock.fastForward('00:30');
+  await expect(warning).toContainText(/signs out in \d+ s/);
+  await warning.getByRole('button', { name: "I'm here" }).click();
+  await expect(warning).toBeHidden();
+
+  // Somebody was there, so the time starts again.
+  await page.clock.fastForward('01:28:50');
+  await expect(warning).toBeHidden();
+  // Only this page's clock ran ahead, so its first try is refused as too old. It then uses the server's time.
+  const ended = page.waitForResponse((r) => r.url().endsWith('/api/staff/signout') && r.ok());
+  await page.clock.fastForward('02:00');
+  await ended;
+  await expect(page.getByRole('heading', { name: 'Signed out after a quiet period' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Aarav');
+  await page.goBack();
+  await expect(page.locator('body')).not.toContainText('Aarav');
+});

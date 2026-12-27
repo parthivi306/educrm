@@ -56,6 +56,14 @@ export function Chat({ api, session, language, t, refresh, now, onChoices }: Roo
           {session.permissions.some((p) => p.at === null) && (
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-leaf-line bg-leaf-wash px-3.5 py-2.5"><p className="min-w-0 flex-1 basis-48">{t('askMore')}</p><Button size="sm" className="min-h-10" onClick={onChoices}>{t('choices')}</Button></div>
           )}
+          {!session.messages.some((m) => m.mine && m.kind === 'message') && !text && (
+            <section className="mt-3" aria-labelledby="starters">
+              <h2 id="starters" className="mb-2 text-center text-sm font-normal text-soft">{t('starters')}</h2>
+              <div className="flex flex-wrap justify-center gap-2">
+                {(['start1', 'start2', 'start3', 'start4'] as const).map((word) => <Button key={word} className="min-h-11 rounded-full" onClick={() => { setText(t(word)); box.current?.focus(); }}>{t(word)}</Button>)}
+              </div>
+            </section>
+          )}
           <div ref={end} />
         </div>
       </div>
