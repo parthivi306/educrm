@@ -1,0 +1,267 @@
+import { Browser, CheckCircle, Fingerprint, IdentificationBadge, Keyhole, WifiHigh } from '@phosphor-icons/react';
+import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useLocation } from 'wouter';
+import { ROLE_LABEL, type Role } from '../../shared/policy.ts';
+import { setOfficeTime } from '../../ui/clock.ts';
+import { ApiError, Bones, Button, Field, Monogram, Notice, cx, useDo } from '../../ui/kit.tsx';
+import { Mark } from '../../ui/Mark.tsx';
+import { StaffApi } from '../lib/api.ts';
+import { browserLabel, forgetIdentity, identityFor, publicKey, rememberDevice } from '../lib/identity.ts';
+
+interface Info {
+  demo: boolean;
+  now: number;
+  password?: string;
+  people?: Array<{ id: string; name: string; login: string; role: Role; team: string | null }>;
+}
+interface Access {
+  browser: { id: string; status: 'pending' | 'approved' | 'revoked'; confirm: string; label: string } | null;
+  network: { address: string; approved: boolean };
+}
+interface Ticket { ticket: string; name: string; role: Role; hasPasskey: boolean }
+
+const TOUR = ['priya', 'neha', 'arjun', 'rahul'];
+const DUTY: Record<Role, string> = { counsellor: 'Helps students', lead: 'Keeps the team moving', manager: 'Sees figures and the activity log', it: 'Approves browsers and networks' };
+
+export function Door({ workspace }: { workspace: string }) {
+  const [, go] = useLocation();
+  const [api, setApi] = useState<StaffApi | null>(null);
+  const [info, setInfo] = useState<Info | null>(null);
+  const [access, setAccess] = useState<Access | null>(null);
+  const [problem, setProblem] = useState<ApiError | null>(null);
+  const [round, setRound] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    void (async () => {
+      try {
+        const identity = await identityFor(workspace);
+        const client = new StaffApi(workspace, identity);
+        const about = await client.open<Info>('/open/info');
+        let state = identity.device ? await client.open<Access>('/open/browser') : null;
+        if (!state?.browser) {
+          state = await client.tell<Access>('/open/browser', { jwk: await publicKey(identity), label: browserLabel() });
+          await rememberDevice(workspace, identity, state.browser!.id);
+          client.identity = { ...identity, device: state.browser!.id };
+        }
+        if (!current) return;
+        setOfficeTime(about.now);
+        localStorage.setItem('last-workspace', workspace);
+        setApi(client);
+        setInfo(about);
+        setAccess(state);
+        setProblem(null);
+      } catch (e) {
+        if (current) setProblem(e instanceof ApiError ? e : new ApiError(0, 'fault', 'This page could not start. Please reload it.'));
+      }
+    })();
+    return () => { current = false; };
+  }, [workspace, round]);
+
+  const check = useCallback(async () => {
+    if (api) setAccess(await api.open<Access>('/open/browser'));
+  }, [api]);
+  const ready = access?.browser?.status === 'approved' && access.network.approved;
+  // Outside a test workspace a person in IT approves, so this page waits and looks again.
+  useEffect(() => {
+    if (!api || ready || info?.demo) return;
+    const timer = setInterval(() => void check().catch(() => undefined), 5_000);
+    return () => clearInterval(timer);
+  }, [api, ready, info?.demo, check]);
+
+  if (problem)
+    return (
+      <Frame>
+        <Notice tone="stop" title={problem.code === 'no_workspace' ? 'This workspace has ended' : 'This page could not start'} action={
+          problem.code === 'no_workspace' ? <Button kind="primary" onClick={() => go('/')}>Open a new one</Button> : <Button onClick={() => setRound(round + 1)}>Try again</Button>
+        }>{problem.message}</Notice>
+      </Frame>
+    );
+  if (!api || !info || !access) return <Frame><Bones rows={5} className="p-0" /></Frame>;
+
+  const browser = access.browser!;
+  if (browser.status === 'revoked')
+    return (
+      <Frame>
+        <Notice tone="stop" title="IT removed this browser" action={<Button kind="primary" onClick={() => void forgetIdentity(workspace).then(() => setRound(round + 1))}>Ask for access again</Button>}>
+          It can come back only as a new request, with a new key that IT approves.
+        </Notice>
+      </Frame>
+    );
+
+  return (
+    <Frame>
+      <h1 className="text-xl">Three checks before any student record opens</h1>
+      <p className="mt-1 text-soft">A password on its own opens nothing. All three are checked again on every request after you sign in.</p>
+      <ol className="mt-6 space-y-3">
+        <Step n={1} icon={<Browser size={22} />} title="This browser" done={browser.status === 'approved'} doneText={`${browser.label}, registered to the office`}>
+          <p className="text-soft">
+            {browser.label} has made its own signing key, which can't be copied to another computer from this page. IT approves it once, after matching this number:
+          </p>
+          <p className="my-3 font-[600] tracking-[0.14em] text-2xl [font-stretch:88%]" aria-label={`Number ${browser.confirm.split('').join(' ')}`}>{browser.confirm.slice(0, 3)} {browser.confirm.slice(3)}</p>
+          {info.demo ? <Approve api={api} what="browser" onDone={setAccess}>Approve as the IT approver</Approve> : <Waiting>Read the number to your IT approver. This page continues by itself.</Waiting>}
+        </Step>
+        <Step n={2} icon={<WifiHigh size={22} />} title="This network" done={ready} locked={browser.status !== 'approved'} doneText={`${access.network.address}, approved as an office network`}>
+          <p className="text-soft">You are connecting from <b className="text-ink">{access.network.address}</b>. Student data opens only from networks IT has approved for the office.</p>
+          <div className="mt-3">
+            {info.demo ? <Approve api={api} what="network" onDone={setAccess}>Approve this connection</Approve> : <Waiting>Ask IT to approve this office connection.</Waiting>}
+          </div>
+        </Step>
+        <Step n={3} icon={<IdentificationBadge size={22} />} title="You" done={false} locked={!ready} doneText="">
+          <SignIn api={api} info={info} onDone={(sid) => go(`/w/${workspace}/${sid}`)} />
+        </Step>
+      </ol>
+    </Frame>
+  );
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <div className="min-h-dvh px-5 py-7 sm:px-10">
+      <a href="/" className="inline-flex items-center gap-2.5 text-lg font-[600]"><Mark /> EduCRM</a>
+      <main className="mx-auto mt-6 max-w-[620px] sm:mt-10">{children}</main>
+    </div>
+  );
+}
+function Step({ n, icon, title, done, doneText, locked, children }: { n: number; icon: ReactNode; title: string; done: boolean; doneText: string; locked?: boolean; children: ReactNode }) {
+  return (
+    <li className={cx('rounded-lg border bg-white transition-colors', done ? 'border-leaf-line bg-leaf-wash' : locked ? 'border-line bg-paper' : 'border-edge shadow-lift')} aria-current={!done && !locked ? 'step' : undefined}>
+      <div className={cx('flex items-center gap-3 px-5 py-3.5', locked && 'text-faint')}>
+        <span className={cx(done ? 'text-leaf' : locked ? 'text-faint' : 'text-leaf')} aria-hidden>{done ? <CheckCircle size={22} weight="fill" /> : icon}</span>
+        <h2 className="flex-1 text-lg">{title}</h2>
+        {done ? <span className="text-sm text-soft">{doneText}</span> : <span className="text-sm text-soft">{locked ? `After step ${n - 1}` : `Step ${n} of 3`}</span>}
+      </div>
+      {!done && !locked && <div className="animate-arrive px-5 pb-5">{children}</div>}
+    </li>
+  );
+}
+function Approve({ api, what, onDone, children }: { api: StaffApi; what: 'browser' | 'network'; onDone: (a: Access) => void; children: ReactNode }) {
+  const { busy, error, run } = useDo();
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button kind="primary" busy={busy} onClick={() => void run(async () => onDone(await api.tell<Access>('/demo/approve', { what })))}>{children}</Button>
+        <span className="text-sm text-soft">Test workspaces only. In the office, a person in IT does this.</span>
+      </div>
+      {error && <p className="text-sm text-stop" role="alert">{error.message}</p>}
+    </div>
+  );
+}
+const Waiting = ({ children }: { children: ReactNode }) => <p className="flex items-center gap-2 text-due" role="status"><span className="size-2 animate-pulse-slow rounded-full bg-marigold" aria-hidden /> {children}</p>;
+
+// ── Who are you ───────────────────────────────────────────────────────────────
+
+function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid: string) => void }) {
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [staffId, setStaffId] = useState('');
+  const first = useDo();
+  const begin = (as: string, secret: string) => first.run(async () => {
+    const answer = await api.tell<Ticket>('/open/signin', { login: as, password: secret });
+    setStaffId(as.trim().toLowerCase());
+    setTicket(answer);
+  });
+  if (ticket) return <SecondStep api={api} ticket={ticket} staffId={staffId} demo={info.demo} onBack={() => setTicket(null)} onDone={onDone} />;
+
+  const people = info.people ?? [];
+  const tour = TOUR.flatMap((id) => people.filter((p) => p.id === id));
+  const others = people.filter((p) => !TOUR.includes(p.id));
+  return (
+    <div className="space-y-4">
+      {info.demo && (
+        <>
+          <p className="text-soft">Choose a made-up person. Start with Priya to see the whole journey.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {tour.map((p) => (
+              <button key={p.id} type="button" disabled={first.busy} onClick={() => { setLogin(p.login); setPassword(info.password!); void begin(p.login, info.password!); }} className="flex items-center gap-3 rounded-md border border-edge bg-white px-3 py-2.5 text-left transition-colors hover:border-leaf hover:bg-leaf-wash disabled:opacity-60">
+                <Monogram name={p.name} />
+                <span className="min-w-0">
+                  <span className="block font-[600]">{p.name}</span>
+                  <span className="block text-sm text-soft">{ROLE_LABEL[p.role]}. {DUTY[p.role]}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <details open={!info.demo} className="group">
+        {info.demo && <summary className="w-fit text-sm text-leaf">Sign in by typing, or as someone else</summary>}
+        <form className="mt-3 space-y-3" onSubmit={(e: FormEvent) => { e.preventDefault(); void begin(login, password); }}>
+          {info.demo && <p className="text-sm text-soft">Password for everyone here: <b className="text-ink">{info.password}</b>. Names: {[...tour, ...others].map((p) => p.login).join(', ')}.</p>}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Login">{(id) => <input id={id} className="field" autoComplete="username" autoCapitalize="none" spellCheck={false} value={login} onChange={(e) => setLogin(e.target.value)} required />}</Field>
+            <Field label="Password">{(id) => <input id={id} className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}</Field>
+          </div>
+          <Button type="submit" kind="primary" busy={first.busy}>Continue</Button>
+        </form>
+      </details>
+      {first.error && <Notice tone="stop">{first.error.message}</Notice>}
+    </div>
+  );
+}
+
+function SecondStep({ api, ticket, staffId, demo, onBack, onDone }: { api: StaffApi; ticket: Ticket; staffId: string; demo: boolean; onBack: () => void; onDone: (sid: string) => void }) {
+  const [way, setWay] = useState<'choose' | 'code'>('choose');
+  const [code, setCode] = useState('');
+  const [cancelled, setCancelled] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const act = useDo();
+  const passkey = () => act.run(async () => {
+    setCancelled(false);
+    const { purpose, options } = await api.tell<{ purpose: 'use' | 'create'; options: any }>('/open/signin/options', { ticket: ticket.ticket });
+    let response: unknown;
+    try {
+      response = purpose === 'create' ? await startRegistration({ optionsJSON: options }) : await startAuthentication({ optionsJSON: options });
+    } catch {
+      setCancelled(true);
+      return;
+    }
+    onDone((await api.tell<{ sid: string }>('/open/signin/passkey', { ticket: ticket.ticket, response })).sid);
+  });
+  const useCode = () => act.run(async () => {
+    setWay('code');
+    if (demo) setCode((await api.tell<{ code: string }>('/demo/code', { staffId })).code);
+    setTimeout(() => field.current?.focus(), 0);
+  });
+  const finish = (e: FormEvent) => {
+    e.preventDefault();
+    void act.run(async () => onDone((await api.tell<{ sid: string }>('/open/signin/code', { ticket: ticket.ticket, code })).sid));
+  };
+  const expired = act.error?.code === 'signin_expired';
+  return (
+    <div className="animate-arrive space-y-4">
+      <div className="flex items-center gap-3">
+        <Monogram name={ticket.name} />
+        <div className="flex-1">
+          <div className="font-[600]">{ticket.name}</div>
+          <div className="text-sm text-soft">Password accepted. One more step.</div>
+        </div>
+        <Button kind="quiet" size="sm" onClick={onBack}>Not {ticket.name.split(' ')[0]}?</Button>
+      </div>
+      {way === 'choose' ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button type="button" disabled={act.busy} onClick={() => void useCode()} className={cx('rounded-md border p-3.5 text-left transition-colors hover:border-leaf hover:bg-leaf-wash', demo ? 'border-leaf bg-leaf-wash' : 'order-2 border-edge bg-white')}>
+            <span className="flex items-center gap-2 font-[600]"><Keyhole size={20} className="text-leaf" aria-hidden /> One-time code</span>
+            <span className="mt-0.5 block text-sm text-soft">{demo ? 'Fastest for a review. The code is issued to you here.' : 'Ask your IT approver for six digits. They work once.'}</span>
+          </button>
+          <button type="button" disabled={act.busy} onClick={() => void passkey()} className="rounded-md border border-edge bg-white p-3.5 text-left transition-colors hover:border-leaf hover:bg-leaf-wash">
+            <span className="flex items-center gap-2 font-[600]"><Fingerprint size={20} className="text-leaf" aria-hidden /> {ticket.hasPasskey ? 'Use my passkey' : 'Create a passkey'}</span>
+            <span className="mt-0.5 block text-sm text-soft">Fingerprint, face or this computer's PIN. This is the everyday way.</span>
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={finish} className="flex flex-wrap items-end gap-3">
+          <Field label="One-time code" hint={demo ? 'Issued just now by the test workspace. It works once.' : 'From your IT approver. It works once.'}>
+            {(id, by) => <input ref={field} id={id} aria-describedby={by} className="field text-lg tracking-[0.2em]" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))} required />}
+          </Field>
+          <Button type="submit" kind="primary" className="mb-6" busy={act.busy}>Sign in</Button>
+          <Button kind="quiet" className="mb-6" onClick={() => setWay('choose')}>Back</Button>
+        </form>
+      )}
+      {cancelled && <Notice>The passkey step was closed. Try it again, or use a one-time code.</Notice>}
+      {act.error && <Notice tone="stop" action={expired ? <Button size="sm" onClick={onBack}>Start again</Button> : undefined}>{act.error.message}</Notice>}
+    </div>
+  );
+}

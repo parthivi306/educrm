@@ -171,7 +171,7 @@ export const SEND_LABEL: Record<SendState, string> = {
   unknown: 'Unknown, not resent',
   blocked: 'Blocked',
   cancelled: 'Cancelled',
-  saved: 'Saved',
+  saved: 'On their page, not opened yet',
   seen: 'Seen',
 };
 

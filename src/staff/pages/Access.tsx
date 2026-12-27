@@ -1,0 +1,149 @@
+import { Browser, DotsThree, Plus, WifiHigh } from '@phosphor-icons/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { ROLE_LABEL } from '../../shared/policy.ts';
+import { dayAndTime } from '../../shared/time.ts';
+import { useOfficeNow } from '../../ui/clock.ts';
+import { Bones, Button, Dialog, Field, Menu, Monogram, Notice, Tag, Tick, useDo, useToast } from '../../ui/kit.tsx';
+import { firstName, listed, plural } from '../../ui/words.ts';
+import { useSession } from '../lib/session.tsx';
+import type { AccessView, Device } from '../lib/types.ts';
+import { WhyDialog } from './Security.tsx';
+
+type Asking = { title: string; text: string; path: string; action: string } | null;
+
+/** IT's question: which browsers, networks and people may open student records? */
+export default function Access() {
+  const { api, me } = useSession();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const now = useOfficeNow();
+  const { data, error, refetch } = useQuery({ queryKey: ['access'], queryFn: () => api.get<AccessView>('/access') });
+  const [approving, setApproving] = useState<Device | null>(null);
+  const [asking, setAsking] = useState<Asking>(null);
+  const [adding, setAdding] = useState(false);
+  const [code, setCode] = useState<{ name: string; code: string } | null>(null);
+  const act = useDo();
+  if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
+  if (!data) return <Bones rows={7} className="p-8" />;
+  const refresh = () => void queries.invalidateQueries({ queryKey: ['access'] });
+  const waiting = data.devices.filter((d) => d.status === 'pending');
+  const known = data.devices.filter((d) => d.status !== 'pending');
+  const office = (id: string | null) => data.offices.find((o) => o.id === id)?.name ?? '';
+  const post = (path: string, body: unknown, said: string) => void act.run(() => api.post(path, body)).then((ok) => { refresh(); if (ok) toast(said); });
+  return (
+    <div className="scroll h-full px-5 py-5 sm:px-8">
+      <div className="mx-auto max-w-[1080px] space-y-9">
+        <section>
+          <h1 className="text-xl">{waiting.length ? `${plural(waiting.length, 'browser')} waiting for approval` : 'No browser is waiting'}</h1>
+          <p className="text-soft">Ask the person to read you the number on their screen. It ties your approval to that exact browser.</p>
+          {act.error && <div className="mt-3"><Notice tone="stop">{act.error.message}</Notice></div>}
+          {waiting.length > 0 && <ul className="mt-4 grid gap-3 md:grid-cols-2">{waiting.map((d) => (
+            <li key={d.id} className="flex items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3.5">
+              <Browser size={26} className="text-due" aria-hidden />
+              <div className="min-w-0 flex-1"><b>{d.label}</b><div className="text-sm text-soft">Asked {dayAndTime(d.createdAt, now)} from {d.network}</div></div>
+              <Button size="sm" kind="quiet" onClick={() => setAsking({ title: `Refuse ${d.label}?`, text: 'The browser will be told that it was removed.', path: `/devices/${d.id}/revoke`, action: 'Refuse' })}>Refuse</Button>
+              <Button size="sm" kind="primary" onClick={() => setApproving(d)}>Approve</Button>
+            </li>
+          ))}</ul>}
+        </section>
+
+        <section aria-labelledby="browsers">
+          <h2 id="browsers" className="text-lg">Registered browsers</h2>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {known.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+                <Browser size={22} className={d.status === 'approved' ? 'text-leaf' : 'text-faint'} aria-hidden />
+                <div className="min-w-0 flex-1 basis-56"><b>{d.label}</b>{d.assetTag && <span className="text-soft">, tag {d.assetTag}</span>}<div className="truncate text-sm text-soft" title={d.people.map((p) => p.name).join(', ')}>{office(d.officeId)}{d.people.length ? `. Used by ${d.people.length > 3 ? plural(d.people.length, 'person', 'people') : listed(d.people.map((p) => firstName(p.name)))}` : ''}</div></div>
+                <Tag tone={d.status === 'approved' ? 'good' : 'stop'}>{d.status === 'approved' ? 'Approved' : 'Removed'}</Tag>
+                <span className="w-44 text-right text-sm text-soft max-md:hidden">{d.status === 'revoked' && d.revokedAt ? `Removed ${dayAndTime(d.revokedAt, now)}` : d.approver ? `Approved by ${firstName(d.approver)}` : ''}</span>
+                {d.status === 'approved' && <Button size="sm" onClick={() => setAsking({ title: `Remove ${d.label}?`, text: 'Everyone using it is signed out at once and their screens are cleared. It can only return as a new request.', path: `/devices/${d.id}/revoke`, action: 'Remove browser' })}>Remove</Button>}
+              </li>
+            ))}
+            {!known.length && <li className="py-6 text-center text-soft">No browser has been approved yet.</li>}
+          </ul>
+        </section>
+
+        <section aria-labelledby="networks">
+          <div className="flex items-end justify-between gap-3"><div><h2 id="networks" className="text-lg">Office networks</h2><p className="text-sm text-soft">Requests from anywhere else are refused, even from a registered browser.</p></div><Button size="sm" icon={<Plus size={15} aria-hidden />} onClick={() => setAdding(true)}>Add a network</Button></div>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {data.networks.filter((n) => n.status === 'approved').map((n) => (
+              <li key={n.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"><WifiHigh size={22} className="text-leaf" aria-hidden /><div className="min-w-0 flex-1"><b>{n.label}</b><div className="text-sm text-soft">{office(n.officeId)}, {n.cidr}</div></div><Button size="sm" onClick={() => post(`/networks/${n.id}/remove`, {}, `${n.label} removed. Its next request will be refused.`)}>Remove</Button></li>
+            ))}
+            {!data.networks.some((n) => n.status === 'approved') && <li className="py-6 text-center text-soft">No network is approved, so nobody can open student records.</li>}
+          </ul>
+        </section>
+
+        <section aria-labelledby="staff">
+          <h2 id="staff" className="text-lg">People</h2>
+          <ul className="mt-3 grid gap-x-8 border-t border-line md:grid-cols-2">
+            {data.staff.map((p) => (
+              <li key={p.id} className="flex items-center gap-3 border-b border-line py-2.5">
+                <Monogram name={p.name} className={p.status === 'active' ? '' : 'opacity-40'} />
+                <div className="min-w-0 flex-1"><b>{p.name}</b><div className="text-sm text-soft">{ROLE_LABEL[p.role]}{p.status !== 'active' ? ', account off' : p.sessions ? `, signed in on ${plural(p.sessions, 'tab')}` : ''}</div></div>
+                {p.id === me.id ? <span className="text-sm text-soft">You</span> : (
+                  <Menu label={`Access for ${p.name}`} className="inline-flex size-9 items-center justify-center rounded-md text-soft hover:bg-well" trigger={<DotsThree size={20} weight="bold" aria-hidden />}
+                    items={[
+                      { label: 'Issue a one-time code', note: 'For someone without a passkey. Works once, 10 minutes', disabled: p.status !== 'active', onPick: () => void act.run(async () => setCode({ name: p.name, code: (await api.post<{ code: string }>(`/people/${p.id}/signin-code`)).code })) },
+                      { label: 'Sign out everywhere', disabled: !p.sessions, onPick: () => setAsking({ title: `Sign ${p.name} out everywhere?`, text: 'Their screens are cleared at once.', path: `/people/${p.id}/end-sessions`, action: 'Sign out' }) },
+                      null,
+                      p.status === 'active' ? { label: 'Switch the account off', danger: true, onPick: () => post(`/people/${p.id}/account`, { active: false }, `${p.name} can no longer sign in`) } : { label: 'Switch the account on', onPick: () => post(`/people/${p.id}/account`, { active: true }, `${p.name} can sign in again`) },
+                    ]} />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+      {approving && <ApproveDialog device={approving} view={data} onClose={() => setApproving(null)} onDone={() => { refresh(); toast(`${approving.label} is registered`); setApproving(null); }} />}
+      {asking && <WhyDialog {...asking} field="why" danger onClose={() => setAsking(null)} />}
+      {adding && <NetworkDialog view={data} onClose={() => setAdding(false)} onDone={() => { refresh(); setAdding(false); toast('Network approved'); }} />}
+      {code && <Dialog title={`One-time code for ${code.name}`} onClose={() => setCode(null)}><p className="text-center text-3xl font-[600] tracking-[0.16em]">{code.code.slice(0, 3)} {code.code.slice(3)}</p><p className="text-soft">Say it in person or on an internal line. It works once, within 10 minutes, and only with {firstName(code.name)}'s password on a registered browser.</p></Dialog>}
+    </div>
+  );
+}
+
+function ApproveDialog({ device, view, onClose, onDone }: { device: Device; view: AccessView; onClose: () => void; onDone: () => void }) {
+  const { api, me } = useSession();
+  const [confirm, setConfirm] = useState('');
+  const [tag, setTag] = useState('');
+  const [office, setOffice] = useState(view.offices[0]?.id ?? '');
+  const [people, setPeople] = useState<string[]>([]);
+  const { busy, error, run } = useDo();
+  const submit = (e: FormEvent) => { e.preventDefault(); void run(() => api.post(`/devices/${device.id}/approve`, { confirm, assetTag: tag, officeId: office, people })).then((ok) => ok && onDone()); };
+  return (
+    <Dialog title={`Approve ${device.label}`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={confirm.replace(/\s/g, '').length !== 6 || !tag.trim() || !people.length} onClick={(e) => submit(e as unknown as FormEvent)}>Approve browser</Button></>}>
+      {error && <Notice tone="stop">{error.message}</Notice>}
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Number on their screen" hint="Six digits. A wrong number is refused.">{(id, by) => <input id={id} aria-describedby={by} className="field max-w-44 text-lg tracking-[0.2em]" inputMode="numeric" maxLength={7} value={confirm} onChange={(e) => setConfirm(e.target.value.replace(/[^\d ]/g, ''))} autoFocus />}</Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Asset tag">{(id) => <input id={id} className="field" placeholder="GGN-014" maxLength={30} value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
+          <Field label="Office">{(id) => <select id={id} className="field" value={office} onChange={(e) => setOffice(e.target.value)}>{view.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>
+        </div>
+        <fieldset><legend className="mb-2 font-[560]">Who may use it?</legend><div className="grid gap-2 sm:grid-cols-2">{view.staff.filter((p) => p.status === 'active' && p.id !== me.id).map((p) => <Tick key={p.id} checked={people.includes(p.id)} onChange={(on) => setPeople(on ? [...people, p.id] : people.filter((x) => x !== p.id))}>{p.name}</Tick>)}</div></fieldset>
+      </form>
+    </Dialog>
+  );
+}
+
+function NetworkDialog({ view, onClose, onDone }: { view: AccessView; onClose: () => void; onDone: () => void }) {
+  const { api } = useSession();
+  const [label, setLabel] = useState('');
+  const [cidr, setCidr] = useState('');
+  const [office, setOffice] = useState(view.offices[0]?.id ?? '');
+  const [checked, setChecked] = useState(false);
+  const { busy, error, run } = useDo();
+  const range = /\/(?!32\s*$)\d+/.test(cidr) || cidr.includes(':');
+  return (
+    <Dialog title="Add an office network" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!label.trim() || !cidr.trim() || (range && !checked)} onClick={() => void run(() => api.post('/networks', { officeId: office, label, cidr, checked })).then((ok) => ok && onDone())}>Approve network</Button></>}>
+      {error && <Notice tone="stop">{error.message}</Notice>}
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Name">{(id) => <input id={id} className="field" placeholder="Gurugram, second line" maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} autoFocus />}</Field>
+        <Field label="Office">{(id) => <select id={id} className="field" value={office} onChange={(e) => setOffice(e.target.value)}>{view.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>
+      </div>
+      <Field label="Public address or range" hint="For example 203.0.113.10. Ranges wider than /24 are refused.">{(id, by) => <input id={id} aria-describedby={by} className="field" spellCheck={false} value={cidr} onChange={(e) => setCidr(e.target.value)} />}</Field>
+      {range && <Tick checked={checked} onChange={setChecked}>The internet provider confirmed that this whole range belongs to this office</Tick>}
+      <Notice>Many broadband and mobile lines share one public address between customers. A fixed address from the provider is what makes this check strong.</Notice>
+    </Dialog>
+  );
+}

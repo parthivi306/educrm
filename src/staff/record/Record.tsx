@@ -1,0 +1,341 @@
+import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Headset, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearch } from 'wouter';
+import { CHANNELS, CLOSE_REASONS, STAGES, STAGE_LABEL, STAGE_MEANING, type Channel, type CloseReason } from '../../shared/domain.ts';
+import { can } from '../../shared/policy.ts';
+import { clockTime, dayAndTime } from '../../shared/time.ts';
+import { CHANNEL_ICON } from '../../ui/channels.tsx';
+import { useOfficeNow } from '../../ui/clock.ts';
+import { ApiError, Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
+import { courseName, firstName } from '../../ui/words.ts';
+import { newClientId } from '../lib/api.ts';
+import { useCalls } from '../lib/calls.tsx';
+import { useSession } from '../lib/session.tsx';
+import type { StudentRecord, TimelineEvent } from '../lib/types.ts';
+import { Composer } from './Composer.tsx';
+import { CloseDialog, OutcomeDialog, ReopenDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
+import { Panel } from './Panel.tsx';
+import { ProgrammesDialog } from './ProgrammesDialog.tsx';
+import { ReassignDialog } from './ReassignDialog.tsx';
+import { TimelineItem, channelsIn, dayLabel } from './TimelineItem.tsx';
+import { When } from './When.tsx';
+
+type Open = 'outcome' | 'programmes' | 'note' | 'visit' | 'close' | 'reopen' | 'step' | 'reassign' | null;
+
+export function Record({ id, onBack }: { id: string; onBack: () => void }) {
+  const { api, live } = useSession();
+  const { data, error, refetch } = useQuery({ queryKey: ['student', id], queryFn: () => api.get<StudentRecord>(`/students/${id}`), refetchInterval: live === 'live' ? false : 20_000 });
+  const search = useSearch();
+  const [, go] = useLocation();
+  const [path] = useLocation();
+  const [open, setOpen] = useState<Open>(null);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    if (new URLSearchParams(search).get('do') !== 'outcome') return;
+    setOpen('outcome');
+    go(path, { replace: true });
+  }, [search, go, path]);
+
+  if (error && (!data || (error as ApiError).status === 404)) {
+    const moved = (error as ApiError).code === 'moved';
+    return (
+      <Empty title={moved ? error.message : 'This record is closed to you'} action={moved || (error as ApiError).status === 404 ? <Button onClick={onBack}>Back to my list</Button> : <Button onClick={() => void refetch()}>Try again</Button>} icon={<LockKey size={30} />}>
+        {moved ? 'Their timeline is now with the new counsellor.' : (error as ApiError).status === 404 ? "It may belong to someone else, or it may not exist. Either way the answer is the same, and the attempt was logged." : error.message}
+      </Empty>
+    );
+  }
+  if (!data) return <Bones rows={7} className="p-6" />;
+  const close = () => setOpen(null);
+  const panel = <Panel record={data} onOutcome={() => setOpen('outcome')} onProgrammes={() => setOpen('programmes')} />;
+  return (
+    <div className="flex h-full min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header record={data} onOpen={setOpen} onBack={onBack} onDrawer={() => setDrawer(true)} />
+        <Conversation key={id} record={data} />
+      </div>
+      <aside className="scroll hidden w-[318px] shrink-0 border-l border-line bg-white min-[1180px]:block" aria-label={`About ${data.student.name}`}>{panel}</aside>
+      {drawer && (
+        <div className="fixed inset-0 z-30 bg-rail/40 min-[1180px]:hidden" onMouseDown={(e) => e.target === e.currentTarget && setDrawer(false)}>
+          <aside className="scroll absolute inset-y-0 right-0 w-[min(340px,92vw)] animate-arrive bg-white shadow-panel" aria-label={`About ${data.student.name}`}>
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white py-2 pr-2 pl-5"><b>{data.student.name}</b><IconButton label="Close details" onClick={() => setDrawer(false)}><X size={18} /></IconButton></div>
+            {panel}
+          </aside>
+        </div>
+      )}
+      {open === 'outcome' && <OutcomeDialog record={data} onClose={close} />}
+      {open === 'programmes' && <ProgrammesDialog record={data} onClose={close} />}
+      {(open === 'note' || open === 'visit') && <TextDialog record={data} kind={open} onClose={close} />}
+      {open === 'close' && <CloseDialog record={data} onClose={close} />}
+      {open === 'reopen' && <ReopenDialog record={data} onClose={close} />}
+      {open === 'step' && <StepDialog record={data} onClose={close} />}
+      {open === 'reassign' && <ReassignDialog student={{ id, name: data.student.name, language: data.student.language, version: data.student.version, ownerId: data.student.owner?.id ?? null }} onClose={close} />}
+    </div>
+  );
+}
+
+// ── Who this is, and how far they have come ───────────────────────────────────
+
+function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; onOpen: (o: Open) => void; onBack: () => void; onDrawer: () => void }) {
+  const { api, me } = useSession();
+  const { current, start } = useCalls();
+  const toast = useToast();
+  const queries = useQueryClient();
+  const link = useDo();
+  const { student, online } = record;
+  const name = firstName(student.name);
+  const now = useOfficeNow(1000 * (record.offer?.state === 'offered' ? 1 : 15));
+  const { busy, error, change } = useChange(student.id);
+  const [stage, setStage] = useState(false);
+  const mine = student.own && can(me.role, 'student.contact');
+  const closed = student.stage === 'closed';
+  const calling = !!current && current.phase !== 'ended';
+  const canCall = !!record.permissions.call?.allowed;
+  const browser = me.channels.call.transport !== 'unavailable';
+  const offered = record.offer?.state === 'offered' && !student.accepted && student.own;
+  const left = (record.offer?.expiresAt ?? now) - now;
+
+  const sendLink = () => void link.run(async () => {
+    const channel = (['whatsapp', 'sms', 'email'] as const).find((c) => record.permissions[c]?.allowed && (c === 'email' ? record.contacts.email : record.contacts.phone));
+    if (!channel) throw new ApiError(422, 'none', `${name} has stopped every channel a link could be sent on.`);
+    await api.post(`/students/${student.id}/messages`, { clientId: newClientId(), channel, body: '', template: 'open_link', sendAt: null });
+    void queries.invalidateQueries({ queryKey: ['student', student.id] });
+    toast(`Private link sent by ${CHANNELS[channel]}. It works once, for 30 minutes.`);
+  });
+
+  return (
+    <header className="border-b border-line bg-white px-4 pt-3 sm:px-5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <IconButton label="Back to the list" className="-ml-2 lg:hidden" onClick={onBack}><ArrowLeft size={19} /></IconButton>
+        <div className="min-w-0 flex-1">
+          <h1 className="flex items-center gap-2 text-xl [font-stretch:104%]"><span className="truncate">{student.name}</span>
+            {online && <span className="inline-flex items-center gap-1.5 text-sm font-normal tracking-normal whitespace-nowrap text-leaf"><span className="size-2 rounded-full bg-leaf" aria-hidden /> On the private page</span>}
+          </h1>
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-soft">
+            {courseName(student.course)}, {student.language === 'hi' ? 'Hindi' : 'English'}
+            <span className="inline-flex items-center gap-1" title="Masked for everyone. No role can see the number."><LockKey size={13} aria-hidden /> {record.contacts.phone}</span>
+            {!student.own && student.owner && <span>With {student.owner.name}</span>}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {mine && !closed && (
+            <>
+              <Menu label={`Call ${name}`} className={cx('inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-leaf px-3.5 font-[560] text-white hover:bg-leaf-dark', (calling || !canCall) && 'pointer-events-none opacity-50')}
+                trigger={<><Phone size={17} weight="fill" aria-hidden /> Call <CaretDown size={12} aria-hidden /></>}
+                items={[
+                  { label: 'Phone call', icon: <Phone size={18} />, note: 'Simulated. No number is dialled or shown', onPick: () => void start(student, 'phone') },
+                  { label: 'Voice call in the browser', icon: <Headset size={18} />, note: !browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : `${name} needs the private page open`, disabled: !browser || !online, onPick: () => void start(student, 'voice') },
+                  { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: !browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : `${name} needs the private page open`, disabled: !browser || !online, onPick: () => void start(student, 'video') },
+                  null,
+                  { label: 'Send the private page link', icon: <LinkSimple size={18} />, note: 'Works once, for 30 minutes', onPick: sendLink },
+                ]} />
+              <Button icon={<DoorOpen size={17} aria-hidden />} className="hidden sm:inline-flex" onClick={() => onOpen('visit')}>Log visit</Button>
+            </>
+          )}
+          {(mine || can(me.role, 'student.reassign')) && (
+            <Menu label="More actions" className="inline-flex size-[38px] items-center justify-center rounded-md border border-edge bg-white hover:border-leaf" trigger={<DotsThree size={20} weight="bold" aria-hidden />}
+              items={[
+                ...(mine ? [{ label: 'Add a note', icon: <NotePencil size={18} />, onPick: () => onOpen('note') }, { label: 'Log an office visit', icon: <DoorOpen size={18} />, onPick: () => onOpen('visit') }] : []),
+                ...(can(me.role, 'student.reassign') && !closed ? [{ label: 'Move to someone else', icon: <UserSwitch size={18} />, onPick: () => onOpen('reassign') }] : []),
+                ...(mine ? [null, closed ? { label: 'Reopen', icon: <ArrowCounterClockwise size={18} />, onPick: () => onOpen('reopen') } : { label: 'Close this student', icon: <XCircle size={18} />, danger: true, onPick: () => onOpen('close') }] : []),
+              ]} />
+          )}
+          <IconButton label="Show details" className="border border-edge min-[1180px]:hidden" onClick={onDrawer}><SidebarSimple size={19} className="-scale-x-100" /></IconButton>
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex items-stretch gap-1" role="group" aria-label="Stage">
+        {closed ? (
+          <button type="button" onClick={() => setStage(true)} className="mb-2.5 rounded-md bg-well px-3 py-1.5 text-sm">Closed: {CLOSE_REASONS[student.closeReason as CloseReason] ?? 'no reason recorded'}</button>
+        ) : STAGES.map((s) => {
+          const at = STAGES.indexOf(student.stage as (typeof STAGES)[number]);
+          const i = STAGES.indexOf(s);
+          return (
+            <button key={s} type="button" onClick={() => setStage(true)} aria-current={i === at ? 'step' : undefined} title={STAGE_MEANING[s]} className="group/s flex-1 pb-2.5 text-left">
+              <span className={cx('block h-[5px] rounded-full transition-colors', i < at ? 'bg-leaf' : i === at ? 'bg-marigold' : 'bg-line')} />
+              <span className={cx('mt-1 block truncate text-sm group-hover/s:text-ink', i === at ? 'font-[600] text-ink' : i < at ? 'text-soft' : 'text-faint')}>{STAGE_LABEL[s]}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {offered && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md bg-due-tint px-3.5 py-2.5">
+          <div className="min-w-0 flex-1"><b>New for you.</b> <span className="text-ink/85">{record.offer!.summary}.</span> <span className="text-sm text-due">{left > 0 ? `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')} left, then it goes to someone else` : 'Moving to someone else'}</span></div>
+          <Button kind="primary" busy={busy} onClick={() => void change('/accept', {}, `${name} is yours`)}>Accept</Button>
+        </div>
+      )}
+      {closed && mine && <div className="mb-3"><Notice action={<Button size="sm" onClick={() => onOpen('reopen')}>Reopen</Button>}>This student is closed. If they write again, the record reopens by itself.</Notice></div>}
+      {(error || link.error) && <div className="mb-3"><Notice tone="stop">{(error ?? link.error)!.message}</Notice></div>}
+      {stage && <StageDialog record={record} onClose={() => setStage(false)} />}
+    </header>
+  );
+}
+
+/** Nobody drags a card. Each stage is reached by something that happened. */
+function StageDialog({ record, onClose }: { record: StudentRecord; onClose: () => void }) {
+  const at = STAGES.indexOf(record.student.stage as (typeof STAGES)[number]);
+  return (
+    <Dialog title="How this stage was reached" onClose={onClose}>
+      <p className="text-soft">Stages can't be set by hand. They follow from replies, calls, outcomes and applications.</p>
+      <ol className="space-y-3">
+        {STAGES.map((s, i) => {
+          const why = record.timeline.findLast((e) => e.kind === 'stage' && e.data['to'] === s);
+          return (
+            <li key={s} className={cx('flex gap-3', i > at && 'text-faint')}>
+              <span className={cx('mt-1.5 size-2.5 shrink-0 rounded-full', i < at ? 'bg-leaf' : i === at ? 'bg-marigold' : 'bg-line')} aria-hidden />
+              <div><b>{STAGE_LABEL[s]}</b><div className="text-sm">{why ? `${why.data['because']}, ${dayAndTime(why.at, record.now)}` : i <= at ? (s === 'new' ? `Enquired ${dayAndTime(record.student.createdAt, record.now)}` : 'Passed along the way') : STAGE_MEANING[s]}</div></div>
+            </li>
+          );
+        })}
+      </ol>
+    </Dialog>
+  );
+}
+
+// ── The one line ──────────────────────────────────────────────────────────────
+
+const ALL: Channel[] = ['chat', 'whatsapp', 'sms', 'email', 'call', 'video', 'visit'];
+
+function Conversation({ record }: { record: StudentRecord }) {
+  const { api, me } = useSession();
+  const { student } = record;
+  const name = firstName(student.name);
+  const now = useOfficeNow();
+  const [older, setOlder] = useState<{ events: TimelineEvent[]; more: boolean } | null>(null);
+  const [only, setOnly] = useState<Channel | null>(null);
+  const loading = useDo();
+  const tools = useChange(student.id);
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const [unread, setUnread] = useState(false);
+
+  // A live refresh returns the newest page. Older pages stay where they are.
+  const all = useMemo(() => {
+    const first = record.timeline[0]?.id ?? Infinity;
+    return [...(older?.events.filter((e) => e.id < first) ?? []), ...record.timeline];
+  }, [older, record.timeline]);
+  const more = older ? older.more : record.more;
+  const counts = useMemo(() => channelsIn(all), [all]);
+  const shown = only ? all.filter((e) => e.channel === only) : all;
+  const newest = record.timeline.at(-1)?.id;
+
+  const toEnd = useCallback((smooth = false) => { const el = box.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); setUnread(false); }, []);
+  useLayoutEffect(() => { toEnd(); }, [toEnd, only]);
+  useLayoutEffect(() => { if (atEnd.current) toEnd(); else setUnread(true); }, [newest, toEnd]);
+  // The composer grows and shrinks. The last message stays in view if it was in view.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const watch = new ResizeObserver(() => atEnd.current && toEnd());
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [toEnd]);
+
+  const loadOlder = () => void loading.run(async () => {
+    const el = box.current!;
+    const before = el.scrollHeight;
+    const page = await api.get<{ timeline: TimelineEvent[]; more: boolean }>(`/students/${student.id}?before=${all[0]!.id}`);
+    atEnd.current = false;
+    setOlder({ events: [...page.timeline, ...(older?.events ?? record.timeline)], more: page.more });
+    requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight - before }));
+  });
+  const writes = student.own && can(me.role, 'student.contact') && student.stage !== 'closed';
+  let day = '';
+  return (
+    <>
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-paper px-4 py-1.5 [scrollbar-width:none] sm:px-5" role="group" aria-label="Filter the timeline by channel">
+        <button type="button" aria-pressed={!only} onClick={() => setOnly(null)} className={cx('min-h-8 rounded-md px-2.5 text-sm whitespace-nowrap', !only ? 'bg-rail text-white' : 'text-soft hover:bg-well')}>Everything</button>
+        {ALL.map((c) => {
+          const Icon = CHANNEL_ICON[c];
+          const n = counts.get(c) ?? 0;
+          return (
+            <button key={c} type="button" aria-pressed={only === c} disabled={!n} onClick={() => setOnly(only === c ? null : c)} title={`${CHANNELS[c]}: ${n}`} className={cx('inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap', only === c ? 'bg-rail text-white' : n ? 'text-soft hover:bg-well' : 'text-faint opacity-60')}>
+              <Icon size={16} weight={only === c ? 'fill' : 'regular'} aria-hidden /><span className="max-xl:sr-only">{CHANNELS[c]}</span> <span className="text-xs">{n}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div ref={box} tabIndex={0} aria-label={`${student.name}'s timeline`} role="region" className="scroll h-full px-4 py-4 sm:px-5" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (atEnd.current) setUnread(false); }}>
+          <div className="mx-auto flex min-h-full max-w-[820px] flex-col justify-end">
+            {more && !only && <div className="mb-3 text-center"><Button size="sm" kind="quiet" busy={loading.busy} onClick={loadOlder}>Show earlier</Button></div>}
+            {loading.error && <Notice tone="stop">{loading.error.message}</Notice>}
+            <ol>
+              {shown.map((e, i) => {
+                const label = dayLabel(e.at, now);
+                const head = label !== day;
+                day = label;
+                return [
+                  head && <li key={`d${e.id}`} className="my-2 flex items-center gap-3 text-sm text-soft first:mt-0" role="separator"><span className="font-[560]">{label}</span><span className="h-px flex-1 bg-line" /></li>,
+                  <TimelineItem key={e.id} event={e} student={name} now={now} last={i === shown.length - 1} tools={writes && e.actionId ? { busy: tools.busy, cancel: (a) => void tools.change(`/messages/${a}/cancel`, {}, 'Message cancelled'), release: (a) => void tools.change(`/messages/${a}/release`, {}, 'Message released') } : undefined} />,
+                ];
+              })}
+            </ol>
+            {tools.error && <Notice tone="stop">{tools.error.message}</Notice>}
+          </div>
+        </div>
+        {unread && <Button size="sm" kind="primary" className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-lift" icon={<ArrowDown size={14} weight="bold" aria-hidden />} onClick={() => toEnd(true)}>New on the timeline</Button>}
+      </div>
+      {writes && record.suggestion && <SuggestionStrip key={record.suggestion.id} record={record} />}
+      {writes ? <Composer record={record} /> : <ReadOnly record={record} />}
+    </>
+  );
+}
+
+function ReadOnly({ record }: { record: StudentRecord }) {
+  const { me } = useSession();
+  const [moving, setMoving] = useState(false);
+  const { student } = record;
+  if (student.own || student.stage === 'closed') return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line bg-white px-5 py-3">
+      <p className="min-w-0 flex-1 text-sm text-soft">{student.owner ? `You can read this record. Only ${firstName(student.owner.name)} can write to ${firstName(student.name)}.` : `Nobody is helping ${firstName(student.name)} yet. ${student.queueReason ?? ''}`}</p>
+      {can(me.role, 'student.reassign') && <Button kind={student.owner ? 'plain' : 'primary'} icon={<UserSwitch size={17} aria-hidden />} onClick={() => setMoving(true)}>{student.owner ? 'Move or take over' : 'Give to someone'}</Button>}
+      {moving && <ReassignDialog student={{ id: student.id, name: student.name, language: student.language, version: student.version, ownerId: student.owner?.id ?? null }} onClose={() => setMoving(false)} />}
+    </div>
+  );
+}
+
+/** "Catch the promise": what the student asked for, ready to become a next step. A person decides. */
+function SuggestionStrip({ record }: { record: StudentRecord }) {
+  const s = record.suggestion!;
+  const name = firstName(record.student.name);
+  const { busy, error, change } = useChange(record.student.id);
+  const [setting, setSetting] = useState(false);
+  const settle = (accept: boolean, at?: number, said?: string) => void change(`/suggestions/${s.id}`, { accept, ...(at ? { at } : {}) }, said);
+  const withWhom = s.withWhom ? ` with ${s.withWhom}` : '';
+  return (
+    <div className="border-t border-due-line bg-due-tint px-4 py-2.5 sm:px-5" role="region" aria-label="Suggested next step">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-64">
+          <div>
+            {s.kind === 'no_calls' ? <b>{name} asked for no calls.</b> : s.at ? <><b>{name} asked for a call: {dayAndTime(s.at, record.now)}</b>{withWhom && <b>,{withWhom}</b>}{record.step && <span className="text-ink/80">. It replaces the current next step.</span>}</> : s.ask === 'am_or_pm' ? <b>{name} asked for a call{withWhom}. Morning or evening?</b> : <b>{name} asked for a call{withWhom}. When?</b>}
+          </div>
+          <div className="truncate text-sm text-due">“{s.phrase}”<span className="text-soft"> Found by fixed rules, not by AI.</span></div>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {s.kind === 'no_calls' ? <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, 'Calls switched off')}>Stop calls</Button>
+            : s.at ? (
+              <>
+                <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, `Callback set for ${dayAndTime(s.at!, record.now)}`)}>Add {clockTime(s.at)}</Button>
+                {s.alternative && <Button size="sm" disabled={busy} onClick={() => settle(true, s.alternative!, `Callback set for ${dayAndTime(s.alternative!, record.now)}`)}>Office opens {dayAndTime(s.alternative, record.now)}</Button>}
+              </>
+            ) : s.ask === 'am_or_pm' ? (s.options ?? []).map((o) => <Button key={o} size="sm" kind="primary" disabled={busy} onClick={() => settle(true, o, `Callback set for ${dayAndTime(o, record.now)}`)}>{clockTime(o)}</Button>)
+            : <Button size="sm" kind="primary" onClick={() => setSetting(true)}>Choose a time</Button>}
+          <Button size="sm" kind="quiet" disabled={busy} onClick={() => settle(false)}>Dismiss</Button>
+        </div>
+      </div>
+      {error && <p className="mt-1 text-sm text-stop" role="alert">{error.message}</p>}
+      {setting && <TimeDialog name={name} now={record.now} busy={busy} onClose={() => setSetting(false)} onPick={(at) => settle(true, at, `Callback set for ${dayAndTime(at, record.now)}`)} />}
+    </div>
+  );
+}
+function TimeDialog({ name, now, busy, onClose, onPick }: { name: string; now: number; busy: boolean; onClose: () => void; onPick: (at: number) => void }) {
+  const [at, setAt] = useState<number | null>(null);
+  return (
+    <Dialog title={`When should you call ${name}?`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!at} onClick={() => at && onPick(at)}>Set callback</Button></>}>
+      <When label="Callback" value={at} onChange={setAt} now={now} />
+    </Dialog>
+  );
+}

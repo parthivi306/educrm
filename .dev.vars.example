@@ -1,0 +1,24 @@
+# Local settings. `npm run setup` copies this to .dev.vars and fills in MASTER_KEY.
+# .dev.vars is ignored by git. Never commit real values.
+
+SURFACE=both
+MODE=demo
+STAFF_ORIGIN=http://localhost:8787
+STUDENT_ORIGIN=http://student.localhost:8787
+MASTER_KEY=
+
+# Optional. Without these the channel is simulated and labelled so on every screen.
+# Voice and video between two networks (Cloudflare Realtime TURN)
+# TURN_KEY_ID=
+# TURN_KEY_TOKEN=
+# Email (Resend)
+# RESEND_API_KEY=
+# RESEND_WEBHOOK_SECRET=
+# RESEND_REPLY_TO=
+# WhatsApp and SMS (Twilio test account)
+# TWILIO_ACCOUNT_SID=
+# TWILIO_AUTH_TOKEN=
+# TWILIO_WHATSAPP_FROM=
+# TWILIO_SMS_FROM=
+# Only these numbers and inboxes ever receive a real message. Everyone else stays simulated.
+# TEST_DESTINATIONS=

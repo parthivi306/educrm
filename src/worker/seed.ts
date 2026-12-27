@@ -198,7 +198,7 @@ export function seedDemo(ctx: Ctx): void {
   brief('Deepak Yadav', 'kabir', 'hi', 'ma', 'contacted', 4);
   brief('Lakshmi Menon', 'kabir', 'en', 'mba', 'applying', 13, { apps: [{ id: 'coromandel-mba', stage: 'started', evidence: 'student_said', at: on(5, 12) }] });
   brief('George Mathew', 'sana', 'en', 'mca', 'contacted', 3);
-  brief('Ananya Bose', 'sana', 'en', 'mba', 'counselled', 7);
+  brief('Mitali Bose', 'sana', 'en', 'mba', 'counselled', 7);
   brief('Yash Chawla', 'sana', 'en', 'mcom', 'contacted', 2, { source: 'referral' });
   brief('Divya Krishnan', 'sana', 'en', 'mba', 'applying', 12, { apps: [{ id: 'aravali-mba', stage: 'submitted', evidence: 'student_said', at: on(4, 12) }] });
   brief('Nikhil Suri', 'sana', 'en', 'mba', 'contacted', 5);

@@ -1,0 +1,93 @@
+import { ApiError } from '../../ui/kit.tsx';
+import { serverNow, setOfficeTime, setServerTime } from '../../ui/clock.ts';
+import { sign, type Identity } from './identity.ts';
+
+const OFFLINE = "Can't reach the server. Check the connection. Nothing you typed is lost.";
+
+/** Reasons that end access on the spot. The screen is cleared for every one of them. */
+const LOST = new Set(['signed_out', 'session_ended', 'session_expired', 'browser_revoked', 'browser_not_yours', 'browser_proof', 'account_off', 'network', 'no_workspace']);
+
+export interface Outcome {
+  status: number;
+  body: any;
+}
+
+export class StaffApi {
+  sid = '';
+  /** Called once when the server says this screen may no longer show student data. */
+  onLost: (code: string, message: string) => void = () => undefined;
+  readonly workspace: string;
+  identity: Identity;
+  constructor(workspace: string, identity: Identity) {
+    this.workspace = workspace;
+    this.identity = identity;
+  }
+
+  /** Sends one signed request and returns whatever came back, refusals included. */
+  async raw(method: 'GET' | 'POST', path: string, data?: unknown, change: { proof?: string | null; body?: string } = {}): Promise<Outcome> {
+    const url = new URL(path, location.origin);
+    const body = method === 'POST' ? JSON.stringify(data ?? {}) : '';
+    const proof = change.proof === undefined ? await sign(this.identity, { method, url, body, sid: this.sid, at: serverNow() }) : change.proof;
+    const headers: Record<string, string> = { 'x-workspace': this.workspace, 'x-session': this.sid, 'x-device': this.identity.device ?? '' };
+    if (proof) headers['dpop'] = proof;
+    if (method === 'POST') headers['content-type'] = 'application/json';
+    let response: Response;
+    try {
+      response = await fetch(url, { method, headers, cache: 'no-store', credentials: 'same-origin', ...(method === 'POST' ? { body: change.body ?? body } : {}) });
+    } catch {
+      throw new ApiError(0, 'offline', OFFLINE);
+    }
+    const answer = await response.json().catch(() => null);
+    return { status: response.status, body: answer };
+  }
+
+  async send<T>(method: 'GET' | 'POST', path: string, data?: unknown, retried = false): Promise<T> {
+    const { status, body } = await this.raw(method, path, data);
+    if (status >= 200 && status < 300) {
+      if (typeof body?.now === 'number') setOfficeTime(body.now);
+      return body as T;
+    }
+    const { code = 'fault', message = 'Something went wrong. Please try again.', ...extra } = body?.error ?? {};
+    // This computer's clock was wrong. The server says what time it is; sign again once.
+    if (code === 'proof_stale' && typeof extra.serverTime === 'number' && !retried) {
+      setServerTime(extra.serverTime);
+      return this.send<T>(method, path, data, true);
+    }
+    if (path.startsWith('/api/staff/') && LOST.has(code)) this.onLost(code, message);
+    throw new ApiError(status, code, message, extra);
+  }
+  open = <T>(path: string) => this.send<T>('GET', `/api${path}`);
+  tell = <T>(path: string, data?: unknown) => this.send<T>('POST', `/api${path}`, data);
+  get = <T>(path: string) => this.send<T>('GET', `/api/staff${path}`);
+  post = <T = { ok: true }>(path: string, data?: unknown) => this.send<T>('POST', `/api/staff${path}`, data);
+}
+
+export interface Config {
+  surface: 'staff' | 'student';
+  demo: boolean;
+  studentOrigin: string;
+  staffOrigin: string;
+  serverTime: number;
+}
+export async function readConfig(): Promise<Config> {
+  try {
+    const response = await fetch('/api/config', { cache: 'no-store' });
+    const config = (await response.json()) as Config;
+    setServerTime(config.serverTime);
+    return config;
+  } catch {
+    throw new ApiError(0, 'offline', OFFLINE);
+  }
+}
+export async function openWorkspace(): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch('/api/workspaces', { method: 'POST' });
+  } catch {
+    throw new ApiError(0, 'offline', OFFLINE);
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'fault', body?.error?.message ?? 'The test workspace could not be opened. Please try again.');
+  return body.workspace;
+}
+export const newClientId = () => crypto.randomUUID();

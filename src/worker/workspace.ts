@@ -37,6 +37,12 @@ const JOBS: Record<string, JobRun> = {
 export class Workspace extends DurableObject<Env> {
   private context: Ctx | null = null;
 
+  constructor(state: DurableObjectState, env: Env) {
+    super(state, env);
+    // Answered by the platform itself, so an open screen costs nothing while it is idle.
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
   /** Null when nothing was ever created here. Asking does not create anything. */
   private open(): Ctx | null {
     if (this.context) return this.context;
@@ -112,9 +118,8 @@ export class Workspace extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
   }
 
-  override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
-    if (message === 'ping') socket.send('pong');
-  }
+  /** Screens only listen. Everything they do goes through a signed request. */
+  override webSocketMessage(): void {}
   override webSocketClose(socket: WebSocket, code: number): void {
     this.gone(socket);
     try {

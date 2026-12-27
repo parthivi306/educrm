@@ -5,6 +5,7 @@ import { maskIp, matchNetwork, rangeFor } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
 import { finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
 import { SYSTEM, type Ctx } from '../context.ts';
+import { callById, setAnswer } from '../gateway/calls.ts';
 import { invite } from '../gateway/gateway.ts';
 import { newId } from '../kit/crypto.ts';
 import { Refusal, badRequest } from '../kit/refusal.ts';
@@ -97,7 +98,9 @@ route('POST', '/demo/student', true, z.object({ studentId: z.string().max(40).nu
 });
 route('GET', '/demo/tools', true, null, async (ctx, incoming) => {
   await reviewer(ctx, incoming);
-  return { body: { now: ctx.now(), clockOffset: ctx.clockOffset, nextSend: ctx.meta('sim_next') ?? 'deliver', hero: ctx.meta('hero_student'), rowsWritten: ctx.db.rowsWritten, rowsRead: ctx.db.rowsRead, jobs: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')!.n } };
+  return { body: { now: ctx.now(), clockOffset: ctx.clockOffset, nextSend: ctx.meta('sim_next') ?? 'deliver', hero: ctx.meta('hero_student'),
+    // Someone in the other team, so a reviewer can try to open a record that isn't theirs.
+    outside: ctx.db.one<{ id: string }>(`SELECT id FROM students WHERE team_id = 'ug' AND stage <> 'closed' ORDER BY id LIMIT 1`)?.id ?? null, rowsWritten: ctx.db.rowsWritten, rowsRead: ctx.db.rowsRead, jobs: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')!.n } };
 });
 /** Moves office time forward, so a five-minute offer or tomorrow's callback can be seen now. */
 route('POST', '/demo/clock', true, z.object({ minutes: z.number().int().min(1).max(2880) }), async (ctx, incoming, body) => {
@@ -109,6 +112,14 @@ route('POST', '/demo/clock', true, z.object({ minutes: z.number().int().min(1).m
   });
   ctx.rearm(true);
   return { body: { now: ctx.now() } };
+});
+/** Picks up a simulated phone call, for a reviewer who has only one window open. */
+route('POST', '/demo/answer', true, z.object({ callId: z.string().max(40) }), async (ctx, incoming, body) => {
+  await reviewer(ctx, incoming);
+  const call = callById(ctx, body.callId);
+  if (!call || call.kind !== 'phone') throw badRequest('Only a simulated phone call can be answered here.', 'call');
+  ctx.commit(() => setAnswer(ctx, call, null, false));
+  return { body: { ok: true } };
 });
 route('POST', '/demo/provider', true, z.object({ next: z.enum(['deliver', 'refuse', 'timeout', 'repeat']) }), async (ctx, incoming, body) => {
   await reviewer(ctx, incoming);
