@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle, LockKey } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import type { Channel } from '../../shared/domain.ts';
 import { HOUR, istAt } from '../../shared/time.ts';
@@ -32,6 +32,7 @@ function samples(now: number): TimelineEvent[] {
 
 export function Landing() {
   const [, go] = useLocation();
+  useEffect(() => { document.title = 'EduCRM'; }, []);
   const { busy, error, run } = useDo();
   const [last] = useState(() => localStorage.getItem('last-workspace'));
   const now = useMemo(() => istAt(Date.now(), 0, 11 * 60 + 40), []);

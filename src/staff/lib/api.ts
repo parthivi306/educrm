@@ -1,6 +1,7 @@
 import { ApiError } from '../../ui/kit.tsx';
 import { serverNow, setOfficeTime, setServerTime } from '../../ui/clock.ts';
 import { sign, type Identity } from './identity.ts';
+import { isActive } from './presence.ts';
 
 const OFFLINE = "Can't reach the server. Check the connection. Nothing you typed is lost.";
 
@@ -16,6 +17,9 @@ export class StaffApi {
   sid = '';
   /** Called once when the server says this screen may no longer show student data. */
   onLost: (code: string, message: string) => void = () => undefined;
+  /** When the server last heard that a person is here. */
+  toldActive = Date.now();
+  private leaving = false;
   readonly workspace: string;
   identity: Identity;
   constructor(workspace: string, identity: Identity) {
@@ -31,6 +35,10 @@ export class StaffApi {
     const sid = url.pathname.startsWith('/api/staff/') ? this.sid : '';
     const proof = change.proof === undefined ? await sign(this.identity, { method, url, body, sid, at: serverNow() }) : change.proof;
     const headers: Record<string, string> = { 'x-workspace': this.workspace, 'x-session': sid, 'x-device': this.identity.device ?? '' };
+    if (sid && isActive()) {
+      headers['x-active'] = '1';
+      this.toldActive = Date.now();
+    }
     if (proof) headers['dpop'] = proof;
     if (method === 'POST') headers['content-type'] = 'application/json';
     let response: Response;
@@ -57,6 +65,13 @@ export class StaffApi {
     }
     if (path.startsWith('/api/staff/') && LOST.has(code)) this.onLost(code, message);
     throw new ApiError(status, code, message, extra);
+  }
+  /** Nobody is here. The session ends on the server, and the screen is cleared even if the server can't be reached. */
+  async leave(): Promise<void> {
+    if (this.leaving) return;
+    this.leaving = true;
+    await this.post('/signout', { idle: true }).catch(() => undefined);
+    this.onLost('session_expired', 'You were signed out after a period without activity.');
   }
   open = <T>(path: string) => this.send<T>('GET', `/api${path}`);
   tell = <T>(path: string, data?: unknown) => this.send<T>('POST', `/api${path}`, data);

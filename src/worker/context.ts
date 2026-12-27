@@ -143,7 +143,7 @@ export class Ctx {
    * before it, so an edit or a deletion inside the log shows up when verified.
    */
   audit(actor: Actor, action: string, decision: 'allowed' | 'refused' | 'done', entry: { target?: string | null; reason?: string | null; detail?: Record<string, unknown> } = {}): void {
-    const last = this.db.one<{ seq: number; chain: string }>('SELECT seq, chain FROM audit ORDER BY seq DESC LIMIT 1');
+    const last = this.db.one<{ seq: number; chain: string }>('SELECT seq, chain FROM audit WHERE seq = (SELECT MAX(seq) FROM audit)');
     const row = {
       seq: (last?.seq ?? 0) + 1,
       at: this.now(),

@@ -2,7 +2,8 @@ import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { Office, openStudent } from './office.ts';
 
-interface Reading { rowsWritten: number; rowsRead: number; requests: number }
+/** `lists` counts how often the counsellor's list was read again. Its cost grows with the students in it, so the cost sheet needs it apart. */
+interface Reading { rowsWritten: number; rowsRead: number; requests: number; lists: number }
 
 /**
  * What everyday work costs, measured through the real screens: every refresh they trigger is counted.
@@ -16,15 +17,16 @@ test('everyday work stays inside its budget of database rows and requests', asyn
   const read = async (): Promise<Reading> => {
     await priya.waitForTimeout(2_300); // Screens settle, and the guide's own figures go stale.
     const requests = office.sent.length;
+    const lists = office.sent.filter((r) => r.endsWith('/api/staff/today')).length;
     await priya.getByRole('button', { name: 'Guide', exact: true }).click();
     const tools = await (await priya.waitForResponse(/\/api\/demo\/tools$/)).json();
     await priya.getByRole('button', { name: 'Close the guide' }).click();
-    return { rowsWritten: tools.rowsWritten, rowsRead: tools.rowsRead, requests };
+    return { rowsWritten: tools.rowsWritten, rowsRead: tools.rowsRead, requests, lists };
   };
   let before = await read();
   const again = await read();
   // Reading the counter costs something too, so that is taken off every figure.
-  const own: Reading = { rowsWritten: again.rowsWritten - before.rowsWritten, rowsRead: again.rowsRead - before.rowsRead, requests: again.requests - before.requests };
+  const own: Reading = { rowsWritten: again.rowsWritten - before.rowsWritten, rowsRead: again.rowsRead - before.rowsRead, requests: again.requests - before.requests, lists: 0 };
   before = again;
   const costs: Record<string, Reading> = {};
   const measure = async (name: string, budget: { rowsWritten: number; requests: number }, work: () => Promise<unknown>) => {
@@ -33,7 +35,7 @@ test('everyday work stays inside its budget of database rows and requests', asyn
       const after = await read();
       // Left alone, the workspace is unloaded from memory and its counters start again from nothing.
       const since = (key: 'rowsWritten' | 'rowsRead') => Math.max(0, after[key] - (after[key] < before[key] ? 0 : before[key]) - own[key]);
-      const cost = { rowsWritten: since('rowsWritten'), rowsRead: since('rowsRead'), requests: after.requests - before.requests - own.requests };
+      const cost = { rowsWritten: since('rowsWritten'), rowsRead: since('rowsRead'), requests: after.requests - before.requests - own.requests, lists: after.lists - before.lists };
       before = after;
       costs[name] = cost;
       if (process.env['SHOW_REQUESTS']) console.log(name, office.sent.slice(-(cost.requests + 1), -1));
@@ -47,6 +49,11 @@ test('everyday work stays inside its budget of database rows and requests', asyn
     await expect(page.getByRole('region', { name: /timeline/ }).getByText(text)).toBeVisible();
   };
 
+  await measure('Sign in', { rowsWritten: 45, requests: 18 }, async () => {
+    const neha = await office.signIn('Neha Kapoor');
+    await expect(neha.getByRole('heading', { level: 1 })).toBeVisible();
+    await neha.close(); // Or her screen would add its own refreshes to everything below.
+  });
   await measure('Open a student', { rowsWritten: 4, requests: 2 }, () => openStudent(priya, 'Aarav Sharma'));
   await measure('Send a WhatsApp message', { rowsWritten: 52, requests: 6 }, async () => {
     await priya.getByRole('radio', { name: 'WhatsApp' }).click();

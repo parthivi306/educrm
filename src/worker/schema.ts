@@ -1,8 +1,13 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
 export const SCHEMA_VERSION = 1;
 
-// The free plan limits rows written, and every index adds a write. So an index never holds a column
-// that changes often, such as a state: a person has only a few of each, which is quick to read through.
+/** Messages the server stopped. An index can only be used if the query repeats its condition word for word. */
+export const STOPPED = `state IN ('blocked','unknown','failed')`;
+
+// Rows written and rows read are what the plan charges for. So:
+// - an index holds a changing state only where a list would otherwise walk through years of finished work;
+// - most of those are partial: they hold only what is still open, and stay small for ever.
+// tests/api/plans.ts fails if any query walks through a whole table that grows.
 export const SCHEMA = `
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
 
@@ -42,6 +47,7 @@ CREATE TABLE sessions (
   sid TEXT PRIMARY KEY, verifier TEXT NOT NULL, staff_id TEXT NOT NULL, device_id TEXT NOT NULL, method TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT
 ) WITHOUT ROWID;
+CREATE INDEX sessions_open ON sessions (staff_id) WHERE ended_at IS NULL;
 CREATE TABLE signin_failures (k TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
 -- One-use request ids. Two tables take turns, see access/proof.ts.
 CREATE TABLE proofs_0 (jti TEXT PRIMARY KEY) WITHOUT ROWID;
@@ -56,7 +62,10 @@ CREATE TABLE students (
   last_in_at INTEGER, last_out_at INTEGER, waiting_since INTEGER, first_reply_at INTEGER, last_event_at INTEGER NOT NULL,
   merged_into TEXT, reached INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1
 ) WITHOUT ROWID;
-CREATE INDEX students_owner ON students (owner_id, stage);
+CREATE INDEX students_owner ON students (owner_id, stage, name) WHERE merged_into IS NULL;
+CREATE INDEX students_team ON students (team_id, stage, name) WHERE merged_into IS NULL;
+CREATE INDEX students_cover ON students (cover_id) WHERE cover_id IS NOT NULL;
+CREATE INDEX students_created ON students (created_at);
 CREATE TABLE contacts (
   ref TEXT PRIMARY KEY, student_id TEXT NOT NULL, kind TEXT NOT NULL, sealed TEXT NOT NULL, masked TEXT NOT NULL,
   fingerprint TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL
@@ -67,6 +76,8 @@ CREATE TABLE enquiries (
   id TEXT PRIMARY KEY, submission_id TEXT NOT NULL UNIQUE, student_id TEXT NOT NULL, course TEXT NOT NULL,
   university_pref TEXT, source TEXT NOT NULL, campaign TEXT, consent_version INTEGER NOT NULL, consent_text TEXT NOT NULL, created_at INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE INDEX enquiries_student ON enquiries (student_id);
+CREATE INDEX enquiries_unasked ON enquiries (created_at) WHERE consent_version = 0;
 CREATE TABLE offers (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT, state TEXT NOT NULL, summary TEXT NOT NULL,
   detail TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, decided_at INTEGER
@@ -76,6 +87,7 @@ CREATE TABLE reviews (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, student_id TEXT NOT NULL, other_student_id TEXT, team_id TEXT NOT NULL,
   data TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER
 ) WITHOUT ROWID;
+CREATE INDEX reviews_open ON reviews (student_id) WHERE state = 'open';
 CREATE TABLE permissions (
   student_id TEXT NOT NULL, channel TEXT NOT NULL, state TEXT NOT NULL, version INTEGER NOT NULL, wording_version INTEGER NOT NULL,
   source TEXT NOT NULL, changed_at INTEGER NOT NULL, PRIMARY KEY (student_id, channel)
@@ -94,6 +106,7 @@ CREATE TABLE next_steps (
   state TEXT NOT NULL DEFAULT 'open', missed INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER
 ) WITHOUT ROWID;
 CREATE INDEX steps_student ON next_steps (student_id);
+CREATE INDEX steps_open ON next_steps (student_id, due_at, missed) WHERE state = 'open';
 CREATE TABLE outcomes (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, course TEXT NOT NULL, budget TEXT NOT NULL,
   session TEXT NOT NULL, summary TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -128,6 +141,8 @@ CREATE TABLE actions (
 ) WITHOUT ROWID;
 CREATE INDEX actions_student ON actions (student_id);
 CREATE INDEX actions_provider ON actions (provider_ref) WHERE provider_ref IS NOT NULL;
+CREATE INDEX actions_held ON actions (student_id) WHERE state = 'held';
+CREATE INDEX actions_stopped ON actions (settled_at) WHERE ${STOPPED};
 CREATE TABLE provider_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, received_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE jobs (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, due_at INTEGER NOT NULL, real_time INTEGER NOT NULL DEFAULT 0,
@@ -140,16 +155,19 @@ CREATE TABLE calls (
   connected_at INTEGER, ended_at INTEGER, end_reason TEXT, event_id INTEGER, action_id TEXT, guest_id TEXT
 ) WITHOUT ROWID;
 CREATE INDEX calls_student ON calls (student_id);
+CREATE INDEX calls_live ON calls (staff_id) WHERE ended_at IS NULL;
 
 -- Student side --------------------------------------------------------------
 CREATE TABLE invitations (
   verifier TEXT PRIMARY KEY, student_id TEXT NOT NULL, purpose TEXT NOT NULL, issued_by TEXT NOT NULL,
   expires_at INTEGER NOT NULL, used_at INTEGER
 ) WITHOUT ROWID;
+CREATE INDEX invitations_student ON invitations (student_id);
 CREATE TABLE guests (
   gid TEXT PRIMARY KEY, verifier TEXT NOT NULL, student_id TEXT NOT NULL, from_event INTEGER NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT
 ) WITHOUT ROWID;
+CREATE INDEX guests_student ON guests (student_id);
 CREATE TABLE sim_messages (
   id TEXT PRIMARY KEY, channel TEXT NOT NULL, fingerprint TEXT NOT NULL, direction TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL
 ) WITHOUT ROWID;

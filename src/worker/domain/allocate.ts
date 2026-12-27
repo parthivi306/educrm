@@ -3,7 +3,7 @@ import { ACCEPT_MINUTES, COURSES, WAIT_TARGET_MINUTES, type Language } from '../
 import { MINUTE, addWorkingTime } from '../../shared/time.ts';
 import { SYSTEM, type Ctx, type Job } from '../context.ts';
 import { newId } from '../kit/crypto.ts';
-import { addEvent, studentById, touchStudent, type StudentRow } from './students.ts';
+import { OPEN, addEvent, studentById, touchStudent, type StudentRow } from './students.ts';
 
 interface StaffLoad {
   id: string;
@@ -19,7 +19,7 @@ interface StaffLoad {
 export function teamLoads(ctx: Ctx, teamId: string): StaffLoad[] {
   return ctx.db.all<StaffLoad>(
     `SELECT p.id, p.name, p.languages, p.capacity, p.on_shift, p.away_until, p.last_assigned_at,
-       (SELECT COUNT(*) FROM students s WHERE s.owner_id = p.id AND s.stage <> 'closed' AND s.merged_into IS NULL) AS in_use
+       (SELECT COUNT(*) FROM students s WHERE s.owner_id = p.id AND s.${OPEN} AND s.merged_into IS NULL) AS in_use
      FROM staff p WHERE p.team_id = ? AND p.role = 'counsellor' AND p.status = 'active' ORDER BY p.name`, teamId);
 }
 const available = (row: StaffLoad, now: number) => row.on_shift === 1 && (row.away_until === null || row.away_until <= now);
@@ -31,7 +31,7 @@ export function teamForCourse(ctx: Ctx, course: string): string {
   if (team) return team.id;
   // "Not sure yet" goes to whichever team has more room.
   return ctx.db.one<{ id: string }>(
-    `SELECT t.id FROM teams t ORDER BY (SELECT COUNT(*) FROM students s WHERE s.team_id = t.id AND s.stage <> 'closed') * 1.0 /
+    `SELECT t.id FROM teams t ORDER BY (SELECT COUNT(*) FROM students s WHERE s.team_id = t.id AND s.${OPEN} AND s.merged_into IS NULL) * 1.0 /
        MAX(1, (SELECT SUM(capacity) FROM staff p WHERE p.team_id = t.id AND p.role = 'counsellor' AND p.on_shift = 1)) LIMIT 1`)!.id;
 }
 
@@ -87,7 +87,7 @@ export function allocateAfresh(ctx: Ctx, studentId: string): void {
 
 /** A place opened up: someone came on shift, or a student moved on. The longest wait goes first. */
 export function serveQueue(ctx: Ctx, teamId: string): void {
-  const queue = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE team_id = ? AND owner_id IS NULL AND stage <> 'closed' AND merged_into IS NULL ORDER BY IFNULL(waiting_since, created_at)`, teamId);
+  const queue = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE team_id = ? AND owner_id IS NULL AND ${OPEN} AND merged_into IS NULL ORDER BY IFNULL(waiting_since, created_at)`, teamId);
   for (const s of queue) if (choose(ctx, s).pick) allocate(ctx, s.id);
 }
 

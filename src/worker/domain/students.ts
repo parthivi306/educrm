@@ -32,11 +32,22 @@ export interface StudentRow {
   version: number;
 }
 
-/** The access rule, written once as SQL. A query that forgets it returns nothing useful. */
-export function reach(actor: StaffActor, action: Action, now: number): { sql: string; args: Array<string | number> } {
+/** Students still being helped, named one by one so an index can find them without passing the closed ones. */
+export const OPEN = `stage IN (${STAGES.map((stage) => `'${stage}'`).join(',')})`;
+
+/**
+ * The access rule, written once as SQL. A query that forgets it returns nothing useful.
+ * A list gives its own condition, and gets the same rule as two index lookups. Then it never reads through everyone else's students.
+ */
+export function reach(actor: StaffActor, action: Action, now: number, list?: string, ...listArgs: string[]): { sql: string; args: Array<string | number> } {
   const scope = scopeFor(actor.role, action);
-  if (scope === 'own') return { sql: '(s.owner_id = ? OR (s.cover_id = ? AND s.cover_until > ?))', args: [actor.id, actor.id, now] };
-  if (scope === 'team' && actor.teamId) return { sql: 's.team_id = ?', args: [actor.teamId] };
+  if (scope === 'own') {
+    const sql = list
+      ? `s.id IN (SELECT id FROM students WHERE owner_id = ? AND merged_into IS NULL AND ${list} UNION ALL SELECT id FROM students WHERE cover_id = ? AND cover_until > ? AND ${list})`
+      : '(s.owner_id = ? OR (s.cover_id = ? AND s.cover_until > ?))';
+    return { sql, args: [actor.id, ...listArgs, actor.id, now, ...listArgs] };
+  }
+  if (scope === 'team' && actor.teamId) return { sql: `s.team_id = ?${list ? ` AND ${list}` : ''}`, args: [actor.teamId, ...listArgs] };
   throw new Refusal(403, 'not_allowed', "Your role can't do this.");
 }
 

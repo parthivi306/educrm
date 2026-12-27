@@ -27,6 +27,8 @@ const makeQueries = () =>
     defaultOptions: {
       queries: {
         staleTime: 4_000,
+        // Coming back to this tab reads again only what changed meanwhile, or what is old.
+        refetchOnWindowFocus: (query) => query.state.isInvalidated || Date.now() - query.state.dataUpdatedAt > 300_000,
         gcTime: 60_000,
         retry: (count, error) => count < 2 && error instanceof ApiError && (error.status === 0 || error.status >= 500),
       },

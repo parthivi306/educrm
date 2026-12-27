@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { APPLICATION_STAGES, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS, TEMPLATES } from '../../shared/domain.ts';
 import type { Action } from '../../shared/policy.ts';
-import { endSessions } from '../access/gate.ts';
+import { MINUTE } from '../../shared/time.ts';
+import { endSessions, idleLimit } from '../access/gate.ts';
 import type { Incoming } from '../access/proof.ts';
 import { issueSignInCode } from '../access/signin.ts';
 import type { Ctx, SocketTag, StaffActor } from '../context.ts';
@@ -65,7 +66,7 @@ export function takeTicket(ctx: Ctx, ticket: string): SocketTag | null {
 // ── Session ───────────────────────────────────────────────────────────────────
 
 get('/me', 'session.use', (ctx, a, { incoming }) => ({
-  id: a.id, name: a.name, role: a.role, network: a.network, demo: ctx.isDemo, now: ctx.now(), clockOffset: ctx.clockOffset,
+  id: a.id, name: a.name, role: a.role, network: a.network, demo: ctx.isDemo, now: ctx.now(), clockOffset: ctx.clockOffset, idleMinutes: idleLimit(ctx) / MINUTE,
   team: a.teamId ? (ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', a.teamId)?.name ?? null) : null,
   channels: channelStatus(ctx.env, ctx.isDemo, isLocal(incoming.url)), studentOrigin: ctx.env.STUDENT_ORIGIN, workspace: ctx.id,
 }));
@@ -74,9 +75,9 @@ post('/live', 'session.use', none, (ctx, a) => {
   tickets.set(ticket, { until: ctx.real() + 30_000, workspace: ctx.id, tag: { kind: 'staff', id: a.id, sid: a.sid, role: a.role, teamId: a.teamId, until: ctx.real() + 8 * 3_600_000 } });
   return { ticket };
 });
-post('/signout', 'session.use', none, (ctx, a) => {
-  endSessions(ctx, { sid: a.sid }, 'signed_out');
-  ctx.audit(a, 'session.signout', 'done');
+post('/signout', 'session.use', z.object({ idle: z.boolean().optional() }), (ctx, a, { body }) => {
+  endSessions(ctx, { sid: a.sid }, body.idle ? 'idle' : 'signed_out');
+  ctx.audit(a, 'session.signout', 'done', { reason: body.idle ? 'idle' : null });
   ctx.dropSockets((w) => w.kind === 'staff' && w.sid === a.sid, 'signed_out');
   return { ok: true };
 });

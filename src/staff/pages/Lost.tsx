@@ -1,4 +1,5 @@
 import { Prohibit, SignOut, WifiSlash } from '@phosphor-icons/react';
+import { useEffect } from 'react';
 import { useLocation } from 'wouter';
 import { Mark } from '../../ui/Mark.tsx';
 import { Button } from '../../ui/kit.tsx';
@@ -20,6 +21,7 @@ const TITLE: Record<string, string> = {
 /** Shown the moment access ends. By then everything about students has been removed from the page. */
 export function Lost({ code, message, workspace, onRetry }: { code: string; message: string; workspace: string; onRetry: () => void }) {
   const [, go] = useLocation();
+  useEffect(() => { document.title = 'Signed out · EduCRM'; }, []);
   const Icon = code === 'network' || code === 'offline' ? WifiSlash : code === 'signed_out' || code === 'session_expired' ? SignOut : Prohibit;
   const door = () => go(`/w/${workspace}`);
   return (

@@ -215,6 +215,7 @@ function openSession(ctx: Ctx, incoming: Incoming, ticket: TicketRow, method: 'p
     const sid = randomId(10);
     const token = newToken();
     const now = ctx.real();
+    ctx.db.run(`UPDATE sessions SET ended_at = expires_at, end_reason = 'expired' WHERE staff_id = ? AND ended_at IS NULL AND expires_at < ?`, staff.id, now);
     ctx.db.insert('sessions', { sid, verifier: ctx.keys.verifier(token), staff_id: staff.id, device_id: ticket.device_id, method, created_at: now, expires_at: now + SESSION_HOURS * HOUR, seen_at: now });
     ctx.audit({ kind: 'staff', id: staff.id, name: staff.name, role: staff.role, teamId: null, sid, deviceId: ticket.device_id, network: office.label }, 'signin.complete', 'allowed', { detail: { method } });
     ctx.touch('security');

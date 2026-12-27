@@ -12,7 +12,7 @@ import { useSession } from '../lib/session.tsx';
 import type { ListedStudent } from '../lib/types.ts';
 import { Record } from '../record/Record.tsx';
 
-const FILTERS: Array<[string, string]> = [['', 'All stages'], ...STAGES.map((s) => [s, STAGE_LABEL[s]] as [string, string]), ['closed', 'Closed']];
+const FILTERS: Array<[string, string]> = [['', 'Open now'], ...STAGES.map((s) => [s, STAGE_LABEL[s]] as [string, string]), ['closed', 'Closed']];
 
 /** Search inside one's own reach. Nobody, in any role, can list students outside it. */
 export default function Students({ id }: { id?: string }) {
@@ -22,7 +22,8 @@ export default function Students({ id }: { id?: string }) {
   const [asked, setAsked] = useState('');
   const [stage, setStage] = useState('');
   const now = useOfficeNow();
-  useEffect(() => { const t = setTimeout(() => setAsked(q.trim()), 220); return () => clearTimeout(t); }, [q]);
+  // One letter finds half the office, so the search starts at two.
+  useEffect(() => { const t = setTimeout(() => setAsked(q.trim().length > 1 ? q.trim() : ''), 300); return () => clearTimeout(t); }, [q]);
   const { data, error, refetch, isPlaceholderData } = useQuery({
     queryKey: ['students', asked, stage], placeholderData: keepPreviousData, enabled: !id,
     queryFn: () => api.get<{ now: number; students: ListedStudent[] }>(`/students?${new URLSearchParams({ q: asked, stage })}`),
@@ -33,7 +34,7 @@ export default function Students({ id }: { id?: string }) {
     <div className="scroll h-full px-5 py-5 sm:px-8">
       <div className="mx-auto max-w-[1040px]">
         <h1 className="text-xl">Students</h1>
-        <p className="text-soft">{team ? `Everyone in the ${me.team?.toLowerCase()} team.` : 'Everyone you help, closed records included.'}</p>
+        <p className="text-soft">{team ? `Everyone in the ${me.team?.toLowerCase()} team.` : 'Everyone you help.'} A search finds closed records too.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <div className="relative w-full max-w-xs">
             <MagnifyingGlass size={16} className="pointer-events-none absolute top-[11px] left-3 text-soft" aria-hidden />

@@ -3,8 +3,16 @@ import { MINUTE, istStartOfDay, DAY } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { Refusal } from '../kit/refusal.ts';
 import { applicationsOf, pickedBy } from './applications.ts';
-import { permissionsOf, reach, studentFor, type StudentRow } from './students.ts';
+import { OPEN, permissionsOf, reach, studentFor, type StudentRow } from './students.ts';
 import { contactFor, whatsappOpenUntil } from '../gateway/gateway.ts';
+
+const staffNames = (ctx: Ctx) => new Map(ctx.db.all<{ id: string; name: string }>('SELECT id, name FROM staff').map((p) => [p.id, p.name]));
+
+/**
+ * An overview that reads many rows may rest this long before live messages make it read them again.
+ * Left open for eight hours it then costs half a million rows at most. A small office never notices.
+ */
+export const restAfter = (rows: number) => (rows < 300 ? 0 : Math.min(5 * MINUTE, rows * 60));
 
 // ── Every view is logged ──────────────────────────────────────────────────────
 
@@ -74,21 +82,20 @@ interface TodayRow extends StudentRow {
   last_channel: string | null;
   last_direction: string | null;
   last_body: string | null;
-  owner_name: string | null;
 }
 
 export function todayFor(ctx: Ctx, actor: StaffActor) {
   const now = ctx.now();
-  const allowed = reach(actor, 'today.read', now);
+  const allowed = reach(actor, 'today.read', now, OPEN);
   const rows = ctx.db.all<TodayRow>(
-    `SELECT s.*, n.kind AS step_kind, n.note AS step_note, n.due_at AS step_due, n.missed AS step_missed, p.name AS owner_name,
-       (SELECT expires_at FROM offers o WHERE o.student_id = s.id AND o.state = 'offered' LIMIT 1) AS offer_expires,
+    `SELECT s.*, n.kind AS step_kind, n.note AS step_note, n.due_at AS step_due, n.missed AS step_missed,
+       CASE WHEN s.accepted_at IS NULL THEN (SELECT expires_at FROM offers o WHERE o.student_id = s.id AND o.state = 'offered' LIMIT 1) END AS offer_expires,
        e.kind AS last_kind, e.channel AS last_channel, e.direction AS last_direction, e.body AS last_body
      FROM students s
      LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open'
-     LEFT JOIN staff p ON p.id = s.owner_id
      LEFT JOIN events e ON e.id = (SELECT MAX(id) FROM events x WHERE x.student_id = s.id AND (x.kind IN ('message','call','visit','enquiry','note','outcome') OR (x.kind = 'application' AND x.direction = 'in')) AND (s.waiting_since IS NULL OR x.direction = 'in'))
-     WHERE s.stage <> 'closed' AND s.merged_into IS NULL AND ${allowed.sql}`, ...allowed.args);
+     WHERE s.${OPEN} AND s.merged_into IS NULL AND ${allowed.sql}`, ...allowed.args);
+  const names = staffNames(ctx);
   const endOfDay = istStartOfDay(now) + DAY;
   const people = rows.map((s) => {
     const bucket: Bucket = !s.accepted_at && s.owner_id === actor.id && s.offer_expires
@@ -105,7 +112,7 @@ export function todayFor(ctx: Ctx, actor: StaffActor) {
     return {
       id: s.id, name: s.name, language: s.language, course: s.course, stage: s.stage, bucket,
       since: s.waiting_since, due: s.step_due, step: s.step_kind, note: s.step_note, missed: s.step_missed ?? 0,
-      offerExpires: s.offer_expires, covering: s.owner_id !== actor.id ? s.owner_name : null,
+      offerExpires: s.offer_expires, covering: s.owner_id && s.owner_id !== actor.id ? (names.get(s.owner_id) ?? null) : null,
       last: s.last_kind ? { kind: s.last_kind, channel: s.last_channel, direction: s.last_direction, text: (s.last_body ?? '').slice(0, 90) } : null,
     };
   });
@@ -150,7 +157,7 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
   const offer = ctx.db.one<{ state: string; summary: string; expires_at: number | null; staff_id: string | null }>('SELECT state, summary, expires_at, staff_id FROM offers WHERE student_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', id);
   const suggestion = ctx.db.one<{ id: string; event_id: number; data: string }>(`SELECT id, event_id, data FROM suggestions WHERE student_id = ? AND state = 'open' ORDER BY created_at DESC LIMIT 1`, id);
   const outcome = ctx.db.one<{ course: string; budget: string; session: string; summary: string; created_at: number; by_name: string }>('SELECT o.course, o.budget, o.session, o.summary, o.created_at, p.name AS by_name FROM outcomes o JOIN staff p ON p.id = o.staff_id WHERE o.student_id = ? ORDER BY o.created_at DESC LIMIT 1', id);
-  const names = new Map(ctx.db.all<{ id: string; name: string }>('SELECT id, name FROM staff').map((p) => [p.id, p.name]));
+  const names = staffNames(ctx);
   return {
     now,
     student: {
@@ -178,15 +185,19 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
   };
 }
 
+/** Open students, or everyone a search or a stage finds, closed records of earlier years included. */
 export function listStudents(ctx: Ctx, actor: StaffActor, filter: { q: string; stage: string }) {
-  const allowed = reach(actor, 'student.list', ctx.now());
   const q = filter.q.trim().toLowerCase().slice(0, 60).replace(/[%_\\]/g, (c) => `\\${c}`);
-  const rows = ctx.db.all<StudentRow & { owner_name: string | null }>(
-    `SELECT s.*, p.name AS owner_name FROM students s LEFT JOIN staff p ON p.id = s.owner_id
-     WHERE s.merged_into IS NULL AND ${allowed.sql} AND (? = '' OR LOWER(s.name) LIKE '%' || ? || '%' ESCAPE '\\') AND (? = '' OR s.stage = ?)
-     ORDER BY s.last_event_at DESC LIMIT 50`, ...allowed.args, q, q, filter.stage, filter.stage);
+  const wanted: string[] = [];
+  const args: string[] = [];
+  if (filter.stage) { wanted.push('stage = ?'); args.push(filter.stage); }
+  if (q) { wanted.push(`LOWER(name) LIKE '%' || ? || '%' ESCAPE '\\'`); args.push(q); }
+  const allowed = reach(actor, 'student.list', ctx.now(), wanted.join(' AND ') || OPEN, ...args);
+  const before = ctx.db.rowsRead;
+  const rows = ctx.db.all<StudentRow>(`SELECT s.* FROM students s WHERE s.merged_into IS NULL AND ${allowed.sql} ORDER BY s.last_event_at DESC LIMIT 50`, ...allowed.args);
+  const names = staffNames(ctx);
   logList(ctx, actor, 'search', rows.map((r) => r.id));
-  return { now: ctx.now(), students: rows.map((s) => ({ id: s.id, name: s.name, course: s.course, language: s.language, stage: s.stage, owner: s.owner_name, lastAt: s.last_event_at, waitingSince: s.waiting_since })) };
+  return { now: ctx.now(), rest: restAfter(ctx.db.rowsRead - before), students: rows.map((s) => ({ id: s.id, name: s.name, course: s.course, language: s.language, stage: s.stage, owner: names.get(s.owner_id ?? '') ?? null, lastAt: s.last_event_at, waitingSince: s.waiting_since })) };
 }
 
 export function programmesFor(ctx: Ctx, course: string | null) {

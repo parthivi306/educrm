@@ -7,6 +7,7 @@ import { describe, mediaFlows, mediaProblem, openMedia, type IcePlan, type Media
 import { ApiError, Button, IconButton, Monogram, cx, useTick } from '../../ui/kit.tsx';
 import { firstName, runningTime, talkTime } from '../../ui/words.ts';
 import { liveTopics } from './live.ts';
+import { onCall } from './presence.ts';
 import { refresh } from './refresh.ts';
 import { useSession } from './session.tsx';
 
@@ -135,6 +136,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   // Closing the tab must not leave a microphone open.
   useEffect(() => release, [release]);
+  // Nobody is signed out for being quiet while they talk.
+  useEffect(() => { onCall(!!studentId); return () => onCall(false); }, [studentId]);
   const value = useMemo(() => ({ current, start }), [current, start]);
   const close = () => { live.current = null; setCurrent(null); };
   const flip = (track: 'audio' | 'video', off: boolean) => { for (const t of (track === 'audio' ? streams?.local.getAudioTracks() : streams?.local.getVideoTracks()) ?? []) t.enabled = !off; };

@@ -79,7 +79,7 @@ function joinContacts(ctx: Ctx, from: string, into: string): void {
   for (const c of ctx.db.all<{ ref: string; fingerprint: string }>(`SELECT ref, fingerprint FROM contacts WHERE student_id = ? AND status <> 'retired'`, from)) {
     const same = ctx.db.one<{ ref: string }>(`SELECT ref FROM contacts WHERE student_id = ? AND fingerprint = ? AND status = 'active'`, into, c.fingerprint);
     if (same) {
-      ctx.db.run('UPDATE actions SET contact_ref = ? WHERE contact_ref = ?', same.ref, c.ref);
+      ctx.db.run('UPDATE actions SET contact_ref = ? WHERE student_id = ? AND contact_ref = ?', same.ref, from, c.ref);
       ctx.db.run(`UPDATE contacts SET status = 'retired' WHERE ref = ?`, c.ref);
     } else ctx.db.run(`UPDATE contacts SET student_id = ?, status = 'offered' WHERE ref = ?`, into, c.ref);
   }

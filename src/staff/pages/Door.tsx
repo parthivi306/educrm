@@ -26,6 +26,7 @@ const DUTY: Record<Role, string> = { counsellor: 'Helps students', lead: 'Keeps 
 
 export function Door({ workspace }: { workspace: string }) {
   const [, go] = useLocation();
+  useEffect(() => { document.title = 'Sign in · EduCRM'; }, []);
   const [api, setApi] = useState<StaffApi | null>(null);
   const [info, setInfo] = useState<Info | null>(null);
   const [access, setAccess] = useState<Access | null>(null);

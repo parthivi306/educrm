@@ -3,6 +3,7 @@ import { endSessions } from '../access/gate.ts';
 import { validRange } from '../access/network.ts';
 import { newId } from '../kit/crypto.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
+import { STOPPED } from '../schema.ts';
 
 /** Managers and IT see a reference, not a name, so the log is not a back door to a student list. */
 export const studentRef = (id: string | null) => (id?.startsWith('st_') ? `Student ${id.slice(-5).toUpperCase()}` : id);
@@ -27,19 +28,25 @@ export interface AuditFilter {
   student: string;
   before: number | null;
 }
+/** One search reads at most this many entries, newest first. "Show older entries" carries on from there. */
+const WALK = 20_000;
 export function auditList(ctx: Ctx, f: AuditFilter) {
+  // Entries are numbered without gaps, so the last number is also the count.
+  const total = ctx.db.one<{ n: number | null }>('SELECT MAX(seq) AS n FROM audit')!.n ?? 0;
+  const before = Math.min(f.before ?? total + 1, total + 1);
+  const floor = Math.max(0, before - 1 - WALK);
   const rows = ctx.db.all<{ seq: number; at: number; actor_kind: string; actor_id: string | null; name: string | null; network: string | null; action: string; target: string | null; target_name: string | null; decision: string; reason: string | null; detail: string }>(
     `SELECT a.seq, a.at, a.actor_kind, a.actor_id, p.name, a.network, a.action, a.target, IFNULL(t.name, d.label) AS target_name, a.decision, a.reason, a.detail
      FROM audit a LEFT JOIN staff p ON p.id = a.actor_id LEFT JOIN staff t ON t.id = a.target LEFT JOIN devices d ON d.id = a.target
-     WHERE a.seq < ? AND (? = '' OR a.actor_id = ?) AND (? = '' OR a.action LIKE ? || '%') AND (? = '' OR a.decision = ?) AND (? = '' OR UPPER(SUBSTR(a.target, -5)) = ? OR INSTR(UPPER(a.detail), ? || '"') > 0)
+     WHERE a.seq < ? AND a.seq > ? AND (? = '' OR a.actor_id = ?) AND (? = '' OR a.action LIKE ? || '%') AND (? = '' OR a.decision = ?) AND (? = '' OR UPPER(SUBSTR(a.target, -5)) = ? OR INSTR(UPPER(a.detail), ? || '"') > 0)
      ORDER BY a.seq DESC LIMIT 61`,
-    f.before ?? Number.MAX_SAFE_INTEGER, f.person, f.person, f.action, f.action, f.decision, f.decision, f.student, f.student, f.student);
+    before, floor, f.person, f.person, f.action, f.action, f.decision, f.decision, f.student, f.student, f.student);
   const clean = rows.slice(0, 60).map((r) => {
     const detail = JSON.parse(r.detail) as Record<string, unknown>;
     if (Array.isArray(detail['students'])) detail['students'] = (detail['students'] as string[]).map(studentRef);
     return { seq: r.seq, at: r.at, by: r.name ?? (r.actor_kind === 'guest' ? studentRef(r.actor_id) : r.actor_kind), byKind: r.actor_kind, network: r.network, action: r.action, target: r.target_name ?? studentRef(r.target), decision: r.decision, reason: r.reason, detail };
   });
-  return { rows: clean, more: rows.length > 60, total: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM audit')!.n };
+  return { rows: clean, older: rows.length > 60 ? clean.at(-1)!.seq : floor > 0 ? floor + 1 : null, total };
 }
 
 /** Recomputes every link. An edited, removed or reordered row breaks the chain at that point. */
@@ -71,7 +78,7 @@ export function actionEvidence(ctx: Ctx, id: string) {
   };
 }
 export const recentStops = (ctx: Ctx) =>
-  ctx.db.all<{ id: string; channel: string; state: string; reason: string | null; settled_at: number }>(`SELECT id, channel, state, reason, settled_at FROM actions WHERE state IN ('blocked','unknown','failed') ORDER BY settled_at DESC LIMIT 10`).map((a) => ({ id: a.id, channel: a.channel, state: a.state, reason: a.reason, at: a.settled_at }));
+  ctx.db.all<{ id: string; channel: string; state: string; reason: string | null; settled_at: number }>(`SELECT id, channel, state, reason, settled_at FROM actions WHERE ${STOPPED} ORDER BY settled_at DESC LIMIT 10`).map((a) => ({ id: a.id, channel: a.channel, state: a.state, reason: a.reason, at: a.settled_at }));
 
 // ── Browsers, networks and people ─────────────────────────────────────────────
 
@@ -105,8 +112,8 @@ export function approveDevice(ctx: Ctx, actor: StaffActor, id: string, input: { 
 
 export function revokeDevice(ctx: Ctx, actor: StaffActor, id: string, why: string): void {
   if (ctx.db.run(`UPDATE devices SET status = 'revoked', revoked_at = ? WHERE id = ? AND status <> 'revoked'`, ctx.now(), id) !== 1) throw conflict('This browser is already removed.', 'already_done');
+  const sids = new Set(ctx.db.all<{ sid: string }>('SELECT sid FROM sessions WHERE device_id = ? AND ended_at IS NULL', id).map((s) => s.sid));
   endSessions(ctx, { deviceId: id }, 'browser_revoked');
-  const sids = new Set(ctx.db.all<{ sid: string }>('SELECT sid FROM sessions WHERE device_id = ?', id).map((s) => s.sid));
   ctx.dropSockets((w) => w.kind === 'staff' && sids.has(w.sid), 'browser_revoked');
   ctx.audit(actor, 'browser.revoke', 'done', { target: id, reason: why });
   ctx.touch('devices', 'security');

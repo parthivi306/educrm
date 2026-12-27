@@ -3,12 +3,10 @@ import { HOUR, MINUTE, workingTimeBetween } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
 import { allocateAfresh, choose, serveQueue, teamLoads } from './allocate.ts';
-import { logList, reviewsFor } from './record.ts';
-import { addEvent, firstName, patchEvent, touchStudent, type StudentRow } from './students.ts';
+import { logList, restAfter, reviewsFor } from './record.ts';
+import { OPEN, addEvent, firstName, patchEvent, touchStudent, type StudentRow } from './students.ts';
 
 interface FloorRow extends StudentRow {
-  owner_name: string | null;
-  owner_status: string | null;
   step_due: number | null;
   step_missed: number | null;
 }
@@ -17,17 +15,19 @@ export type Trouble = 'unassigned' | 'left' | 'waiting' | 'overdue' | 'missed' |
 /** The team lead's question is "who is stuck, and who can take them?" */
 export function teamFloor(ctx: Ctx, actor: StaffActor) {
   const now = ctx.now();
+  const before = ctx.db.rowsRead;
   const teamId = actor.teamId!;
   const rows = ctx.db.all<FloorRow>(
-    `SELECT s.*, p.name AS owner_name, p.status AS owner_status, n.due_at AS step_due, n.missed AS step_missed FROM students s LEFT JOIN staff p ON p.id = s.owner_id
-     LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open' WHERE s.team_id = ? AND s.stage <> 'closed' AND s.merged_into IS NULL`, teamId);
+    `SELECT s.*, n.due_at AS step_due, n.missed AS step_missed FROM students s
+     LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open' WHERE s.team_id = ? AND s.${OPEN} AND s.merged_into IS NULL`, teamId);
+  const staff = new Map(ctx.db.all<{ id: string; name: string; status: string }>('SELECT id, name, status FROM staff').map((p) => [p.id, p]));
   const held = new Set(ctx.db.all<{ student_id: string }>(`SELECT DISTINCT student_id FROM actions WHERE state = 'held'`).map((r) => r.student_id));
   const stuck = rows
     .map((s) => {
       const wait = s.waiting_since ? workingTimeBetween(s.waiting_since, now) : 0;
       const trouble: Trouble | null = !s.owner_id
         ? 'unassigned'
-        : s.owner_status !== 'active'
+        : staff.get(s.owner_id)?.status !== 'active'
           ? 'left'
           : wait > WAIT_TARGET_MINUTES * MINUTE
             ? 'waiting'
@@ -38,22 +38,23 @@ export function teamFloor(ctx: Ctx, actor: StaffActor) {
                 : held.has(s.id)
                   ? 'held'
                   : null;
-      return { id: s.id, name: s.name, course: s.course, language: s.language as Language, stage: s.stage, ownerId: s.owner_id, owner: s.owner_name, trouble, why: s.queue_reason, wait, due: s.step_due, missed: s.step_missed ?? 0, version: s.version, since: s.waiting_since ?? s.created_at };
+      return { id: s.id, name: s.name, course: s.course, language: s.language as Language, stage: s.stage, ownerId: s.owner_id, owner: staff.get(s.owner_id ?? '')?.name ?? null, trouble, why: s.queue_reason, wait, due: s.step_due, missed: s.step_missed ?? 0, version: s.version, since: s.waiting_since ?? s.created_at };
     })
     .filter((s) => s.trouble);
   const order: Trouble[] = ['unassigned', 'left', 'waiting', 'missed', 'overdue', 'held'];
   stuck.sort((a, b) => order.indexOf(a.trouble!) - order.indexOf(b.trouble!) || b.wait - a.wait || a.since - b.since);
 
-  const people = teamLoads(ctx, teamId).map((p) => {
+  const people = ctx.db.all<{ id: string; name: string; languages: string; capacity: number; on_shift: number; away_until: number | null }>(
+    `SELECT id, name, languages, capacity, on_shift, away_until FROM staff WHERE team_id = ? AND role = 'counsellor' AND status = 'active' ORDER BY name`, teamId).map((p) => {
     const mine = rows.filter((r) => r.owner_id === p.id);
     return {
-      id: p.id, name: p.name, languages: JSON.parse(p.languages) as Language[], capacity: p.capacity, inUse: p.in_use,
+      id: p.id, name: p.name, languages: JSON.parse(p.languages) as Language[], capacity: p.capacity, inUse: mine.length,
       onShift: p.on_shift === 1, awayUntil: p.away_until && p.away_until > now ? p.away_until : null,
       waiting: mine.filter((r) => r.waiting_since).length, overdue: mine.filter((r) => r.step_due !== null && r.step_due < now).length,
     };
   });
   logList(ctx, actor, 'team', stuck.map((s) => s.id));
-  return { now, team: ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', teamId)?.name ?? '', stuck, people, reviews: reviewsFor(ctx, actor), open: rows.length };
+  return { now, team: ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', teamId)?.name ?? '', stuck, people, reviews: reviewsFor(ctx, actor), open: rows.length, rest: restAfter(ctx.db.rowsRead - before) };
 }
 
 /**
@@ -93,7 +94,7 @@ export function shareOut(ctx: Ctx, actor: StaffActor, fromId: string): { moved: 
   const from = ctx.db.one<{ name: string; status: string }>(`SELECT name, status FROM staff WHERE id = ? AND team_id = ? AND role = 'counsellor'`, fromId, actor.teamId);
   if (!from) throw badRequest('Choose someone in your team.', 'person');
   if (from.status === 'active') throw badRequest(`${from.name} still has an account. Arrange cover instead.`, 'active');
-  const theirs = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE owner_id = ? AND stage <> 'closed' AND merged_into IS NULL ORDER BY waiting_since IS NULL, waiting_since, created_at`, fromId);
+  const theirs = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE owner_id = ? AND ${OPEN} AND merged_into IS NULL ORDER BY waiting_since IS NULL, waiting_since, created_at`, fromId);
   let moved = 0;
   for (const s of theirs) {
     const { pick, summary } = choose(ctx, s);
@@ -155,7 +156,7 @@ export function coverStudents(ctx: Ctx, actor: StaffActor, fromId: string, toId:
   if (!from || !to || fromId === toId) throw badRequest('Choose two different people in your team.', 'person');
   if (until <= ctx.now()) throw badRequest('Choose a return time in the future.', 'past');
   const speaks = JSON.parse(to.languages) as Language[];
-  const rows = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE owner_id = ? AND stage <> 'closed' AND merged_into IS NULL`, fromId).filter((s) => speaks.includes(s.language));
+  const rows = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE owner_id = ? AND ${OPEN} AND merged_into IS NULL`, fromId).filter((s) => speaks.includes(s.language));
   for (const s of rows) {
     ctx.db.run('UPDATE students SET cover_id = ?, cover_until = ?, version = version + 1 WHERE id = ?', toId, until, s.id);
     addEvent(ctx, s.id, { kind: 'assign', actor, data: { cover: toId, coverName: to.name, until, ownerName: from.name } });

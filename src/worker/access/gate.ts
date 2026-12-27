@@ -31,6 +31,7 @@ const SESSION = `SELECT s.sid, s.verifier, s.staff_id, s.device_id, s.expires_at
   FROM sessions s JOIN devices d ON d.id = s.device_id JOIN staff p ON p.id = s.staff_id WHERE s.sid = ?`;
 
 export const sessionCookie = (sid: string) => `es_${sid}`;
+/** Counted from the last time a person did something. A page refreshing itself does not count. */
 export const idleLimit = (ctx: Ctx) => (ctx.isDemo ? 90 : 15) * MINUTE;
 
 export function readCookie(header: string | null, name: string): string | null {
@@ -43,6 +44,7 @@ export function readCookie(header: string | null, name: string): string | null {
 
 const END_MESSAGE: Record<string, string> = {
   signed_out: 'You signed out.',
+  idle: 'You were signed out after a period without activity.',
   browser_revoked: 'This browser was removed by IT. Student records have been cleared from the screen.',
   account_off: 'Your account was switched off by IT.',
   ended_by_manager: 'A manager ended this session.',
@@ -88,13 +90,13 @@ export async function staffGate(ctx: Ctx, incoming: Incoming): Promise<{ who: St
     const live = ctx.db.one<SessionRow>(SESSION, sid);
     if (!live) throw new Refusal(401, 'signed_out', 'Please sign in to continue.');
     if (live.device_status !== 'approved') throw new Refusal(403, 'browser_revoked', END_MESSAGE['browser_revoked']!);
-    if (live.ended_at) throw new Refusal(401, live.end_reason === 'signed_out' ? 'signed_out' : 'session_ended', END_MESSAGE[live.end_reason ?? ''] ?? 'Your session has ended.');
-    if (now > live.expires_at || now - live.seen_at > idleLimit(ctx)) throw new Refusal(401, 'session_expired', 'You were signed out after a period without activity.');
+    if (live.ended_at) throw new Refusal(401, live.end_reason === 'signed_out' ? 'signed_out' : live.end_reason === 'idle' ? 'session_expired' : 'session_ended', END_MESSAGE[live.end_reason ?? ''] ?? 'Your session has ended.');
+    if (now > live.expires_at || now - live.seen_at > idleLimit(ctx)) throw new Refusal(401, 'session_expired', END_MESSAGE['idle']!);
     if (live.staff_status !== 'active') throw new Refusal(403, 'account_off', END_MESSAGE['account_off']!);
     if (!live.assigned) throw new Refusal(403, 'browser_not_yours', 'This browser is registered to someone else.');
     const office = matchNetwork(ctx, incoming.seen, live.office_id);
     if (!office) throw new Refusal(403, 'network', `This connection (${network}) isn't an approved office network.`, { network, alert: 'network_mismatch' });
-    if (now - live.seen_at > MINUTE) {
+    if (now - live.seen_at > MINUTE && incoming.headers.get('x-active') === '1') {
       ctx.db.run('UPDATE sessions SET seen_at = ? WHERE sid = ?', now, sid);
       ctx.db.run('UPDATE devices SET last_seen_at = ? WHERE id = ?', now, live.device_id);
     }

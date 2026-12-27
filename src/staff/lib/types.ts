@@ -2,7 +2,7 @@ import type { AlertKind, ApplicationStage, Channel, Evidence, Language, Permissi
 import type { Role } from '../../shared/policy.ts';
 
 export interface Me {
-  id: string; name: string; role: Role; network: string; demo: boolean; now: number; clockOffset: number; team: string | null;
+  id: string; name: string; role: Role; network: string; demo: boolean; now: number; clockOffset: number; idleMinutes: number; team: string | null;
   channels: Record<Channel, { transport: Transport; note: string; direct?: boolean }>; studentOrigin: string; workspace: string;
 }
 export type Bucket = 'offer' | 'waiting' | 'overdue' | 'today' | 'none' | 'later';
@@ -67,7 +67,7 @@ export interface Alert {
 }
 export interface Stop { id: string; channel: Channel; state: string; reason: string | null; at: number }
 export interface AuditRow { seq: number; at: number; by: string; byKind: string; network: string | null; action: string; target: string | null; decision: 'allowed' | 'refused' | 'done'; reason: string | null; detail: Record<string, any> }
-export interface AuditView { now: number; rows: AuditRow[]; more: boolean; total: number; people: Array<{ id: string; name: string }> }
+export interface AuditView { now: number; rows: AuditRow[]; older: number | null; total: number; people: Array<{ id: string; name: string }> }
 export interface ActionEvidence {
   id: string; channel: Channel; state: string; reason: string | null; createdAt: number; dueAt: number; sentAt: number | null; settledAt: number | null; contactLookups: number; providerCalls: number; transport: Transport | null; by: string; student: string | null;
   log: Array<{ seq: number; at: number; action: string; decision: string; reason: string | null }>;

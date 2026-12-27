@@ -16,6 +16,36 @@ beforeAll(async () => {
 });
 const alerts = async () => (await manager.get('/alerts')).body.alerts.map((a: any) => a.kind) as string[];
 
+describe('00 · an unattended screen', () => {
+  const quiet = (sid: string, minutes: number) => runInDurableObject(stubOf(w.id), (_i, s) => { s.storage.sql.exec('UPDATE sessions SET seen_at = seen_at - ? WHERE sid = ?', minutes * 60_000, sid); });
+  const active = { headers: { 'x-active': '1' } };
+
+  it('signs out after the quiet period, however often the page refreshes itself', async () => {
+    const screen = await w.office.as().signIn('sana', w.password);
+    await quiet(screen.sid, 80);
+    expect((await screen.get('/today')).status).toBe(200);
+    await quiet(screen.sid, 11);
+    const out = await screen.get('/today');
+    expect([out.status, out.body.error.code]).toEqual([401, 'session_expired']);
+    // Coming back does not revive it.
+    expect((await screen.send('GET', '/api/staff/today', undefined, active)).status).toBe(401);
+  });
+  it('stays signed in while a person is working', async () => {
+    const screen = await w.office.as().signIn('sana', w.password);
+    await quiet(screen.sid, 80);
+    expect((await screen.send('GET', '/api/staff/today', undefined, active)).status).toBe(200);
+    await quiet(screen.sid, 80);
+    expect((await screen.get('/today')).status).toBe(200);
+  });
+  it('ends on the server the moment the page gives up waiting', async () => {
+    const screen = await w.office.as().signIn('sana', w.password);
+    expect((await screen.post('/signout', { idle: true })).status).toBe(200);
+    expect((await screen.get('/today')).body.error).toMatchObject({ code: 'session_expired', message: 'You were signed out after a period without activity.' });
+    const log = (await manager.get('/audit?action=session.signout')).body.rows[0];
+    expect([log.by, log.reason]).toEqual(['Sana Qureshi', 'idle']);
+  });
+});
+
 describe('01 · office gate', () => {
   it('lets the registered browser in on the approved network', async () => expect((await priya.get('/today')).status).toBe(200));
 

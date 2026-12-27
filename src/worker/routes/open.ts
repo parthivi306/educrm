@@ -9,6 +9,7 @@ import { callById, setAnswer } from '../gateway/calls.ts';
 import { handleCallback, invite } from '../gateway/gateway.ts';
 import { signSimulator } from '../gateway/providers.ts';
 import { newId } from '../kit/crypto.ts';
+import { OPEN } from '../domain/students.ts';
 import { Refusal, badRequest } from '../kit/refusal.ts';
 
 /** What a browser may ask before anyone has signed in. None of it returns student data. */
@@ -101,7 +102,7 @@ route('GET', '/demo/tools', true, null, async (ctx, incoming) => {
   await reviewer(ctx, incoming);
   return { body: { now: ctx.now(), clockOffset: ctx.clockOffset, nextSend: ctx.meta('sim_next') ?? 'deliver', hero: ctx.meta('hero_student'),
     // Someone in the other team, so a reviewer can try to open a record that isn't theirs.
-    outside: ctx.db.one<{ id: string }>(`SELECT id FROM students WHERE team_id = 'ug' AND stage <> 'closed' ORDER BY id LIMIT 1`)?.id ?? null, rowsWritten: ctx.db.rowsWritten, rowsRead: ctx.db.rowsRead, jobs: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')!.n } };
+    outside: ctx.db.one<{ id: string }>(`SELECT id FROM students WHERE team_id = 'ug' AND ${OPEN} AND merged_into IS NULL ORDER BY id LIMIT 1`)?.id ?? null, rowsWritten: ctx.db.rowsWritten, rowsRead: ctx.db.rowsRead, jobs: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')!.n } };
 });
 /** Moves office time forward, so a five-minute offer or tomorrow's callback can be seen now. */
 route('POST', '/demo/clock', true, z.object({ minutes: z.number().int().min(1).max(2880) }), async (ctx, incoming, body) => {

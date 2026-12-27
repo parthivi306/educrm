@@ -1,6 +1,6 @@
 import { ChartBar, ClipboardText, Compass, IdentificationCard, ListChecks, ShieldCheck, SignOut, Student, UserPlus, UsersThree, type Icon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { ROLE_LABEL, can, type Action } from '../shared/policy.ts';
 import { clockTime, isOpen, shortDay } from '../shared/time.ts';
@@ -12,6 +12,7 @@ import { GuideContext } from './lib/guide.ts';
 import { CallProvider } from './lib/calls.tsx';
 import { useSession } from './lib/session.tsx';
 import { Today } from './pages/Today.tsx';
+import { Unattended } from './Unattended.tsx';
 
 const Students = lazy(() => import('./pages/Students.tsx'));
 const Team = lazy(() => import('./pages/Team.tsx'));
@@ -37,9 +38,13 @@ export function Shell() {
   const home = `${base}${pages[0]!.path}`;
   const [guide, setGuide] = useState(false);
   const openGuide = useCallback(() => setGuide(true), []);
+  // Names never go into a page title: titles stay in the browser history. Today sets its own, with the number waiting.
+  const here = pages.find((p) => path.startsWith(`${base}${p.path}`))?.label;
+  useEffect(() => { if (here && here !== 'Today') document.title = `${here} · EduCRM`; }, [here]);
   const page = (action: Action, node: ReactNode) => (can(me.role, action) ? node : <Empty title="This page belongs to another role">Your role is {ROLE_LABEL[me.role].toLowerCase()}. The server would refuse this too.</Empty>);
   return (
     <CallProvider>
+      <Unattended />
       <div className="fixed inset-0 flex flex-col overflow-clip lg:flex-row">
         <Rail pages={pages} path={path} guide={guide} onGuide={() => setGuide(!guide)} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">

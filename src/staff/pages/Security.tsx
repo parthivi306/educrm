@@ -121,10 +121,11 @@ function Log() {
   const [filter, setFilter] = useState({ person: '', action: '', decision: '', student: '' });
   const [student, setStudent] = useState('');
   const [older, setOlder] = useState<AuditRow[]>([]);
-  const [more, setMore] = useState<boolean | null>(null);
+  /** Where the next older page starts. Undefined until one has been asked for. */
+  const [from, setFrom] = useState<number | null | undefined>();
   const next = useDo();
   useEffect(() => { const t = setTimeout(() => setFilter((f) => (f.student === student ? f : { ...f, student })), 300); return () => clearTimeout(t); }, [student]);
-  useEffect(() => { setOlder([]); setMore(null); }, [filter]);
+  useEffect(() => { setOlder([]); setFrom(undefined); }, [filter]);
   const query = (before?: number) => `/audit?${new URLSearchParams({ ...filter, ...(before ? { before: String(before) } : {}) })}`;
   const { data, error, isPlaceholderData } = useQuery({ queryKey: ['audit', filter], queryFn: () => api.get<AuditView>(query()), placeholderData: keepPreviousData, staleTime: 15_000 });
   const rows = data ? [...data.rows, ...older.filter((o) => o.seq < (data.rows.at(-1)?.seq ?? Infinity))] : [];
@@ -138,7 +139,7 @@ function Log() {
         <input aria-label="Student reference" placeholder="Student reference" className="field w-44" maxLength={14} value={student} onChange={(e) => setStudent(e.target.value)} />
         {data && <span className="ml-auto self-center text-sm text-soft">{data.total.toLocaleString('en-IN')} entries in all</span>}
       </div>
-      {error && !data ? <Notice tone="stop">{error.message}</Notice> : !data ? <Bones rows={6} className="px-0" /> : rows.length === 0 ? <Empty title="Nothing matches">Try a wider filter.</Empty> : (
+      {error && !data ? <Notice tone="stop">{error.message}</Notice> : !data ? <Bones rows={6} className="px-0" /> : rows.length === 0 && !(from === undefined ? data.older : from) ? <Empty title="Nothing matches">Try a wider filter.</Empty> : (
         <Wide label="Activity log" className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
           <table className="w-full min-w-[720px] text-sm">
             <thead><tr className="border-b border-edge text-left text-soft"><th className="py-2 pr-3 font-normal">When</th><th className="py-2 pr-3 font-normal">Who</th><th className="py-2 pr-3 font-normal">What</th><th className="py-2 pr-3 font-normal">About</th><th className="py-2 pr-3 font-normal">From</th><th className="py-2 font-normal">Result</th></tr></thead>
@@ -158,7 +159,7 @@ function Log() {
               })}
             </tbody>
           </table>
-          {(more ?? data.more) && <div className="py-3 text-center"><Button size="sm" busy={next.busy} onClick={() => void next.run(async () => { const page = await api.get<AuditView>(query(rows.at(-1)!.seq)); setOlder([...older, ...page.rows]); setMore(page.more); })}>Show older entries</Button></div>}
+          {(from === undefined ? data.older : from) && <div className="py-3 text-center"><Button size="sm" busy={next.busy} onClick={() => void next.run(async () => { const page = await api.get<AuditView>(query((from === undefined ? data.older : from)!)); setOlder([...older, ...page.rows]); setFrom(page.older); })}>Show older entries</Button></div>}
         </Wide>
       )}
     </>

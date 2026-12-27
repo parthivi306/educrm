@@ -5,7 +5,7 @@ import { useLocation } from 'wouter';
 import { CHANNELS, STEP_KINDS, WAIT_TARGET_MINUTES } from '../../shared/domain.ts';
 import { MINUTE, clockTime, dayName, duration, fullDate, istParts, workingTimeBetween } from '../../shared/time.ts';
 import { CHANNEL_ICON } from '../../ui/channels.tsx';
-import { useOfficeNow } from '../../ui/clock.ts';
+import { officeNow, useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, IconButton, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { Qr } from '../../ui/Qr.tsx';
 import { channelVia, courseName, firstName, listed, plural } from '../../ui/words.ts';
@@ -23,11 +23,19 @@ const GROUPS: Array<{ bucket: Bucket; title: string }> = [
   { bucket: 'later', title: 'Later' },
 ];
 
+/** Nothing arrives when a promise simply becomes late. So the list is read again at that moment, and otherwise rests. */
+const untilNextChange = (data?: TodayData) => {
+  const next = Math.min(...(data?.people ?? []).flatMap((p) => [p.due, p.offerExpires]).filter((at): at is number => at !== null && at > data!.now));
+  return Math.min(300_000, Math.max(2_000, next - officeNow() + 500));
+};
+
 /** The counsellor's question: who needs me next? The list is already in that order. */
 export function Today({ id }: { id?: string }) {
   const { api, base, live } = useSession();
   const [, go] = useLocation();
-  const { data, error, refetch } = useQuery({ queryKey: ['today'], queryFn: () => api.get<TodayData>('/today'), refetchInterval: live === 'live' ? 60_000 : 15_000 });
+  const { data, error, refetch } = useQuery({ queryKey: ['today'], queryFn: () => api.get<TodayData>('/today'), refetchInterval: (query) => (live === 'live' ? untilNextChange(query.state.data) : 15_000) });
+  const needed = data?.people.filter((p) => p.bucket === 'offer' || p.bucket === 'waiting').length;
+  useEffect(() => { document.title = `${needed ? `(${needed}) ` : ''}Today · EduCRM`; }, [needed]);
   const now = useOfficeNow(1000 * (data?.people.some((p) => p.bucket === 'offer') ? 1 : 10));
   const [find, setFind] = useState('');
   const [desk, setDesk] = useState(false);
