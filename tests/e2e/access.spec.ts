@@ -3,6 +3,8 @@ import { Office, inChrome, openStudent, signInWithCode } from './office.ts';
 
 test('only a registered browser, a known network and the right person open a record @live', async ({ browser }) => {
   const office = await Office.open(browser);
+  // His screen gets its live line late, so the browser below starts waiting before anybody could tell him.
+  await office.context.route('**/api/staff/live', async (r) => { await new Promise((f) => setTimeout(f, 2_500)); await r.continue(); }, { times: 1 });
   const rahul = await office.signIn('Rahul Verma');
 
   // Priya's own laptop: a second browser that shares nothing with the first.

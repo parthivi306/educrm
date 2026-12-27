@@ -74,6 +74,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Approve it here with that number, for chosen people only.' },
     { text: 'Remove it again. Its screen clears at once.' },
     { text: 'Add a person under People. They choose their own password with a start code, and new students reach them from then on.' },
+    { text: 'Connect a form under Website forms, then press Send a test enquiry. Priya has it a second later.' },
   ],
 };
 function Steps({ role, hero }: { role: Role; hero: string | undefined }) {

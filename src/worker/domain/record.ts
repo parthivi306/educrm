@@ -158,6 +158,7 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
   const suggestion = ctx.db.one<{ id: string; event_id: number; data: string }>(`SELECT id, event_id, data FROM suggestions WHERE student_id = ? AND state = 'open' ORDER BY created_at DESC LIMIT 1`, id);
   const outcome = ctx.db.one<{ course: string; budget: string; session: string; summary: string; created_at: number; by_name: string }>('SELECT o.course, o.budget, o.session, o.summary, o.created_at, p.name AS by_name FROM outcomes o JOIN staff p ON p.id = o.staff_id WHERE o.student_id = ? ORDER BY o.created_at DESC LIMIT 1', id);
   const names = staffNames(ctx);
+  const agreed = ctx.db.one<{ text: string; at: number; version: number }>('SELECT consent_text AS text, created_at AS at, consent_version AS version FROM enquiries WHERE student_id = ? ORDER BY created_at DESC LIMIT 1', id);
   return {
     now,
     student: {
@@ -170,6 +171,7 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
     offer: offer ? { state: offer.state, summary: offer.summary, expiresAt: offer.expires_at } : null,
     contacts: { phone: phone?.masked ?? null, email: email?.masked ?? null, offered: ctx.db.all<{ kind: string; masked: string }>(`SELECT kind, masked FROM contacts WHERE student_id = ? AND status = 'offered'`, id) },
     permissions: Object.fromEntries(Object.entries(permissions).map(([k, v]) => [k, v ? { allowed: v.state === 'granted', at: v.changed_at } : null])),
+    agreed: agreed?.version ? { text: agreed.text, at: agreed.at } : null,
     whatsappOpenUntil: whatsappOpenUntil(ctx, id),
     online: ctx.studentOnline(id),
     step: ctx.db.one<{ id: string; kind: string; note: string; due_at: number; missed: number }>(`SELECT id, kind, note, due_at, missed FROM next_steps WHERE student_id = ? AND state = 'open' LIMIT 1`, id),

@@ -1,15 +1,16 @@
 import { z } from 'zod';
-import { APPLICATION_STAGES, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS, TEMPLATES } from '../../shared/domain.ts';
+import { APPLICATION_STAGES, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, PERMISSION_CHANNELS, SHARE_FIELDS, STEP_KINDS, TEMPLATES } from '../../shared/domain.ts';
 import { ROLE_LABEL, type Action } from '../../shared/policy.ts';
-import { MINUTE } from '../../shared/time.ts';
+import { HOUR, MINUTE } from '../../shared/time.ts';
 import { endSessions, idleLimit } from '../access/gate.ts';
 import type { Incoming } from '../access/proof.ts';
 import { issueSignInCode } from '../access/signin.ts';
-import type { Ctx, SocketTag, StaffActor } from '../context.ts';
+import type { Ctx, StaffActor } from '../context.ts';
 import { acceptOffer, teamForCourse } from '../domain/allocate.ts';
 import { addApplication, askToShare, moveApplication, shareApplication } from '../domain/applications.ts';
 import { businessView } from '../domain/business.ts';
 import { resolveSameNumber } from '../domain/join.ts';
+import { closeForm, connectForm } from '../domain/forms.ts';
 import { addPerson, changePerson, newStartCode, setBrowserPeople } from '../domain/people.ts';
 import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveDetails, saveOutcome, settleStep, settleSuggestion } from '../domain/pipeline.ts';
 import { addProgramme, openProgramme, programmeList, programmesFor, renameUniversity, saveProgramme } from '../domain/programmes.ts';
@@ -20,7 +21,6 @@ import { coverStudents, passToTeam, reassign, setShift, shareOut, teamFloor } fr
 import { callById, endCall, icePlan, reportConnected, setOffer, startCall, type CallRow } from '../gateway/calls.ts';
 import { cancelAction, queueMessage, receiveFromStudent, releaseAction, sendPrivateLink } from '../gateway/gateway.ts';
 import { callRoute, channelStatus } from '../gateway/providers.ts';
-import { newToken } from '../kit/crypto.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
 import { isLocal } from '../kit/host.ts';
 
@@ -55,16 +55,6 @@ const time = z.number().int().positive();
 const short = (max: number, message: string) => z.string().trim().min(1, message).max(max, `Keep this under ${max} characters.`);
 const oneOf = <T extends Record<string, unknown>>(o: T) => z.enum(Object.keys(o) as [keyof T & string, ...Array<keyof T & string>]);
 
-// ── One-use tickets for live connections ──────────────────────────────────────
-
-export const tickets = new Map<string, { until: number; workspace: string; tag: SocketTag }>();
-export function takeTicket(ctx: Ctx, ticket: string): SocketTag | null {
-  const found = tickets.get(ticket);
-  tickets.delete(ticket);
-  for (const [k, v] of tickets) if (v.until < ctx.real()) tickets.delete(k);
-  return found && found.until > ctx.real() && found.workspace === ctx.id ? found.tag : null;
-}
-
 // ── Session ───────────────────────────────────────────────────────────────────
 
 get('/me', 'session.use', (ctx, a, { incoming }) => ({
@@ -72,11 +62,7 @@ get('/me', 'session.use', (ctx, a, { incoming }) => ({
   team: a.teamId ? (ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', a.teamId)?.name ?? null) : null,
   channels: channelStatus(ctx.env, ctx.isDemo, isLocal(incoming.url)), studentOrigin: ctx.env.STUDENT_ORIGIN, workspace: ctx.id,
 }));
-post('/live', 'session.use', none, (ctx, a) => {
-  const ticket = newToken();
-  tickets.set(ticket, { until: ctx.real() + 30_000, workspace: ctx.id, tag: { kind: 'staff', id: a.id, sid: a.sid, role: a.role, teamId: a.teamId, until: ctx.real() + 8 * 3_600_000 } });
-  return { ticket };
-});
+post('/live', 'session.use', none, (ctx, a) => ({ ticket: ctx.ticket({ kind: 'staff', id: a.id, sid: a.sid, role: a.role, teamId: a.teamId, until: ctx.real() + 8 * HOUR }) }));
 post('/signout', 'session.use', z.object({ idle: z.boolean().optional() }), (ctx, a, { body }) => {
   endSessions(ctx, { sid: a.sid }, body.idle ? 'idle' : 'signed_out');
   ctx.audit(a, 'session.signout', 'done', { reason: body.idle ? 'idle' : null });
@@ -321,6 +307,11 @@ post('/people/:id/details', 'person.access', z.object(person), (ctx, a, { id, bo
 post('/people/:id/start-code', 'person.access', none, (ctx, a, { id }) => newStartCode(ctx, a, id));
 post('/devices/:id/people', 'device.approve', z.object({ people: z.array(z.string().max(40)).max(200) }), (ctx, a, { id, body }) => {
   setBrowserPeople(ctx, a, id, body.people);
+  return { ok: true };
+});
+post('/forms', 'form.write', z.object({ label: short(60, 'Name the form, for example the page it is on.'), consent: z.string().trim().min(20, 'Copy the whole sentence next to the tick box.').max(600), channels: z.array(z.enum(PERMISSION_CHANNELS)).max(4) }), (ctx, a, { body }) => connectForm(ctx, a, body));
+post('/forms/:id/close', 'form.write', none, (ctx, a, { id }) => {
+  closeForm(ctx, a, id);
   return { ok: true };
 });
 post('/networks', 'network.write', z.object({ officeId: z.string().max(40), label: short(60, 'Name this network.'), cidr: short(60, 'Enter an address.'), checked: z.boolean().default(false) }), (ctx, a, { body }) => {

@@ -1,11 +1,13 @@
-import { Browser, DotsThree, Plus, UserPlus, WifiHigh } from '@phosphor-icons/react';
+import { Browser, DotsThree, Globe, Plus, UserPlus, WifiHigh } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { ROLE_LABEL } from '../../shared/policy.ts';
+import { CHANNELS } from '../../shared/domain.ts';
+import { ROLE_LABEL, can } from '../../shared/policy.ts';
 import { dayAndTimeIn } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Field, Menu, Monogram, Notice, Tag, Tick, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, listed, plural } from '../../ui/words.ts';
+import { ConnectFormDialog } from './forms.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { AccessView, Colleague, Device, StartCode } from '../lib/types.ts';
 import { WhyDialog } from './Security.tsx';
@@ -31,6 +33,7 @@ export default function Access() {
   const [person, setPerson] = useState<Colleague | 'new' | null>(null);
   const [start, setStart] = useState<({ name: string; login: string; hasBrowser: boolean } & StartCode) | null>(null);
   const [sharing, setSharing] = useState<Device | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const act = useDo();
   if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
   if (!data) return <Bones rows={7} className="p-8" />;
@@ -106,7 +109,23 @@ export default function Access() {
             ))}
           </ul>
         </section>
+
+        {can(me.role, 'form.write') && <section aria-labelledby="forms">
+          <div className="flex items-end justify-between gap-3"><div><h2 id="forms" className="text-lg">Website forms</h2><p className="text-sm text-soft">Enquiries from your own website join the queue by themselves. A form can add one and read nothing.</p></div><Button size="sm" icon={<Plus size={15} aria-hidden />} onClick={() => setConnecting(true)}>Connect a form</Button></div>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {data.forms.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
+                <Globe size={22} className={f.closedAt ? 'text-faint' : 'text-leaf'} aria-hidden />
+                <div className="min-w-0 flex-1 basis-56"><b>{f.label}</b><div className="text-sm text-soft">{f.received ? `${plural(f.received, 'enquiry', 'enquiries')}, the last ${dayAndTimeIn(f.lastAt!, now)}` : 'Nothing has arrived yet'}. Allows {listed(f.channels.map((c) => CHANNELS[c]))}.</div></div>
+                <Tag tone={f.closedAt ? 'stop' : 'good'}>{f.closedAt ? 'Off' : 'On'}</Tag>
+                {!f.closedAt && <Button size="sm" onClick={() => post(`/forms/${f.id}/close`, {}, `${f.label} is switched off`)}>Switch off</Button>}
+              </li>
+            ))}
+            {!data.forms.length && <li className="py-6 text-center text-soft">No form is connected yet.</li>}
+          </ul>
+        </section>}
       </div>
+      {connecting && <ConnectFormDialog onClose={() => setConnecting(false)} onConnected={refresh} />}
       {approving && <ApproveDialog device={approving} view={data} onClose={() => setApproving(null)} onDone={() => { refresh(); toast(`${approving.label} is registered`); setApproving(null); }} />}
       {asking && <WhyDialog {...asking} field="why" danger onClose={() => setAsking(null)} />}
       {person && <PersonDialog view={data} person={person === 'new' ? null : person} onClose={() => setPerson(null)} onAdded={(who) => { refresh(); setPerson(null); setStart(who); }} onChanged={() => { refresh(); setPerson(null); toast('Saved'); }} />}

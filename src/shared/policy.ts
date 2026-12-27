@@ -54,6 +54,7 @@ export const POLICY = {
   'device.approve': { it: 'all' },
   'network.write': { it: 'all' },
   'person.access': { it: 'all' },
+  'form.write': { it: 'all' },
 
   // Granted to nobody. The routes exist so that an attempt is refused and recorded.
   'contact.reveal': {},

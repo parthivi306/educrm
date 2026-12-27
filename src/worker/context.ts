@@ -2,7 +2,7 @@ import type { AlertKind } from '../shared/domain.ts';
 import type { Role } from '../shared/policy.ts';
 import { MINUTE } from '../shared/time.ts';
 import type { Env } from './env.ts';
-import { Keys, newId } from './kit/crypto.ts';
+import { Keys, newId, newToken } from './kit/crypto.ts';
 import { Db } from './kit/db.ts';
 
 export interface StaffActor {
@@ -46,6 +46,10 @@ export interface AlertInput {
   actionId?: string | null;
 }
 
+const TICKET = 30_000;
+/** A page reads its data and asks for its line at the same moment, so what was said just before the ticket counts too. */
+const JUST_BEFORE = 5_000;
+
 /** Everything a rule needs: storage, keys, two clocks, the log, jobs and live screens. */
 export class Ctx {
   readonly db: Db;
@@ -57,6 +61,8 @@ export class Ctx {
   private topics = new Set<string>();
   private later: Array<() => void | Promise<void>> = [];
   private depth = 0;
+  private readonly tickets = new Map<string, { until: number; tag: SocketTag }>();
+  private readonly said: Array<{ at: number; topics: string[] }> = [];
   private alarmAt: number | null = null;
   private jobsChanged = false;
 
@@ -212,36 +218,66 @@ export class Ctx {
   // ── Live screens. Sockets carry "something changed", never student data ───
   /** Topics: student:<id> · today:<staffId> · team:<teamId> · session:<sid> · security · business · programmes · devices */
   private announce(topics: string[]): void {
-    const students = topics.filter((t) => t.startsWith('student:')).map((t) => t.slice(8));
-    const access = new Map(
-      students.map((id) => [id, this.db.one<{ owner_id: string | null; cover_id: string | null; team_id: string }>('SELECT owner_id, cover_id, team_id FROM students WHERE id = ?', id)]),
-    );
     const at = Date.now();
+    while (this.said[0] && this.said[0].at < at - TICKET - JUST_BEFORE) this.said.shift();
+    this.said.push({ at, topics });
+    const heardBy = this.audience(topics);
     for (const socket of this.state.getWebSockets()) {
       const who = socket.deserializeAttachment() as SocketTag | null;
       if (!who || who.until < at) {
         this.close(socket, 4401, 'session over');
         continue;
       }
-      const mine = topics.filter((t) => {
-        if (t.startsWith('student:')) {
-          const id = t.slice(8);
-          if (who.kind === 'guest') return who.id === id;
-          const row = access.get(id);
-          return !!row && (row.owner_id === who.id || row.cover_id === who.id || (who.role === 'lead' && row.team_id === who.teamId));
-        }
-        if (who.kind === 'guest') return false;
-        if (t.startsWith('today:')) return t.slice(6) === who.id;
-        if (t.startsWith('team:')) return who.role === 'lead' && t.slice(5) === who.teamId;
-        if (t.startsWith('session:')) return t.slice(8) === who.sid;
-        if (t === 'business') return who.role === 'manager';
-        if (t === 'programmes') return who.role !== 'it';
-        if (t === 'security') return who.role === 'manager' || who.role === 'it';
-        if (t === 'devices') return who.role === 'it' || who.role === 'manager';
-        return false;
-      });
+      const mine = heardBy(who);
       if (mine.length) this.send(socket, { type: 'changed', topics: who.kind === 'guest' ? ['session'] : mine });
     }
+  }
+  /** Which of these topics somebody may hear. It follows the same lines as the permission table. */
+  private audience(topics: string[]): (who: SocketTag) => string[] {
+    const students = topics.filter((t) => t.startsWith('student:')).map((t) => t.slice(8));
+    const access = new Map(
+      students.map((id) => [id, this.db.one<{ owner_id: string | null; cover_id: string | null; team_id: string }>('SELECT owner_id, cover_id, team_id FROM students WHERE id = ?', id)]),
+    );
+    return (who) => topics.filter((t) => {
+      if (t.startsWith('student:')) {
+        const id = t.slice(8);
+        if (who.kind === 'guest') return who.id === id;
+        const row = access.get(id);
+        return !!row && (row.owner_id === who.id || row.cover_id === who.id || (who.role === 'lead' && row.team_id === who.teamId));
+      }
+      if (who.kind === 'guest') return false;
+      if (t.startsWith('today:')) return t.slice(6) === who.id;
+      if (t.startsWith('team:')) return who.role === 'lead' && t.slice(5) === who.teamId;
+      if (t.startsWith('session:')) return t.slice(8) === who.sid;
+      if (t === 'business') return who.role === 'manager';
+      if (t === 'programmes') return who.role !== 'it';
+      if (t === 'security') return who.role === 'manager' || who.role === 'it';
+      if (t === 'devices') return who.role === 'it' || who.role === 'manager';
+      return false;
+    });
+  }
+  /** Opens one line, once, within 30 seconds. It is worth nothing when its session has ended in between. */
+  ticket(tag: SocketTag): string {
+    const now = Date.now();
+    for (const [k, v] of this.tickets) if (v.until < now) this.tickets.delete(k);
+    const ticket = newToken();
+    this.tickets.set(ticket, { until: now + TICKET, tag });
+    return ticket;
+  }
+  /** Adds a screen, and tells it what changed between reading its data and now. */
+  openLine(ticket: string, kind: SocketTag['kind'], socket: WebSocket): SocketTag | null {
+    const pass = this.tickets.get(ticket);
+    this.tickets.delete(ticket);
+    if (!pass || pass.until < Date.now() || pass.tag.kind !== kind) return null;
+    const who = pass.tag;
+    this.state.acceptWebSocket(socket, [`${who.kind}:${who.id}`]);
+    socket.serializeAttachment(who);
+    if (who.kind === 'staff') {
+      const from = pass.until - TICKET - JUST_BEFORE;
+      const missed = this.audience([...new Set(this.said.filter((s) => s.at >= from).flatMap((s) => s.topics))])(who);
+      if (missed.length) this.send(socket, { type: 'changed', topics: missed });
+    }
+    return who;
   }
   send(socket: WebSocket, message: unknown): void {
     try {
@@ -260,6 +296,7 @@ export class Ctx {
   /** After a revocation: stop live updates now, not at the next refresh. */
   dropSockets(match: (who: SocketTag) => boolean, reason: string): void {
     this.after(() => {
+      for (const [k, v] of this.tickets) if (match(v.tag)) this.tickets.delete(k);
       for (const socket of this.state.getWebSockets()) {
         const who = socket.deserializeAttachment() as SocketTag | null;
         if (who && match(who)) {

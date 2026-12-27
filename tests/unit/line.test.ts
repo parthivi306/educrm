@@ -27,10 +27,12 @@ const heard = new EventTarget();
 let states: LineState[];
 let stop: () => void;
 let messages: string[];
+let missed: boolean[];
 const start = (address = async () => 'wss://office.test') => {
   states = [];
   messages = [];
-  stop = holdLine({ address, onOpen: () => undefined, onMessage: (m) => messages.push(m), onState: (s) => states.push(s), isFinal: (e) => (e as Error).message === 'over' });
+  missed = [];
+  stop = holdLine({ address, onOpen: (m) => missed.push(m), onMessage: (m) => messages.push(m), onState: (s) => states.push(s), isFinal: (e) => (e as Error).message === 'over' });
   return vi.advanceTimersByTimeAsync(0);
 };
 const last = () => FakeSocket.made.at(-1)!;
@@ -60,6 +62,17 @@ describe('the live line', () => {
     expect(FakeSocket.made).toHaveLength(1);
     expect(states.at(-1)).toBe('live');
     expect(messages).toEqual([]);
+    expect(missed).toEqual([false]);
+  });
+  it('has the page read its data again after a line that was slow to open, or lost', async () => {
+    await start();
+    await vi.advanceTimersByTimeAsync(4_500);
+    last().open();
+    expect(missed).toEqual([true]);
+    last().onclose?.();
+    await vi.advanceTimersByTimeAsync(2_000);
+    last().open();
+    expect(missed).toEqual([true, true]);
   });
   it('notices a line that went quiet and connects again', async () => {
     await start();

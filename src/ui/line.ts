@@ -2,6 +2,8 @@ export type LineState = 'live' | 'connecting' | 'paused';
 
 const BEAT = 15_000;
 const ANSWER = 8_000;
+/** The server repeats what a page missed while its line was opening, a few seconds back. After that the page reads again. */
+const SLOW = 4_000;
 
 /**
  * One live connection that heals itself. A dead line is noticed by a missing answer, or by the
@@ -11,7 +13,8 @@ const ANSWER = 8_000;
 export function holdLine(line: {
   /** Asks for a one-use ticket and returns the address to connect to. */
   address: () => Promise<string>;
-  onOpen: (returning: boolean) => void;
+  /** "missed" means something may have changed that nobody will repeat. */
+  onOpen: (missed: boolean) => void;
   onMessage: (text: string) => void;
   onState: (state: LineState) => void;
   /** Return true when the refusal is final, for example a session that has ended. */
@@ -23,6 +26,7 @@ export function holdLine(line: {
   let heard = true;
   let tries = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const began = Date.now();
 
   const later = () => {
     if (stopped) return;
@@ -44,11 +48,11 @@ export function holdLine(line: {
       if (stopped) return ws.close();
       socket = ws;
       ws.onopen = () => {
-        const returning = tries > 0;
+        const missed = tries > 0 || Date.now() - began > SLOW;
         tries = 0;
         heard = true;
         line.onState('live');
-        line.onOpen(returning);
+        line.onOpen(missed);
       };
       ws.onmessage = (e) => {
         heard = true;

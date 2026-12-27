@@ -53,7 +53,7 @@ export function Chat({ api, session, language, t, refresh, now, onChoices }: Roo
             day = label;
             return <div key={m.id} className="contents">{head && <p className="my-1 text-center text-sm text-soft">{label}</p>}<Bubble m={m} session={session} language={language} t={t} api={api} refresh={refresh} onChoices={onChoices} /></div>;
           })}
-          {session.permissions.some((p) => p.at === null) && (
+          {session.permissions.some((p) => p.at === null) && session.permissions.filter((p) => p.allowed).length < 2 && (
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-leaf-line bg-leaf-wash px-3.5 py-2.5"><p className="min-w-0 flex-1 basis-48">{t('askMore')}</p><Button size="sm" className="min-h-10" onClick={onChoices}>{t('choices')}</Button></div>
           )}
           {!session.messages.some((m) => m.mine && m.kind === 'message') && !text && (

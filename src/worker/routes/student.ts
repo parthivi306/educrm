@@ -1,21 +1,21 @@
 import { z } from 'zod';
 import { normaliseEmail } from '../../shared/contacts.ts';
 import { CONSENT, COURSES, LANGUAGES, PERMISSION_CHANNELS } from '../../shared/domain.ts';
-import { isOpen, nextOpen } from '../../shared/time.ts';
+import { HOUR, isOpen, nextOpen } from '../../shared/time.ts';
 import { readCookie } from '../access/gate.ts';
 import { maskIp } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
 import type { Ctx, GuestActor } from '../context.ts';
 import { applicationsOf, decideShare, pickProgramme } from '../domain/applications.ts';
+import { OWN_ENQUIRY } from '../domain/forms.ts';
 import { openGuest, receiveEnquiry, saveContact } from '../domain/intake.ts';
 import { addEvent, firstName, permissionsOf, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { callById, endCall, icePlan, reportConnected, setAnswer, type CallRow } from '../gateway/calls.ts';
 import { handleCallback, receiveFromStudent } from '../gateway/gateway.ts';
 import { callRoute, signSimulator } from '../gateway/providers.ts';
-import { newId, newToken, sameText } from '../kit/crypto.ts';
+import { newId, sameText } from '../kit/crypto.ts';
 import { isLocal } from '../kit/host.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
-import { tickets } from './staff.ts';
 
 /** The student's page never touches a staff route. It can reach one student and nothing else. */
 export interface StudentCall<B = unknown> {
@@ -53,7 +53,7 @@ export function guestFrom(ctx: Ctx, incoming: Incoming): GuestActor | null {
 
 const recent = new Map<string, number[]>();
 /** Public form: a small allowance per network, so one visitor can't flood the queue. */
-function pace(ctx: Ctx, key: string, limit: number, minutes: number): void {
+export function pace(ctx: Ctx, key: string, limit: number, minutes: number): void {
   const now = ctx.real();
   const list = (recent.get(key) ?? []).filter((t) => now - t < minutes * 60_000);
   if (list.length >= limit) throw new Refusal(429, 'slow_down', 'Too many forms from this connection. Please try again in a few minutes.');
@@ -87,6 +87,23 @@ export const enquirySchema = z.object({
   kiosk: z.boolean().default(false),
 });
 
+const text = (max: number) => z.string().trim().max(max).default('');
+/** What another website sends. Names are the ones a website developer would expect, and only three are needed. */
+export const leadSchema = z.object({
+  id: z.union([z.string().trim().min(1), z.number()], 'Send your own "id" for this enquiry. Then a repeat is saved only once.').transform(String).pipe(z.string().max(80)),
+  name: z.string('Send the "name".').trim().min(2, 'Send the full "name".').max(80),
+  mobile: z.union([z.string(), z.number()], 'Send the "mobile" number.').transform(String).pipe(z.string().trim().min(10, 'Send a 10-digit "mobile" number.').max(20)),
+  consent: z.literal(true, 'Send "consent": true, and only when the visitor ticked the box.'),
+  course: text(80),
+  university: text(80),
+  language: text(20),
+  /** True when a parent or guardian filled it in. */
+  guardian: z.boolean().default(false),
+  message: text(2000),
+  source: z.string().max(30).regex(/^[a-z0-9_-]*$/, 'Use small letters, numbers and _ in "source", for example google_ads.').default('website'),
+  campaign: z.string().max(60).regex(/^[\w .-]*$/).nullable().default(null),
+});
+
 export function submitEnquiry(ctx: Ctx, incoming: Incoming, input: z.infer<typeof enquirySchema>) {
   pace(ctx, `${ctx.id}:${maskIp(incoming.seen.ip)}`, 12, 10);
   if (input.website) return { body: { ok: true, gid: null }, cookie: null };
@@ -106,7 +123,7 @@ export function redeem(ctx: Ctx, incoming: Incoming, token: string) {
     const row = ctx.db.one<{ student_id: string; purpose: string; issued_by: string }>('SELECT student_id, purpose, issued_by FROM invitations WHERE verifier = ? AND used_at IS NULL AND expires_at > ?', verifier, ctx.real());
     if (!row || ctx.db.run('UPDATE invitations SET used_at = ? WHERE verifier = ? AND used_at IS NULL', ctx.real(), verifier) !== 1) throw new Refusal(410, 'link_used', 'This link has expired or was already opened. Ask your counsellor for a new one.');
     const student = studentById(ctx, row.student_id)!;
-    const session = openGuest(ctx, student.merged_into ?? student.id);
+    const session = openGuest(ctx, student.merged_into ?? student.id, row.purpose === OWN_ENQUIRY && !student.merged_into);
     addEvent(ctx, student.merged_into ?? student.id, { kind: 'system', actor: { kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 }, body: 'Opened the private chat link' });
     ctx.audit({ kind: 'guest', id: student.id, gid: session.gid, fromEvent: 0 }, 'link.open', 'done', { target: student.id });
     return { body: { gid: session.gid }, cookie: guestCookie(incoming, session) };
@@ -188,11 +205,7 @@ post('/contacts/:id', z.object({ use: z.boolean() }), (ctx, g, s, { id, body }) 
   touchStudent(ctx, s);
   return { ok: true };
 });
-post('/live', none, (ctx, g) => {
-  const ticket = newToken();
-  tickets.set(ticket, { until: ctx.real() + 30_000, workspace: ctx.id, tag: { kind: 'guest', id: g.id, gid: g.gid, until: ctx.real() + 12 * 3_600_000 } });
-  return { ticket };
-});
+post('/live', none, (ctx, g) => ({ ticket: ctx.ticket({ kind: 'guest', id: g.id, gid: g.gid, until: ctx.real() + 12 * HOUR }) }));
 post('/leave', none, (ctx, g, s) => {
   ctx.db.run('UPDATE guests SET ended_at = ? WHERE gid = ?', ctx.real(), g.gid);
   ctx.dropSockets((w) => w.kind === 'guest' && w.gid === g.gid, 'left');

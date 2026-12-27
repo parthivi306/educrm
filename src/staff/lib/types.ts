@@ -38,6 +38,8 @@ export interface StudentRecord {
   offer: { state: string; summary: string; expiresAt: number | null } | null;
   contacts: { phone: string | null; email: string | null; offered: Array<{ kind: string; masked: string }> };
   permissions: Record<PermissionChannel, { allowed: boolean; at: number } | null>;
+  /** The sentence behind the tick box, as it stood that day. Null when somebody only wrote to us. */
+  agreed: { text: string; at: number } | null;
   whatsappOpenUntil: number | null;
   online: boolean;
   step: { id: string; kind: StepKind; note: string; due_at: number; missed: number } | null;
@@ -85,6 +87,7 @@ export interface AccessView {
   now: number; offices: Array<{ id: string; name: string }>; devices: Device[];
   networks: Array<{ id: string; officeId: string; cidr: string; label: string; status: string; approver: string | null; createdAt: number }>;
   teams: Array<{ id: string; name: string }>; staff: Colleague[];
+  forms: Array<{ id: string; label: string; channels: PermissionChannel[]; createdAt: number; closedAt: number | null; received: number; lastAt: number | null }>;
 }
 export interface Colleague {
   id: string; name: string; login: string; role: Role; status: string; teamId: string | null; team: string | null; languages: Language[]; capacity: number; sessions: number;

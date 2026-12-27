@@ -2,14 +2,16 @@ import { Hono, type Context } from 'hono';
 import type { AlertKind } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
 import { staffGate } from '../access/gate.ts';
+import { maskIp } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
-import type { Ctx, SocketTag, StaffActor } from '../context.ts';
+import type { Ctx, StaffActor } from '../context.ts';
+import { formFor, saveLead } from '../domain/forms.ts';
 import { studentById } from '../domain/students.ts';
 import { handleCallback } from '../gateway/gateway.ts';
 import { Refusal } from '../kit/refusal.ts';
 import { OPEN_ROUTES } from './open.ts';
-import { STAFF_ROUTES, takeTicket } from './staff.ts';
-import { STUDENT_ROUTES, enquirySchema, formInfo, guestFrom, redeem, submitEnquiry } from './student.ts';
+import { STAFF_ROUTES } from './staff.ts';
+import { STUDENT_ROUTES, enquirySchema, formInfo, guestFrom, leadSchema, pace, redeem, submitEnquiry } from './student.ts';
 import { z } from 'zod';
 
 type App = { Bindings: { ctx: Ctx; incoming: Incoming; surface: 'staff' | 'student' } };
@@ -135,17 +137,28 @@ for (const r of STUDENT_ROUTES) {
 
 // ── Providers and live connections ────────────────────────────────────────────
 
+/** The office's own website hands over an enquiry. A busy campaign fits into the limit, a stolen key can't flood the queue. */
+app.post('/api/hooks/leads/:workspace', (c) => {
+  const { ctx, incoming } = c.env;
+  const form = formFor(ctx, incoming.headers.get('authorization'));
+  if (!form) {
+    pace(ctx, `${ctx.id}:key:${maskIp(incoming.seen.ip)}`, 20, 10);
+    ctx.commit(() => ctx.audit({ kind: 'provider', id: 'website_form' }, 'enquiry.receive', 'refused', { reason: 'wrong_key' }));
+    throw new Refusal(401, 'wrong_key', 'This key is wrong, or the form was switched off.');
+  }
+  const lead = parse(leadSchema, incoming.raw);
+  pace(ctx, form.id, 200, 60);
+  return reply(ctx.commit(() => saveLead(ctx, form, lead)));
+});
 app.post('/api/hooks/:provider/:workspace', async (c) => {
   const status = await handleCallback(c.env.ctx, c.req.param('provider')!, c.env.incoming.url.href, c.env.incoming.headers, c.env.incoming.raw);
   return reply({ ok: status === 200 }, status);
 });
 
 export function openSocket(ctx: Ctx, surface: 'staff' | 'student', url: URL): Response {
-  const tag: SocketTag | null = takeTicket(ctx, url.searchParams.get('t') ?? '');
-  if (!tag || (tag.kind === 'staff') !== (surface === 'staff')) return reply({ error: { code: 'signed_out', message: 'This live connection was refused.' } }, 401);
   const [client, server] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
-  ctx.state.acceptWebSocket(server, [tag.kind === 'staff' ? `staff:${tag.id}` : `guest:${tag.id}`]);
-  server.serializeAttachment(tag);
-  if (tag.kind === 'guest') ctx.commit(() => ctx.touch(`student:${tag.id}`));
+  const who = ctx.openLine(url.searchParams.get('t') ?? '', surface === 'staff' ? 'staff' : 'guest', server);
+  if (!who) return reply({ error: { code: 'signed_out', message: 'This live connection was refused.' } }, 401);
+  if (who.kind === 'guest') ctx.commit(() => ctx.touch(`student:${who.id}`));
   return new Response(null, { status: 101, webSocket: client });
 }

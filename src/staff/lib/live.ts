@@ -25,7 +25,7 @@ export function connectLive(api: StaffApi, queries: QueryClient, onState: (s: Li
     address: async () => socketAddress('/api/staff/live', api.workspace, (await api.post<{ ticket: string }>('/live')).ticket),
     onState,
     // Anything missed while the line was down is read again.
-    onOpen: (returning) => { if (returning) void queries.invalidateQueries(); },
+    onOpen: (missed) => { if (missed) void queries.invalidateQueries(); },
     onMessage: (text) => {
       const message = JSON.parse(text) as { type: string; topics?: string[]; reason?: string };
       if (message.type === 'ended') {

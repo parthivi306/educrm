@@ -193,6 +193,16 @@ describe('if IT is ever locked out', () => {
 });
 
 describe('a new version of the program', () => {
+  it('gives an office from the version before exactly the tables of a new one', async () => {
+    await inside((_ctx, storage) => {
+      const tables = () => storage.sql.exec(`SELECT name, sql FROM sqlite_master WHERE name NOT LIKE '\\_%' ESCAPE '\\' ORDER BY name`).toArray();
+      const fresh = tables();
+      storage.sql.exec(`DROP TABLE forms; UPDATE meta SET v = '3' WHERE k = 'schema'`);
+      expect(tables()).not.toEqual(fresh);
+      migrate(storage);
+      expect(tables()).toEqual(fresh);
+    });
+  });
   it('moves an office database forward one step at a time, and stops when a step is missing', async () => {
     await inside((_ctx, storage) => {
       const at = () => Number(storage.sql.exec<{ v: string }>(`SELECT v FROM meta WHERE k = 'schema'`).one().v);

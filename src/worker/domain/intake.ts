@@ -1,4 +1,4 @@
-import { CONSENT, COURSES, LANGUAGES, PERMISSION_CHANNELS, type Channel, type Language } from '../../shared/domain.ts';
+import { CONSENT, COURSES, LANGUAGES, PERMISSION_CHANNELS, type Channel, type Language, type PermissionChannel } from '../../shared/domain.ts';
 import { hideContacts, maskEmail, maskPhone, normaliseIndianMobile } from '../../shared/contacts.ts';
 import { guessCourse, guessLanguage, readName } from '../../shared/firstMessage.ts';
 import { HOUR, MINUTE } from '../../shared/time.ts';
@@ -19,6 +19,14 @@ export interface EnquiryInput {
   source: string;
   campaign: string | null;
 }
+/** The office's own website asked for consent in its own words, so those words are kept, and only the channels they name are allowed. */
+export interface OutsideForm {
+  id: string;
+  consent: string;
+  channels: PermissionChannel[];
+  /** The course as the visitor wrote it, when it isn't one we know. */
+  asked: string | null;
+}
 
 export function saveContact(ctx: Ctx, studentId: string, kind: 'phone' | 'email', value: string, status: 'active' | 'offered' = 'active'): string {
   const ref = newId('ct');
@@ -30,11 +38,12 @@ export function saveContact(ctx: Ctx, studentId: string, kind: 'phone' | 'email'
 }
 
 const GUEST_HOURS = 12;
-export function openGuest(ctx: Ctx, studentId: string): { gid: string; token: string; hours: number } {
+/** A private page shows what is said from now on. Only the visitor whose own form made the record sees it from the start. */
+export function openGuest(ctx: Ctx, studentId: string, fromStart = false): { gid: string; token: string; hours: number } {
   const gid = randomId(10);
   const token = newToken();
   const now = ctx.real();
-  const from = ctx.db.one<{ id: number | null }>('SELECT MAX(id) AS id FROM events WHERE student_id = ?', studentId)?.id ?? 0;
+  const from = fromStart ? 0 : (ctx.db.one<{ id: number | null }>('SELECT MAX(id) AS id FROM events WHERE student_id = ?', studentId)?.id ?? 0);
   ctx.db.insert('guests', { gid, verifier: ctx.keys.verifier(token), student_id: studentId, from_event: from, created_at: now, expires_at: now + GUEST_HOURS * HOUR });
   return { gid, token, hours: GUEST_HOURS };
 }
@@ -46,7 +55,7 @@ export function openGuest(ctx: Ctx, studentId: string): { gid: string; token: st
  * enquiry becomes its own record and a counsellor decides. The visitor is told
  * nothing either way and never sees an earlier conversation.
  */
-export function receiveEnquiry(ctx: Ctx, input: EnquiryInput, guest: GuestActor | null): { studentId: string; guest: { gid: string; token: string; hours: number } | null } {
+export function receiveEnquiry(ctx: Ctx, input: EnquiryInput, guest: GuestActor | null, form: OutsideForm | null = null): { studentId: string; guest: { gid: string; token: string; hours: number } | null } {
   const mobile = normaliseIndianMobile(input.mobile, ctx.isDemo);
   if (!mobile) throw badRequest('Enter a 10-digit Indian mobile number.', 'mobile');
   const name = input.name.replace(/\s+/g, ' ').trim();
@@ -79,25 +88,28 @@ export function receiveEnquiry(ctx: Ctx, input: EnquiryInput, guest: GuestActor 
     source: input.source, created_at: now, last_in_at: now, waiting_since: now, last_event_at: now,
   });
   saveContact(ctx, id, 'phone', mobile);
-  for (const channel of PERMISSION_CHANNELS)
-    ctx.db.insert('permissions', { student_id: id, channel, state: 'granted', version: 1, wording_version: CONSENT.version, source: 'enquiry_form', changed_at: now });
-  const session = openGuest(ctx, id);
-  addEnquiry(ctx, id, input, { kind: 'guest', id, gid: session.gid, fromEvent: 0 });
+  for (const channel of form?.channels ?? PERMISSION_CHANNELS)
+    ctx.db.insert('permissions', { student_id: id, channel, state: 'granted', version: 1, wording_version: form ? OUTSIDE_WORDING : CONSENT.version, source: form ? 'website_form' : 'enquiry_form', changed_at: now });
+  const session = form ? null : openGuest(ctx, id);
+  addEnquiry(ctx, id, input, { kind: 'guest', id, gid: session?.gid ?? '', fromEvent: 0 }, form);
   if (twin) ctx.db.insert('reviews', { id: newId('rv'), kind: 'same_number', student_id: id, other_student_id: twin.id, team_id: teamId, created_at: now });
   allocate(ctx, id, twin?.owner_id && twin.team_id === teamId ? { prefer: twin.owner_id, preferWhy: 'Same number as a student you already help' } : {});
   return { studentId: id, guest: session };
 }
 
-function addEnquiry(ctx: Ctx, studentId: string, input: EnquiryInput, actor: Actor): void {
+/** Our own wordings are numbered from 2. The text itself is stored with every enquiry. */
+const OUTSIDE_WORDING = 1;
+function addEnquiry(ctx: Ctx, studentId: string, input: EnquiryInput, actor: Actor, form: OutsideForm | null = null): void {
+  const wording = form ? OUTSIDE_WORDING : CONSENT.version;
   ctx.db.insert('enquiries', {
     id: newId('en'), submission_id: input.submissionId, student_id: studentId, course: input.course, university_pref: input.university, source: input.source,
-    campaign: input.campaign, consent_version: CONSENT.version, consent_text: CONSENT[input.language], created_at: ctx.now(),
+    campaign: input.campaign, consent_version: wording, consent_text: form?.consent ?? CONSENT[input.language], created_at: ctx.now(),
   });
   addEvent(ctx, studentId, {
     kind: input.source === 'walk_in' ? 'visit' : 'enquiry', channel: input.source === 'walk_in' ? 'visit' : 'chat', direction: 'in', actor, forStudent: true,
-    data: { course: input.course, university: input.university, language: LANGUAGES[input.language], source: input.source, ledBy: input.ledBy },
+    data: { course: input.course, university: input.university, language: LANGUAGES[input.language], source: input.source, ledBy: input.ledBy, ...(form?.asked ? { asked: form.asked } : {}) },
   });
-  ctx.audit(actor, 'enquiry.receive', 'done', { target: studentId, detail: { source: input.source, consentVersion: CONSENT.version } });
+  ctx.audit(actor, 'enquiry.receive', 'done', { target: studentId, detail: { source: input.source, consentVersion: wording, ...(form ? { form: form.id } : {}) } });
 }
 
 // ── Someone who simply writes in ──────────────────────────────────────────────

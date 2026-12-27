@@ -58,6 +58,7 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
           })}
         </ul>
         <p className="mt-2 text-sm text-soft">Only {firstName(student.name)} can change these, on the private page.</p>
+        {record.agreed && <details className="mt-1 text-sm"><summary className="w-fit text-leaf">What {firstName(student.name)} agreed to</summary><p className="mt-1 text-soft">“{record.agreed.text}” Ticked on {fullDate(record.agreed.at)}.</p></details>}
         {link.error && <p className="mt-1 text-sm text-stop" role="alert">{link.error.message}</p>}
       </Section>
       <Section title="Details" action={writes && open && <Button size="sm" kind="quiet" onClick={onDetails}>Correct</Button>}>

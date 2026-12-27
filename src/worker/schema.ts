@@ -1,11 +1,17 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
+
+const FORMS = `
+CREATE TABLE forms (
+  id TEXT PRIMARY KEY, label TEXT NOT NULL, verifier TEXT NOT NULL, consent_text TEXT NOT NULL, channels TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER, received INTEGER NOT NULL DEFAULT 0, last_at INTEGER
+) WITHOUT ROWID;`;
 
 /**
  * How an office's database reaches the next version, one step at a time, before anything else reads it.
  * Test workspaces are not worth moving over, so they end instead.
  */
-const STEPS: Record<number, string> = {};
+const STEPS: Record<number, string> = { 4: FORMS };
 
 export function migrate(storage: DurableObjectStorage, steps = STEPS, target = SCHEMA_VERSION): void {
   storage.transactionSync(() => {
@@ -101,6 +107,7 @@ CREATE TABLE enquiries (
 ) WITHOUT ROWID;
 CREATE INDEX enquiries_student ON enquiries (student_id);
 CREATE INDEX enquiries_unasked ON enquiries (created_at) WHERE consent_version = 0;
+${FORMS}
 CREATE TABLE offers (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT, state TEXT NOT NULL, summary TEXT NOT NULL,
   detail TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, decided_at INTEGER

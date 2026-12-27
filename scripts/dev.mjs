@@ -41,7 +41,7 @@ if (store) rmSync(store, { recursive: true, force: true });
 const code = office ? (process.env.SETUP_CODE ?? randomBytes(18).toString('base64url')) : null;
 const staff = `http://localhost:${port}`;
 const student = `http://student.localhost:${port}`;
-console.log(`\n  Staff      ${staff}\n  Students   ${student}   (opened from the staff app)\n  Use Chrome or Edge. Press Ctrl+C to stop.\n${office ? `\n  Running as an office. Setup code, for the first person:  ${code}\n` : ''}`);
+console.log(`\n  Staff      ${staff}\n  Students   ${student}   (opened from the staff app)\n  Use Chrome, Edge or Firefox. Press Ctrl+C to stop.\n${office ? `\n  Running as an office. Setup code, for the first person:  ${code}\n` : ''}`);
 const cli = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 // The app checks its own addresses, so it has to know the port that was free.
 const child = spawn(process.execPath, [cli, 'dev', '--port', String(port), '--var', `STAFF_ORIGIN:${staff}`, '--var', `STUDENT_ORIGIN:${student}`, ...(office ? ['--var', 'MODE:office', '--var', `SETUP_CODE:${code}`] : []), ...(store ? ['--persist-to', store] : []), '--show-interactive-dev-session=false', ...process.argv.slice(2).filter((a) => a !== '--office' && a !== '--fresh')], { cwd: root, stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' } });

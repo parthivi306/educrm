@@ -97,3 +97,34 @@ test('IT adds a counsellor, who chooses a password alone and is offered the next
   await expect(arjun.getByText('IT added a new person')).toBeVisible();
   office.quiet();
 });
+
+test('IT connects the form on the office’s own website, and its enquiries join the queue', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const priya = await office.signIn('Priya Nair');
+  const rahul = await office.signIn('Rahul Verma');
+  await rahul.getByRole('button', { name: 'Connect a form' }).click();
+  await rahul.getByRole('button', { name: 'Fill in an example' }).click();
+  await rahul.getByRole('button', { name: 'Connect and get a key' }).click();
+  const given = rahul.getByRole('dialog', { name: 'Contact page is connected' });
+  const request = await given.getByLabel('Request to send').innerText();
+  await given.getByRole('button', { name: 'Send a test enquiry' }).click();
+  await expect(given.getByText('Reema Joshi is in the queue')).toBeVisible();
+  const [page] = await Promise.all([office.context.waitForEvent('page'), given.getByRole('button', { name: 'Open her page' }).click()]);
+  await expect(page.getByText('Kal subah 11 baje call karna, fees samajhni hai.')).toBeVisible();
+  await given.getByRole('button', { name: 'Done' }).click();
+
+  await priya.getByRole('region', { name: 'New for you' }).getByRole('button', { name: /Reema Joshi/ }).click();
+  await priya.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(priya.getByText(/Reema asked for a call: .*11:00 am/)).toBeVisible();
+  await priya.getByText('What Reema agreed to').click();
+  await expect(priya.getByText(/I agree that a counsellor may call me or send me a WhatsApp message/)).toBeVisible();
+
+  // The same request again, now from the website's own server: no browser, no cookie, only the key.
+  const [address, key] = [/^POST (\S+)/.exec(request)![1]!, /Bearer (\S+)/.exec(request)![1]!];
+  const website = (id: string) => rahul.request.post(address, { headers: { authorization: `Bearer ${key}` }, data: { id, name: 'Omar Sheikh', mobile: '55000 12345', consent: true } });
+  expect((await website('77')).ok()).toBe(true);
+  await rahul.getByRole('region', { name: 'Website forms' }).getByRole('button', { name: 'Switch off' }).click();
+  await expect(rahul.getByRole('region', { name: 'Website forms' }).getByText('Off', { exact: true })).toBeVisible();
+  expect((await website('78')).status()).toBe(401);
+  office.quiet();
+});

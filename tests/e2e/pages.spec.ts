@@ -69,6 +69,13 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   await expect(rahul.getByRole('button', { name: 'Try it as Zubin' })).toBeVisible();
   await inspect(rahul, 'start code', ['desk', 'phone']);
   await rahul.keyboard.press('Escape');
+  await rahul.getByRole('button', { name: 'Connect a form' }).click();
+  await rahul.getByRole('button', { name: 'Fill in an example' }).click();
+  await inspect(rahul, 'connect a form', ['desk', 'phone']);
+  await rahul.getByRole('button', { name: 'Connect and get a key' }).click();
+  await expect(rahul.getByRole('button', { name: 'Send a test enquiry' })).toBeVisible();
+  await inspect(rahul, 'form key', ['desk', 'phone']);
+  await rahul.keyboard.press('Escape');
   await door.reload();
   await door.getByText('Sign in by typing, or as someone else').click();
   await door.getByRole('button', { name: /First time here/ }).click();

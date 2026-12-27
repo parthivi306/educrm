@@ -84,7 +84,7 @@ function talking(e: TimelineEvent, student: string, now: number, tools?: Message
     return { title: mine ? who : student, tag: mine && d.transport && d.transport !== 'live' ? <TransportTag transport={d.transport as Transport} /> : undefined, body: <><Words mine={mine}>{e.body?.replace('{link}', '(private link, hidden from staff)')}</Words>{mine && <SendLine e={e} now={now} tools={tools} />}</> };
   }
   if (e.kind === 'enquiry' || (e.kind === 'visit' && e.by !== 'staff')) {
-    const facts = [courseName(d.course ?? ''), d.language, d.university].filter(Boolean);
+    const facts = [d.asked ? `Asked about “${d.asked}”` : courseName(d.course ?? ''), d.language, d.university].filter(Boolean);
     return {
       title: d.source === 'walk_in' ? 'Walk-in at the front desk' : 'New enquiry', channel: `from ${sourceName(d.source ?? 'website')}`,
       body: <Words mine={false}>{facts.join(', ')}{d.ledBy === 'guardian' ? '. Filled in by a parent or guardian.' : ''}</Words>,
