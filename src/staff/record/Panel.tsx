@@ -120,7 +120,7 @@ function ApplicationRow({ record, a, writes }: { record: StudentRecord; a: Appli
   const alreadySent = !!a.sharedAt && !!a.shareAt && a.sharedAt >= a.shareAt;
   return (
     <li className="rounded-md border border-line p-3">
-      <div className={cx('font-[600]', dropped && 'text-soft line-through')}>{a.university}</div>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className={cx('font-[600]', dropped && 'text-soft line-through')}>{a.university}</span>{a.picked && !dropped && <Tag tone="good">{firstName(record.student.name)}'s choice</Tag>}</div>
       <div className="text-sm text-soft">{a.title}, {a.session}</div>
       <div className="mt-2 flex gap-1" aria-hidden>{APPLICATION_STAGES.map((s, i) => <span key={s} className={cx('h-1.5 flex-1 rounded-full', !dropped && i <= at ? 'bg-leaf' : 'bg-line')} />)}</div>
       <div className="mt-1.5 text-sm"><b>{APPLICATION_STAGE_LABEL[a.stage]}</b>{a.evidence && <span className="text-soft">. {EVIDENCE[a.evidence]}</span>}{a.dropReason && <span className="text-soft">. {a.dropReason}</span>}</div>

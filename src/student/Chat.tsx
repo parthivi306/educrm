@@ -1,4 +1,4 @@
-import { ChatCircleDots, PaperPlaneRight, PhoneSlash, Phone as PhoneIcon, ShieldCheck, SlidersHorizontal, VideoCamera } from '@phosphor-icons/react';
+import { ChatCircleDots, CheckCircle, PaperPlaneRight, PhoneSlash, Phone as PhoneIcon, ShieldCheck, SlidersHorizontal, VideoCamera } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findContacts } from '../shared/contacts.ts';
 import { SHARE_FIELDS, type ShareField } from '../shared/domain.ts';
@@ -77,6 +77,7 @@ function Bubble({ m, session, language, t, api, refresh, onChoices }: { m: Messa
   const shell = (mine: boolean) => cx('max-w-[84%] rounded-lg px-3.5 py-2.5', mine ? 'self-end rounded-br-sm bg-leaf-tint' : 'self-start rounded-bl-sm border border-line bg-white');
   const act = useDo();
   if (m.kind === 'message') return <div className={cx(shell(m.mine), 'whitespace-pre-wrap [overflow-wrap:anywhere]')}>{m.body}{time}</div>;
+  if (m.kind === 'application') return <div className={shell(true)}>{t('iWant', { uni: String(m.data['university']) })}{time}</div>;
   if (m.kind === 'enquiry' || m.kind === 'visit') return <div className={shell(true)}>{[courseName(String(m.data['course'] ?? '')), m.data['university'], m.data['language']].filter(Boolean).join(', ')}{time}</div>;
   if (m.kind === 'card')
     return (
@@ -88,8 +89,12 @@ function Bubble({ m, session, language, t, api, refresh, onChoices }: { m: Messa
             <p className="mt-2 text-lg font-[600]">{rupees(p.fee)}</p>
             <p className="text-sm text-soft">{t('fee')}. {p.feeBasis.replace('Full programme, ', '')}</p>
             <p className={cx('mt-1.5 text-sm', p.recognition === 'listed' ? 'text-leaf' : 'text-due')}>{p.recognition === 'listed' && p.checkedAt ? `${t('checkedOn')} ${fullDate(p.checkedAt)}` : t('notChecked')}</p>
+            {session.messages.some((x) => x.kind === 'application' && x.data['programmeId'] === p.id)
+              ? <p className="mt-3 flex items-start gap-1.5 rounded-md bg-leaf-wash px-3 py-2"><CheckCircle size={20} weight="fill" className="mt-px shrink-0 text-leaf" aria-hidden /> {t('yourPick')}</p>
+              : !session.closed && <Button className="mt-3 min-h-11 w-full" busy={act.busy} onClick={() => void act.run(() => api.post(`/programmes/${p.id}/pick`).then(refresh))}>{t('want')}</Button>}
           </article>
         ))}
+        <Failed error={act.error} t={t} />
         {time}
       </div>
     );

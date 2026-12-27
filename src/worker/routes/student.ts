@@ -6,7 +6,7 @@ import { readCookie } from '../access/gate.ts';
 import { maskIp } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
 import type { Ctx, GuestActor } from '../context.ts';
-import { applicationsOf, decideShare } from '../domain/applications.ts';
+import { applicationsOf, decideShare, pickProgramme } from '../domain/applications.ts';
 import { openGuest, receiveEnquiry, saveContact } from '../domain/intake.ts';
 import { addEvent, firstName, permissionsOf, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { callById, endCall, icePlan, reportConnected, setAnswer, type CallRow } from '../gateway/calls.ts';
@@ -162,6 +162,10 @@ post('/permissions', z.object({ channel: z.enum(PERMISSION_CHANNELS), allow: z.b
 });
 post('/sharing/:id', z.object({ agree: z.boolean(), version: z.number().int() }), (ctx, g, s, { id, body }) => {
   decideShare(ctx, g, s, id, body);
+  return { ok: true };
+});
+post('/programmes/:id/pick', none, (ctx, g, s, { id }) => {
+  pickProgramme(ctx, g, s, id);
   return { ok: true };
 });
 post('/email', z.object({ email: z.string().max(254) }), (ctx, g, s, { body }) => {

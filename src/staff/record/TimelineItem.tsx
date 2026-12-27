@@ -112,6 +112,7 @@ function talking(e: TimelineEvent, student: string, now: number, tools?: Message
         </div>
       ),
     };
+  if (e.kind === 'application' && e.direction === 'in') return { title: student, body: <Words mine={false}>I want <b>{d.university}</b>, {d.title}</Words> };
   if (e.kind === 'outcome')
     return {
       title: 'Counselling outcome', channel: `saved by ${who}`,
@@ -212,7 +213,7 @@ export function dayLabel(at: number, now: number): string {
 }
 export const channelsIn = (events: TimelineEvent[]) => {
   const count = new Map<Channel, number>();
-  for (const e of events) if (e.channel && (e.kind === 'message' || e.kind === 'call' || e.kind === 'visit' || e.kind === 'enquiry' || e.kind === 'card')) count.set(e.channel, (count.get(e.channel) ?? 0) + 1);
+  for (const e of events) if (e.channel && (e.kind === 'message' || e.kind === 'call' || e.kind === 'visit' || e.kind === 'enquiry' || e.kind === 'card' || e.kind === 'application')) count.set(e.channel, (count.get(e.channel) ?? 0) + 1);
   return count;
 };
 export const StateTag = ({ state }: { state: SendState }) => <Tag tone={state === 'blocked' || state === 'failed' ? 'stop' : state === 'held' || state === 'unknown' ? 'due' : 'plain'}>{SEND_LABEL[state]}</Tag>;

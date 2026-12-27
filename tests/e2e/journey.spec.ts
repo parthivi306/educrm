@@ -59,12 +59,11 @@ test('one student, from the enquiry form to enrolled', async ({ browser }) => {
     await expect(student.getByText('Aravali Online University').first()).toBeVisible();
   });
 
-  await test.step('the one the student wants becomes an application', async () => {
-    await priya.getByRole('button', { name: 'Compare and add' }).click();
-    const dialog = priya.getByRole('dialog');
-    await dialog.getByRole('checkbox', { name: /Aravali/ }).check();
-    await dialog.getByRole('button', { name: 'Add to applications' }).click();
-    await expect(dialog).toBeHidden();
+  await test.step('the student taps the one to apply to, and it joins the shortlist', async () => {
+    await student.getByRole('article').filter({ hasText: 'Aravali' }).getByRole('button', { name: /I want this one|मुझे यह चाहिए/ }).click();
+    await expect(student.getByText(/Your choice\.|आपकी पसंद।/)).toBeVisible();
+    await expect(priya.getByText("Nitin's choice")).toBeVisible();
+    await expect(priya.getByRole('button', { name: /Nitin Verma.*Chose Aravali Online University/ })).toBeVisible();
   });
 
   await test.step('details go to the university only after the student agrees', async () => {

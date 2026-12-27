@@ -2,7 +2,7 @@ import { WAIT_TARGET_MINUTES } from '../../shared/domain.ts';
 import { MINUTE, istStartOfDay, DAY } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { Refusal } from '../kit/refusal.ts';
-import { applicationsOf } from './applications.ts';
+import { applicationsOf, pickedBy } from './applications.ts';
 import { permissionsOf, reach, studentFor, type StudentRow } from './students.ts';
 import { contactFor, whatsappOpenUntil } from '../gateway/gateway.ts';
 
@@ -87,7 +87,7 @@ export function todayFor(ctx: Ctx, actor: StaffActor) {
      FROM students s
      LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open'
      LEFT JOIN staff p ON p.id = s.owner_id
-     LEFT JOIN events e ON e.id = (SELECT MAX(id) FROM events x WHERE x.student_id = s.id AND x.kind IN ('message','call','visit','enquiry','note','outcome') AND (s.waiting_since IS NULL OR x.direction = 'in'))
+     LEFT JOIN events e ON e.id = (SELECT MAX(id) FROM events x WHERE x.student_id = s.id AND (x.kind IN ('message','call','visit','enquiry','note','outcome') OR (x.kind = 'application' AND x.direction = 'in')) AND (s.waiting_since IS NULL OR x.direction = 'in'))
      WHERE s.stage <> 'closed' AND s.merged_into IS NULL AND ${allowed.sql}`, ...allowed.args);
   const endOfDay = istStartOfDay(now) + DAY;
   const people = rows.map((s) => {
@@ -144,6 +144,7 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
 
   const own = s.owner_id === actor.id || (s.cover_id === actor.id && (s.cover_until ?? 0) > now);
   const permissions = permissionsOf(ctx, id);
+  const picked = pickedBy(ctx, id);
   const phone = contactFor(ctx, id, 'whatsapp');
   const email = contactFor(ctx, id, 'email');
   const offer = ctx.db.one<{ state: string; summary: string; expires_at: number | null; staff_id: string | null }>('SELECT state, summary, expires_at, staff_id FROM offers WHERE student_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', id);
@@ -168,7 +169,7 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
     outcome,
     applications: applicationsOf(ctx, id).map((a) => ({
       id: a.id, university: a.university, title: a.title, session: a.session, stage: a.stage, evidence: a.evidence, dropReason: a.drop_reason, version: a.version,
-      share: a.share_state, shareFields: JSON.parse(a.share_fields) as string[], shareAt: a.share_changed_at, sharedAt: a.shared_at, programmeId: a.programme_id,
+      share: a.share_state, shareFields: JSON.parse(a.share_fields) as string[], shareAt: a.share_changed_at, sharedAt: a.shared_at, programmeId: a.programme_id, picked: picked.has(a.id),
     })),
     suggestion: suggestion ? { id: suggestion.id, eventId: suggestion.event_id, ...(JSON.parse(suggestion.data) as Record<string, unknown>) } : null,
     call: ctx.db.one<{ id: string; kind: string; state: string; transport: string; connected_at: number | null; staff_id: string }>(`SELECT id, kind, state, transport, connected_at, staff_id FROM calls WHERE student_id = ? AND state <> 'ended' LIMIT 1`, id),

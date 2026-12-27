@@ -1,9 +1,9 @@
 import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, EVIDENCE, SHARE_FIELDS, type ApplicationStage, type Evidence, type ShareField, type SharePermission } from '../../shared/domain.ts';
-import type { Actor, Ctx, StaffActor } from '../context.ts';
+import type { Actor, Ctx, GuestActor, StaffActor } from '../context.ts';
 import { newId } from '../kit/crypto.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
-import { ensureAccepted } from './pipeline.ts';
-import { addEvent, firstName, restage, touchStudent, type StudentRow } from './students.ts';
+import { ensureAccepted, reopenStudent } from './pipeline.ts';
+import { addEvent, firstName, markWaiting, restage, touchStudent, type StudentRow } from './students.ts';
 
 export interface ApplicationRow {
   id: string;
@@ -33,18 +33,48 @@ function find(ctx: Ctx, student: StudentRow, id: string): ApplicationRow {
   return row;
 }
 
-export function addApplication(ctx: Ctx, actor: StaffActor, student: StudentRow, programmeId: string): string {
-  const programme = ctx.db.one<{ id: string; session: string; title: string; university: string }>('SELECT p.id, p.session, p.title, u.name AS university FROM programmes p JOIN universities u ON u.id = p.university_id WHERE p.id = ?', programmeId);
-  if (!programme) throw badRequest('That programme is not in the list.', 'programme');
-  const twin = ctx.db.one<{ id: string }>('SELECT id FROM applications WHERE student_id = ? AND programme_id = ? AND session = ?', student.id, programme.id, programme.session);
-  if (twin) throw conflict(`${programme.university} is already on this student's list.`, 'exists', { applicationId: twin.id });
-  ensureAccepted(ctx, actor, student);
+interface Listed { id: string; session: string; title: string; university: string }
+const listed = (ctx: Ctx, programmeId: string) => ctx.db.one<Listed>('SELECT p.id, p.session, p.title, u.name AS university FROM programmes p JOIN universities u ON u.id = p.university_id WHERE p.id = ?', programmeId);
+const twinOf = (ctx: Ctx, student: StudentRow, p: Listed) => ctx.db.one<{ id: string; stage: ApplicationStage }>('SELECT id, stage FROM applications WHERE student_id = ? AND programme_id = ? AND session = ?', student.id, p.id, p.session);
+function shortlist(ctx: Ctx, student: StudentRow, p: Listed): string {
   const now = ctx.now();
   const id = newId('ap');
-  ctx.db.insert('applications', { id, student_id: student.id, programme_id: programme.id, session: programme.session, created_at: now, updated_at: now });
+  ctx.db.insert('applications', { id, student_id: student.id, programme_id: p.id, session: p.session, created_at: now, updated_at: now });
+  return id;
+}
+
+export function addApplication(ctx: Ctx, actor: StaffActor, student: StudentRow, programmeId: string): string {
+  const programme = listed(ctx, programmeId);
+  if (!programme) throw badRequest('That programme is not in the list.', 'programme');
+  const twin = twinOf(ctx, student, programme);
+  if (twin) throw conflict(`${programme.university} is already on this student's list.`, 'exists', { applicationId: twin.id });
+  ensureAccepted(ctx, actor, student);
+  const id = shortlist(ctx, student, programme);
   addEvent(ctx, student.id, { kind: 'application', actor, data: { applicationId: id, university: programme.university, title: programme.title, to: 'shortlisted' } });
   touchStudent(ctx, student);
   return id;
+}
+
+/** Applications the student picked on their own page. */
+export const pickedBy = (ctx: Ctx, studentId: string) =>
+  new Set(ctx.db.all<{ id: string }>(`SELECT json_extract(data, '$.applicationId') AS id FROM events WHERE student_id = ? AND kind = 'application' AND direction = 'in'`, studentId).map((e) => e.id));
+
+/** The student taps one of the programmes we sent. It joins the shortlist, and the counsellor sees that a reply is due. */
+export function pickProgramme(ctx: Ctx, actor: GuestActor, student: StudentRow, programmeId: string): void {
+  // Only something this very page has shown.
+  const sent = ctx.db.all<{ data: string }>(`SELECT data FROM events WHERE student_id = ? AND id > ? AND kind = 'card'`, student.id, actor.fromEvent).some((e) => (JSON.parse(e.data) as { programmes: Array<{ id: string }> }).programmes.some((p) => p.id === programmeId));
+  const programme = sent ? listed(ctx, programmeId) : undefined;
+  if (!programme) throw new Refusal(404, 'not_available', "This programme isn't available any more. Ask your counsellor.");
+  const twin = twinOf(ctx, student, programme);
+  if (twin && pickedBy(ctx, student.id).has(twin.id) && twin.stage !== 'dropped') return;
+  if (student.stage === 'closed') reopenStudent(ctx, { kind: 'system', id: null }, student, 'The student chose a programme');
+  if (twin?.stage === 'dropped') ctx.db.run(`UPDATE applications SET stage = 'shortlisted', drop_reason = NULL, updated_at = ?, version = version + 1 WHERE id = ?`, ctx.now(), twin.id);
+  const id = twin?.id ?? shortlist(ctx, student, programme);
+  addEvent(ctx, student.id, { kind: 'application', channel: 'chat', direction: 'in', actor, forStudent: true, body: `Chose ${programme.university}`, data: { applicationId: id, programmeId, university: programme.university, title: programme.title, to: 'shortlisted' } });
+  markWaiting(ctx, student.id);
+  restage(ctx, student.id, 'The student chose a programme');
+  ctx.audit(actor, 'application.pick', 'done', { target: student.id, detail: { applicationId: id } });
+  touchStudent(ctx, student);
 }
 
 /**

@@ -23,7 +23,7 @@ export interface TimelineEvent {
 }
 export interface Application {
   id: string; university: string; title: string; session: string; stage: ApplicationStage; evidence: Evidence | null; dropReason: string | null; version: number;
-  share: SharePermission; shareFields: ShareField[]; shareAt: number | null; sharedAt: number | null; programmeId: string;
+  share: SharePermission; shareFields: ShareField[]; shareAt: number | null; sharedAt: number | null; programmeId: string; /** The student tapped it on their own page. */ picked: boolean;
 }
 export interface Suggestion {
   id: string; eventId: number; kind: 'callback' | 'no_calls'; at?: number | null; alternative?: number | null; ask?: 'am_or_pm' | 'time' | 'day' | null; options?: number[]; withWhom?: string | null; phrase: string;

@@ -118,11 +118,11 @@ export function restage(ctx: Ctx, studentId: string, because: string): Stage {
   return next;
 }
 
-/** A reply that came after a person wrote to the student, a connected call, or a visit. */
+/** A reply or a choice that came after a person wrote to the student, a connected call, or a visit. */
 function hasSpoken(ctx: Ctx, studentId: string): boolean {
   return !!ctx.db.one(
     `SELECT 1 AS y FROM events e WHERE e.student_id = ?1 AND (
-       (e.kind = 'message' AND e.direction = 'in' AND EXISTS (SELECT 1 FROM events o WHERE o.student_id = ?1 AND o.id < e.id AND o.direction = 'out' AND o.actor_kind = 'staff'))
+       (e.kind IN ('message','application') AND e.direction = 'in' AND EXISTS (SELECT 1 FROM events o WHERE o.student_id = ?1 AND o.id < e.id AND o.direction = 'out' AND o.actor_kind = 'staff'))
        OR (e.kind = 'call' AND json_extract(e.data, '$.connected') = 1)
        OR (e.kind = 'visit' AND e.actor_kind = 'staff')
      ) LIMIT 1`, studentId);

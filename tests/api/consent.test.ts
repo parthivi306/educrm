@@ -46,6 +46,37 @@ describe('08 · sharing with one university at a time', () => {
   });
 });
 
+describe('08 · the student picks from the programmes that were sent', () => {
+  beforeAll(office);
+  const sent = (id: string, programmes: string[]) => priya.post(`/students/${id}/programmes`, { clientId: crypto.randomUUID(), programmes });
+  it('one tap adds it once and asks the counsellor to follow up', async () => {
+    const { id } = await find(priya, 'Ishita Roy');
+    const [first, second, third] = (await priya.get('/programmes?course=mba')).body.programmes;
+    await sent(id, [first.id]);
+    const phone = await hero(id);
+    // Sent before this private page was opened, so this page knows nothing about it.
+    expect((await phone.post(`/programmes/${first.id}/pick`)).status).toBe(404);
+    await sent(id, [second.id]);
+    expect((await record(priya, id)).student.waitingSince).toBeNull();
+    expect((await phone.post(`/programmes/${third.id}/pick`)).status).toBe(404);
+    await Promise.all([1, 2, 3].map(() => phone.post(`/programmes/${second.id}/pick`)));
+    const now = await record(priya, id);
+    expect(now.applications.filter((a: any) => a.programmeId === second.id)).toMatchObject([{ stage: 'shortlisted', picked: true, share: 'not_asked' }]);
+    expect(now.timeline.filter((e: any) => e.kind === 'application' && e.direction === 'in')).toHaveLength(1);
+    expect(await find(priya, 'Ishita Roy')).toMatchObject({ bucket: 'waiting', last: { kind: 'application', text: `Chose ${second.university}` } });
+    expect((await phone.get('/session')).body.messages.at(-1)).toMatchObject({ kind: 'application', mine: true, data: { programmeId: second.id } });
+  });
+  it('picking one that was dropped brings it back', async () => {
+    const { id } = await find(priya, 'Aarav Sharma');
+    const [a] = (await record(priya, id)).applications;
+    await priya.post(`/students/${id}/applications/${a.id}/move`, { version: a.version, stage: 'dropped', reason: 'Fee was too high' });
+    const phone = await hero(id);
+    await sent(id, [a.programmeId]);
+    await phone.post(`/programmes/${a.programmeId}/pick`);
+    expect((await record(priya, id)).applications[0]).toMatchObject({ id: a.id, stage: 'shortlisted', picked: true, dropReason: null });
+  });
+});
+
 describe('09 · withdrawal stops a scheduled message', () => {
   beforeAll(office);
   it('zero contact lookups, zero provider calls, one log row, no other channel', async () => {
