@@ -7,7 +7,7 @@ const PER_DAY = 50;
 
 /**
  * Keeps the public "open a test workspace" button inside the free plan, which stops at
- * 100,000 rows written a day. A new workspace writes about 1,500 and an hour of use about 900.
+ * 100,000 rows written a day. A new workspace writes about 1,750 and an hour of use about 900.
  * That allowance starts again at midnight UTC, 5:30 am in India, and so does this count.
  * One connection cannot use up everybody's share.
  */
