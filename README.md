@@ -33,12 +33,21 @@ Every role has its own list under **Guide** in the app. The shortest tour:
 6. Open the same workspace in another browser. The right password gets you nothing until that browser is approved. Sign in as Rahul from IT and approve it by its number, as an office would. The button under the number exists only in test workspaces.
 7. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
 
+<p>
+  <a href="docs/images/today.jpg"><img src="docs/images/today.jpg" height="150" alt="A counsellor's start page: whom to begin with, and the working day as one line"></a>
+  <a href="docs/images/business.jpg"><img src="docs/images/business.jpg" height="150" alt="The manager's page: how far students get and why they leave, without a name"></a>
+  <a href="docs/images/security.jpg"><img src="docs/images/security.jpg" height="150" alt="The activity log: who did what and from which network, with students as references"></a>
+  <a href="docs/images/student.jpg"><img src="docs/images/student.jpg" height="150" alt="The student's private page in Hindi, with four questions ready to send"></a>
+</p>
+
+*From the left: a counsellor's start page, the manager's numbers without names, the activity log, and the student's private page in Hindi.*
+
 ## What was asked, and where it is
 
 | The brief | In the product |
 |---|---|
 | Only office devices on the office network | Each browser signs every request with a key that can't be copied out, and must be on an approved network. IT approves browsers under Access. |
-| Contacts masked, export blocked, every view logged | No role can see a number or export a list. Security shows every view, in a log that can't be changed unnoticed. |
+| Contacts masked, export blocked, every view logged | No role can see a number or export a list. Security shows every view, in a log that can't be changed unnoticed. Screens with students faintly show who is signed in and when. |
 | One CRM for calls, WhatsApp, SMS, email, chat, video and walk-ins | One timeline per student, and one gateway for everything that goes out or comes in. |
 | Lead capture and allocation | Our enquiry form, the form already on the office's own website, a front-desk form, and first messages from unknown numbers. Each lead is offered to one counsellor by language, course and room, and moves on after five minutes. |
 | Counselling pipeline | New, Contacted, Counselled, Applying, Enrolled. A stage changes only on evidence, such as a real reply. |

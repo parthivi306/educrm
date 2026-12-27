@@ -26,7 +26,7 @@ Every staff request passes the same gate. The data and its log entry are one tra
 
 **What this can't do**
 
-- It can't stop somebody from photographing a screen. The log shows who had that record open.
+- It can't stop a photo of a screen. But the viewer's name and the time lie faintly across it, and every view is logged.
 - It doesn't catch a number spelled out in words or split over several messages.
 - The key can't be exported, but it doesn't prove which computer it is on. Somebody in full control of an approved computer, inside the office, can use that browser.
 - "Office network" means the office's public internet address. If the provider shares that address with other customers, this one check is weaker. The browser key still holds.
