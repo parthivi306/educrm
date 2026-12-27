@@ -130,12 +130,14 @@ export function seedDemo(ctx: Ctx): void {
     outcome?: { budget: Budget; session: string; summary: string; at: number };
     apps?: Array<{ id: string; stage?: string; evidence?: string; share?: string; at: number }>;
   }
+  let made = 0;
   const add = (p: Person): string => {
     const id = newId('st');
+    const accepted = p.created + (1 + (made++ % 3)) * MINUTE;
     const last = p.past.at(-1)?.at ?? p.created;
-    const reply = p.past.find((e) => e.by && e.dir === 'out')?.at ?? null;
+    const reply = p.past.find((e) => e.by && (e.dir === 'out' || e.kind === 'visit'))?.at ?? null;
     db.insert('students', {
-      id, name: p.name, language: p.language, course: p.course, university_pref: p.uni ?? null, stage: p.stage, owner_id: p.owner, team_id: p.team ?? 'pg', accepted_at: p.owner ? p.created + 2 * MINUTE : null, queue_reason: p.queue ?? null,
+      id, name: p.name, language: p.language, course: p.course, university_pref: p.uni ?? null, stage: p.stage, owner_id: p.owner, team_id: p.team ?? 'pg', accepted_at: p.owner ? accepted : null, queue_reason: p.queue ?? null,
       source: p.source, created_at: p.created, last_event_at: last, last_in_at: p.waiting ?? null, waiting_since: p.waiting ?? null, first_reply_at: reply, reached: p.closed?.reached ?? Math.max(0, STAGES.indexOf(p.stage as (typeof STAGES)[number])),
       close_reason: p.closed?.reason ?? null, closed_at: p.closed?.at ?? null,
     });
@@ -144,7 +146,7 @@ export function seedDemo(ctx: Ctx): void {
     for (const channel of PERMISSION_CHANNELS) db.insert('permissions', { student_id: id, channel, state: 'granted', version: 1, wording_version: CONSENT.version, source: 'enquiry_form', changed_at: p.created });
     write(id, { at: p.created, kind: p.source === 'walk_in' ? 'visit' : 'enquiry', channel: p.source === 'walk_in' ? 'visit' : 'chat', dir: 'in', data: { course: p.course, university: p.uni ?? null, language: p.language === 'hi' ? 'Hindi' : 'English', source: p.source } });
     if (p.owner) write(id, { at: p.created, kind: 'assign', data: { to: p.owner, toName: STAFF.find((s) => s.id === p.owner)!.name, summary: `${p.language === 'hi' ? 'Hindi' : 'English'} · most room when this arrived` } });
-    if (p.owner && p.created > now - 8 * DAY) db.insert('offers', { id: newId('of'), student_id: id, staff_id: p.owner, state: 'accepted', summary: `${p.language === 'hi' ? 'Hindi' : 'English'} · most room when this arrived`, detail: '[]', created_at: p.created, expires_at: p.created + 5 * MINUTE, decided_at: p.created + 2 * MINUTE });
+    if (p.owner && p.created > now - 8 * DAY) db.insert('offers', { id: newId('of'), student_id: id, staff_id: p.owner, state: 'accepted', summary: `${p.language === 'hi' ? 'Hindi' : 'English'} · most room when this arrived`, detail: '[]', created_at: p.created, expires_at: p.created + 5 * MINUTE, decided_at: accepted });
     for (const e of p.past) write(id, e);
     if (p.outcome) db.insert('outcomes', { id: newId('oc'), student_id: id, staff_id: p.owner!, course: p.course, budget: p.outcome.budget, session: p.outcome.session, summary: p.outcome.summary, created_at: p.outcome.at });
     if (p.step) db.insert('next_steps', { id: newId('ns'), student_id: id, owner_id: p.owner, kind: p.step.kind, note: p.step.note, due_at: p.step.due, missed: p.step.missed ?? 0, created_by: p.owner ?? 'system', created_at: p.created });
@@ -202,16 +204,20 @@ export function seedDemo(ctx: Ctx): void {
   // ── The rest of the team ───────────────────────────────────────────────────
   const brief = (name: string, owner: string, language: Language, course: string, stage: Stage, back: number, extra: Partial<Person> & { then?: Past[] } = {}): string => {
     const met = on(back - 1, 15, 30);
+    // Not every enquiry comes at the same hour, and not every answer is equally quick.
+    const created = on(back, 10 + ((made * 3) % 7), (made * 17) % 55);
+    const hello = created + (4 + ((made * 7) % 17)) * MINUTE;
+    const answered = hello + 16 * MINUTE;
     const outcome = STAGES.indexOf(stage as (typeof STAGES)[number]) >= 2 ? { budget: '75k_150k' as Budget, session: 'January 2027', summary: 'Works full-time. Wants online exams and a fee that can be paid in parts.', at: met + 9 * MINUTE } : undefined;
     const app = extra.apps?.[0];
     const past = [
-      sent(on(back, 11, 24), owner, 'chat', 'Hello, thanks for your enquiry. When is a good time to talk?', 'seen'), got(on(back, 11, 40), 'chat', 'Tomorrow afternoon works.'), moved(on(back, 11, 40), 'new', 'contacted', 'The student replied'),
+      sent(hello, owner, 'chat', 'Hello, thanks for your enquiry. When is a good time to talk?', 'seen'), got(answered, 'chat', 'Tomorrow afternoon works.'), moved(answered, 'new', 'contacted', 'The student replied'),
       ...(outcome ? [call(met, owner, 'phone', 260 + back * 31), { at: outcome.at, kind: 'outcome', by: owner, body: outcome.summary, data: { course, budget: outcome.budget, session: outcome.session } }, moved(outcome.at, 'contacted', 'counselled', 'Counselling outcome saved')] : []),
       ...(app ? [chose(outcome!.at + MINUTE, owner, app.id), chose(app.at, owner, app.id, app.stage, EVIDENCE[app.evidence as Evidence]), moved(app.at, 'counselled', 'applying', 'An application is under way')] : []),
       ...(app && stage === 'enrolled' ? [moved(app.at + MINUTE, 'applying', 'enrolled', 'Aravali Online University: Enrolled')] : []),
       ...(extra.then ?? []),
     ];
-    return add({ name, owner, language, course, stage, source: 'website', created: on(back, 11, 15), team: 'pg', past, step: { kind: 'callback', note: 'Talk through the options', due: nextOpen(now + DAY + back * HOUR) }, ...(outcome ? { outcome } : {}), ...extra });
+    return add({ name, owner, language, course, stage, source: 'website', created, team: 'pg', past, step: { kind: 'callback', note: 'Talk through the options', due: nextOpen(now + DAY + back * HOUR) }, ...(outcome ? { outcome } : {}), ...extra });
   };
   brief('Harpreet Gill', 'kabir', 'hi', 'mba', 'contacted', 3);
   brief('Sunita Pawar', 'kabir', 'hi', 'mcom', 'counselled', 6, { step: { kind: 'callback', note: 'Third attempt to reach her', due: on(1, 15, 0), missed: 3 }, then: [{ at: on(2, 15, 6), kind: 'step', by: 'kabir', data: { step: 'callback', state: 'missed', missed: 3, dueAt: on(1, 15, 0) } }] });

@@ -19,28 +19,33 @@ npm start
 
 On Windows, use the Command Prompt if PowerShell says that running scripts is disabled.
 
-Open http://localhost:8787 and press **Open a test workspace**. You get an office of your own with made-up people. It deletes itself after 24 hours. If port 8787 is taken, the app uses the next free one and prints the address.
+Open http://localhost:8787 and choose a role, or press **Open a test workspace**. You get an office of your own with made-up people. It deletes itself after 24 hours. If port 8787 is taken, the app uses the next free one and prints the address.
 
 ## See it in five minutes
 
-Every role has its own list under **Guide** in the app. The shortest tour:
+You play everybody. The strip at the top switches between counsellor, team lead, manager, IT approver and student, each in a tab of its own. Every role also has its own list under **Guide**. The shortest tour:
 
-1. **Sign in as Priya**, a counsellor, and open Aarav. Calls, WhatsApp, SMS, email, chat, video and a walk-in sit on one line.
+1. Choose **Counsellor**. You are Priya. Open Aarav: calls, WhatsApp, SMS, email, chat, video and a walk-in sit on one line.
 2. He wrote "Kal shaam 5 baje call karna". Press **Add 5:00 pm** and it becomes the next step.
-3. Open **Guide**, then **Be the student**, and put Aarav's page beside yours. Chat, call and send him a comparison. He taps "I want this one" and it joins his applications.
-4. Schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
-5. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. Sign in as Arjun, the manager, to see the alerts.
-6. Open the same workspace in another browser. The right password gets you nothing until that browser is approved. Sign in as Rahul from IT and approve it by its number, as an office would. The button under the number exists only in test workspaces.
-7. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
+3. Press **Call**, **Voice call in the browser**. Aarav's page opens in a second window and rings. Answer it, then chat, and send him a comparison. He taps "I want this one" and it joins his applications.
+4. Switch to **Team lead**. **Enquiries** says who got each new student and why, **Pipeline** shows the whole team by stage.
+5. Switch to **Manager**. Under **People**, a new counsellor's account waits for your yes. Approve or refuse it. Stop Priya's access, and her screen closes at once.
+6. Back as Priya, schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
+7. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. The manager sees the alerts under **Security**.
+8. Open the same workspace in another browser. The right password gets you nothing until IT has approved that browser by its number. The button under the number exists only in test workspaces.
+9. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
 
 <p>
-  <a href="docs/images/today.jpg"><img src="docs/images/today.jpg" height="150" alt="A counsellor's start page: whom to begin with, and the working day as one line"></a>
-  <a href="docs/images/business.jpg"><img src="docs/images/business.jpg" height="150" alt="The manager's page: how far students get and why they leave, without a name"></a>
-  <a href="docs/images/security.jpg"><img src="docs/images/security.jpg" height="150" alt="The activity log: who did what and from which network, with students as references"></a>
+  <a href="docs/images/pipeline.jpg"><img src="docs/images/pipeline.jpg" height="150" alt="The team lead's pipeline: five columns from New to Enrolled, with whoever waits longest on top"></a>
+  <a href="docs/images/enquiries.jpg"><img src="docs/images/enquiries.jpg" height="150" alt="New enquiries: where each came from, who got it and why, and how soon it was answered"></a>
   <a href="docs/images/student.jpg"><img src="docs/images/student.jpg" height="150" alt="The student's private page in Hindi, with four questions ready to send"></a>
+  <br>
+  <a href="docs/images/people.jpg"><img src="docs/images/people.jpg" height="150" alt="The manager's list of people: one account waits for a yes, and anybody can be stopped"></a>
+  <a href="docs/images/business.jpg"><img src="docs/images/business.jpg" height="150" alt="The manager's figures: how far students get and why they leave, without a name"></a>
+  <a href="docs/images/security.jpg"><img src="docs/images/security.jpg" height="150" alt="The activity log: who did what and from which network, with students as references"></a>
 </p>
 
-*From the left: a counsellor's start page, the manager's numbers without names, the activity log, and the student's private page in Hindi.*
+*Top: the team lead's pipeline and new enquiries, and the student's private page in Hindi. Below: the manager's list of people, the figures without names, and the activity log.*
 
 ## What was asked, and where it is
 
@@ -49,9 +54,10 @@ Every role has its own list under **Guide** in the app. The shortest tour:
 | Only office devices on the office network | Each browser signs every request with a key that can't be copied out, and must be on an approved network. IT approves browsers under Access. |
 | Contacts masked, export blocked, every view logged | No role can see a number or export a list. Security shows every view, in a log that can't be changed unnoticed. Screens with students faintly show who is signed in and when. |
 | One CRM for calls, WhatsApp, SMS, email, chat, video and walk-ins | One timeline per student, and one gateway for everything that goes out or comes in. |
-| Lead capture and allocation | Our enquiry form, the form already on the office's own website, a front-desk form, and first messages from unknown numbers. Each lead is offered to one counsellor by language, course and room, and moves on after five minutes. |
-| Counselling pipeline | New, Contacted, Counselled, Applying, Enrolled. A stage changes only on evidence, such as a real reply. |
-| Role-based views | Counsellors see their own students, leads their team, managers only counts and references, IT only browsers and accounts. |
+| Lead capture and allocation | Our enquiry form, the form already on the office's own website, a front-desk form, and first messages from unknown numbers. Each lead is offered to one counsellor by language, course and room, and moves on after five minutes. Under Enquiries the team lead reads who got each one, why, and how fast. |
+| Counselling pipeline | A board from New, Contacted, Counselled and Applying to Enrolled. Nobody drags a card: a stage changes only on evidence, such as a real reply. |
+| Role-based views | Counsellors see their own students, leads their team, managers only counts and references, IT only browsers and accounts. One table decides on the server, and People shows it. |
+| Who may work here | IT prepares an account and can't open it. A manager, or for a counsellor the team lead, says yes or no. Any of them can stop somebody at once. |
 
 ## Run it as a real office
 
@@ -60,11 +66,11 @@ npm run office                 # on this computer
 npm run deploy -- --office     # online, separate from the test site
 ```
 
-An office starts with an empty database and a setup code that works once. Whoever uses it becomes the first IT approver and adds the others. IT never learns a password: each person chooses their own with a start code.
+An office starts with an empty database and a setup code that works once. Whoever uses it becomes the first IT approver and adds the others. Once there is a manager, an account that IT adds stays shut until a manager or the team lead says yes. IT never learns a password: each person chooses their own with a start code.
 
 - **Nothing is simulated in an office.** A channel without a provider account is off, so "Delivered" always means delivered.
 - **The office's own website form can feed it.** IT creates a key under Access, Website forms. That key can add an enquiry and read nothing.
-- **Somebody leaves:** IT switches the account off, and the team lead shares out all their students in one step.
+- **Somebody leaves:** the manager, the team lead or IT stops their access, every open screen clears, and the team lead shares out all their students in one step.
 - **An office line can have two addresses,** IPv4 and IPv6. IT approves both under Access. Otherwise people are refused whenever the provider switches from one to the other.
 
 ## What is real and what is simulated
