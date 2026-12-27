@@ -91,6 +91,8 @@
   .field:focus { outline: none; border-color: var(--color-leaf); box-shadow: 0 0 0 3px rgb(15 92 67 / 0.16); }
   .field[aria-invalid='true'] { border-color: var(--color-stop); }
   .field:disabled { background: var(--color-well); color: var(--color-faint); }
+  /* An iPhone zooms the whole page when the text of a field is smaller than this. */
+  @media (pointer: coarse) { .field { font-size: 16px; } }
   select.field { appearance: none; padding-right: 32px; background-image: url('/chevron.svg'); background-repeat: no-repeat; background-position: right 10px center; background-size: 14px; }
   /* Positioned, so hidden labels inside a list cannot stretch the page behind it. */
   .scroll { position: relative; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-edge) transparent; }
