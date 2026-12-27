@@ -200,10 +200,4 @@ export function listStudents(ctx: Ctx, actor: StaffActor, filter: { q: string; s
   return { now: ctx.now(), rest: restAfter(ctx.db.rowsRead - before), students: rows.map((s) => ({ id: s.id, name: s.name, course: s.course, language: s.language, stage: s.stage, owner: names.get(s.owner_id ?? '') ?? null, lastAt: s.last_event_at, waitingSince: s.waiting_since })) };
 }
 
-export function programmesFor(ctx: Ctx, course: string | null) {
-  return ctx.db.all<{ id: string; course: string; title: string; mode: string; session: string; fee: number; fee_basis: string; exam: string; recognition: string; source: string; checked_at: number | null; university: string; city: string }>(
-    `SELECT p.id, p.course, p.title, p.mode, p.session, p.fee, p.fee_basis, p.exam, p.recognition, p.source, p.checked_at, u.name AS university, u.city FROM programmes p JOIN universities u ON u.id = p.university_id
-     WHERE (? = '' OR p.course = ?) ORDER BY p.fee`, course ?? '', course ?? '');
-}
-
 export const isLate = (ctx: Ctx, since: number | null) => since !== null && ctx.now() - since > WAIT_TARGET_MINUTES * MINUTE;

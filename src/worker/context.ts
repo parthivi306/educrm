@@ -210,7 +210,7 @@ export class Ctx {
   }
 
   // ── Live screens. Sockets carry "something changed", never student data ───
-  /** Topics: student:<id> · today:<staffId> · team:<teamId> · session:<sid> · security · business · devices */
+  /** Topics: student:<id> · today:<staffId> · team:<teamId> · session:<sid> · security · business · programmes · devices */
   private announce(topics: string[]): void {
     const students = topics.filter((t) => t.startsWith('student:')).map((t) => t.slice(8));
     const access = new Map(
@@ -235,6 +235,7 @@ export class Ctx {
         if (t.startsWith('team:')) return who.role === 'lead' && t.slice(5) === who.teamId;
         if (t.startsWith('session:')) return t.slice(8) === who.sid;
         if (t === 'business') return who.role === 'manager';
+        if (t === 'programmes') return who.role !== 'it';
         if (t === 'security') return who.role === 'manager' || who.role === 'it';
         if (t === 'devices') return who.role === 'it' || who.role === 'manager';
         return false;

@@ -1,5 +1,5 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Messages the server stopped. An index can only be used if the query repeats its condition word for word. */
 export const STOPPED = `state IN ('blocked','unknown','failed')`;
@@ -126,7 +126,8 @@ CREATE INDEX suggestions_student ON suggestions (student_id);
 CREATE TABLE universities (id TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE programmes (
   id TEXT PRIMARY KEY, university_id TEXT NOT NULL, course TEXT NOT NULL, title TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL,
-  fee INTEGER NOT NULL, fee_basis TEXT NOT NULL, exam TEXT NOT NULL, recognition TEXT NOT NULL, source TEXT NOT NULL, checked_at INTEGER
+  fee INTEGER NOT NULL, fee_basis TEXT NOT NULL, exam TEXT NOT NULL, recognition TEXT NOT NULL, source TEXT NOT NULL, checked_at INTEGER,
+  checked_by TEXT, closed_at INTEGER, version INTEGER NOT NULL DEFAULT 1
 ) WITHOUT ROWID;
 CREATE TABLE applications (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, programme_id TEXT NOT NULL, session TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'shortlisted',

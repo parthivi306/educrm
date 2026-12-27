@@ -1,4 +1,4 @@
-import type { AlertKind, ApplicationStage, Channel, Evidence, Language, PermissionChannel, ShareField, SharePermission, Stage, StepKind, Transport } from '../../shared/domain.ts';
+import type { AlertKind, ApplicationStage, Channel, CourseId, Evidence, Language, PermissionChannel, ShareField, SharePermission, Stage, StepKind, Transport } from '../../shared/domain.ts';
 import type { Role } from '../../shared/policy.ts';
 
 export interface Me {
@@ -51,6 +51,11 @@ export interface StudentRecord {
 export interface Programme {
   id: string; course: string; title: string; mode: string; session: string; fee: number; fee_basis: string; exam: string; recognition: 'listed' | 'not_checked'; source: string; checked_at: number | null; university: string; city: string;
 }
+export interface ListedProgramme {
+  id: string; universityId: string; course: CourseId; title: string; session: string; fee: number; instalments: number; exam: string;
+  recognition: 'listed' | 'not_checked' | 'not_listed'; source: string; checkedAt: number | null; checkedBy: string | null; closed: boolean; version: number; applying: number;
+}
+export interface ProgrammeList { now: number; universities: Array<{ id: string; name: string; city: string }>; programmes: ListedProgramme[] }
 export type Trouble = 'unassigned' | 'left' | 'waiting' | 'missed' | 'overdue' | 'held';
 export interface StuckStudent {
   id: string; name: string; course: string; language: Language; stage: Stage; ownerId: string | null; owner: string | null; trouble: Trouble; why: string | null; wait: number; due: number | null; missed: number; version: number; since: number;

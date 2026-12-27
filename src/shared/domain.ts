@@ -15,6 +15,9 @@ export const COURSES = {
 } as const;
 export type CourseId = keyof typeof COURSES;
 
+/** Where a university's approval to teach online is looked up. */
+export const DEFAULT_CHECK = 'UGC-DEB list';
+
 export const LANGUAGES = { hi: 'Hindi', en: 'English' } as const;
 export type Language = keyof typeof LANGUAGES;
 

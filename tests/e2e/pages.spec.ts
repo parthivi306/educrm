@@ -47,6 +47,11 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   const neha = await office.signIn('Neha Kapoor');
   await expect(neha.getByRole('heading', { name: /students need you/ })).toBeVisible();
   await inspect(neha, 'team');
+  await neha.getByRole('link', { name: 'Programmes' }).click();
+  await neha.getByRole('button', { name: 'Change Online MBA, Aravali Online University' }).click();
+  await inspect(neha, 'programme dialog', ['desk', 'phone']);
+  await neha.keyboard.press('Escape');
+  await inspect(neha, 'programmes');
   const arjun = await office.signIn('Arjun Rao');
   await expect(arjun.getByText('How far students get')).toBeVisible();
   await inspect(arjun, 'business');

@@ -34,6 +34,7 @@ export const POLICY = {
   'application.write': { counsellor: 'own', lead: 'own' },
   'application.share': { counsellor: 'own', lead: 'own' },
   'programme.read': { counsellor: 'own', lead: 'team' },
+  'programme.write': { lead: 'team', manager: 'all' },
 
   // Team
   'team.read': { lead: 'team' },

@@ -34,7 +34,7 @@ function find(ctx: Ctx, student: StudentRow, id: string): ApplicationRow {
 }
 
 interface Listed { id: string; session: string; title: string; university: string }
-const listed = (ctx: Ctx, programmeId: string) => ctx.db.one<Listed>('SELECT p.id, p.session, p.title, u.name AS university FROM programmes p JOIN universities u ON u.id = p.university_id WHERE p.id = ?', programmeId);
+const listed = (ctx: Ctx, programmeId: string) => ctx.db.one<Listed>('SELECT p.id, p.session, p.title, u.name AS university FROM programmes p JOIN universities u ON u.id = p.university_id WHERE p.id = ? AND p.closed_at IS NULL', programmeId);
 const twinOf = (ctx: Ctx, student: StudentRow, p: Listed) => ctx.db.one<{ id: string; stage: ApplicationStage }>('SELECT id, stage FROM applications WHERE student_id = ? AND programme_id = ? AND session = ?', student.id, p.id, p.session);
 function shortlist(ctx: Ctx, student: StudentRow, p: Listed): string {
   const now = ctx.now();

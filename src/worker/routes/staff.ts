@@ -12,7 +12,8 @@ import { businessView } from '../domain/business.ts';
 import { resolveSameNumber } from '../domain/join.ts';
 import { addPerson, changePerson, newStartCode, setBrowserPeople } from '../domain/people.ts';
 import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveDetails, saveOutcome, settleStep, settleSuggestion } from '../domain/pipeline.ts';
-import { listStudents, programmesFor, readStudent, todayFor } from '../domain/record.ts';
+import { addProgramme, openProgramme, programmeList, programmesFor, renameUniversity, saveProgramme } from '../domain/programmes.ts';
+import { listStudents, readStudent, todayFor } from '../domain/record.ts';
 import { accessView, actionEvidence, addNetwork, alertList, approveDevice, auditList, endStaffSessions, recentStops, removeNetwork, resolveAlert, revokeDevice, setAccount, verifyLog } from '../domain/security.ts';
 import { addEvent, firstName, restage, studentById, studentFor, touchStudent } from '../domain/students.ts';
 import { coverStudents, passToTeam, reassign, setShift, shareOut, teamFloor } from '../domain/team.ts';
@@ -203,6 +204,27 @@ post('/students/:id/applications/:other/ask', 'application.share', z.object({ fi
   return { ok: true };
 });
 post('/students/:id/applications/:other/share', 'application.share', none, (ctx, a, { id, other }) => shareApplication(ctx, a, studentFor(ctx, a, 'application.share', id), other));
+
+// ── The programme list ────────────────────────────────────────────────────────
+
+const programme = z.object({
+  universityId: z.string().max(40).nullable().default(null), university: z.string().trim().max(80).default(''), city: z.string().trim().max(40).default(''),
+  course: oneOf(COURSES), title: short(80, 'Enter a title.'), session: short(40, 'Enter a session, for example January 2027.'),
+  fee: z.number('Enter the fee.').int('Enter the fee in whole rupees.').min(1_000, 'Enter the whole fee, in rupees.').max(50_00_000, 'That fee looks too high.'),
+  instalments: z.number().int().min(1).max(60), exam: short(80, 'Say how exams are held.'),
+  approval: z.enum(['keep', 'listed', 'not_listed']).default('keep'), source: z.string().trim().max(80).default(''),
+});
+get('/programmes/all', 'programme.write', (ctx) => programmeList(ctx));
+post('/programmes', 'programme.write', programme, (ctx, a, { body }) => ({ id: addProgramme(ctx, a, body) }));
+post('/programmes/:id', 'programme.write', programme.extend({ version: z.number().int() }), (ctx, a, { id, body }) => saveProgramme(ctx, a, id, body.version, body));
+post('/programmes/:id/open', 'programme.write', z.object({ open: z.boolean() }), (ctx, a, { id, body }) => {
+  openProgramme(ctx, a, id, body.open);
+  return { ok: true };
+});
+post('/universities/:id', 'programme.write', z.object({ name: short(80, 'Enter the name of the university.'), city: short(40, 'Enter the city of the university.') }), (ctx, a, { id, body }) => {
+  renameUniversity(ctx, a, id, body);
+  return { ok: true };
+});
 
 // ── Calls ─────────────────────────────────────────────────────────────────────
 

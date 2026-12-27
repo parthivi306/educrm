@@ -44,7 +44,7 @@ interface DialogProps {
 
 // ── Counselling outcome, saved together with the next step ───────────────────
 
-const SESSIONS = ['January 2027', 'July 2027', 'Not decided'];
+export const SESSIONS = ['January 2027', 'July 2027', 'Not decided'];
 
 export function OutcomeDialog({ record, onClose }: DialogProps) {
   const { student, outcome, step } = record;

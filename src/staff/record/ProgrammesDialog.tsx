@@ -1,19 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { COURSES, type CourseId } from '../../shared/domain.ts';
-import { DAY } from '../../shared/time.ts';
 import { Bones, Button, Dialog, Field, Notice, Tag, Wide, cx, rupees } from '../../ui/kit.tsx';
 import { firstName, plural } from '../../ui/words.ts';
 import { newClientId } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
 import type { Programme, StudentRecord } from '../lib/types.ts';
+import { approvalOf, checkedAgo } from './approval.ts';
 import { useChange } from './dialogs.tsx';
-
-const STALE = 30;
 
 /** Up to three programmes side by side, with how fresh each record is. */
 export function ProgrammesDialog({ record, onClose }: { record: StudentRecord; onClose: () => void }) {
-  const { api } = useSession();
+  const { api, me } = useSession();
   const name = firstName(record.student.name);
   const [course, setCourse] = useState<string>(record.student.course === 'unsure' ? 'mba' : record.student.course);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -22,7 +20,6 @@ export function ProgrammesDialog({ record, onClose }: { record: StudentRecord; o
   const { busy, error, change } = useChange(record.student.id);
   const has = new Set(record.applications.map((a) => a.programmeId));
   const toggle = (id: string) => setChosen(chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id].slice(-3));
-  const days = (p: Programme) => (p.checked_at ? Math.floor((data!.now - p.checked_at) / DAY) : null);
   return (
     <Dialog wide title="Compare programmes" onClose={onClose}
       footer={
@@ -48,7 +45,7 @@ export function ProgrammesDialog({ record, onClose }: { record: StudentRecord; o
             <tbody>
               {data.programmes.map((p) => {
                 const on = chosen.includes(p.id);
-                const age = days(p);
+                const state = approvalOf({ recognition: p.recognition, checkedAt: p.checked_at }, data.now);
                 return (
                   <tr key={p.id} className={cx('cursor-pointer border-b border-line align-top transition-colors', on ? 'bg-leaf-wash' : 'hover:bg-paper')} onClick={() => toggle(p.id)}>
                     <td className="py-3 pl-1"><input type="checkbox" className="size-[18px] accent-leaf" checked={on} onChange={() => toggle(p.id)} onClick={(e) => e.stopPropagation()} aria-label={`Choose ${p.university}`} /></td>
@@ -56,14 +53,14 @@ export function ProgrammesDialog({ record, onClose }: { record: StudentRecord; o
                     <td className="py-3 pr-4 text-right"><b>{rupees(p.fee)}</b><div className="text-sm text-soft">{p.fee_basis.replace('Full programme, ', '')}</div></td>
                     <td className="py-3 pr-3">{p.exam}</td>
                     <td className="py-3 pr-3">{p.session}</td>
-                    <td className="py-3">{p.recognition === 'listed' && age !== null ? <><Tag tone={age > STALE ? 'due' : 'good'}>{age > STALE ? 'Check again' : 'Listed'}</Tag><div className="text-sm text-soft">Checked {plural(age, 'day')} ago</div></> : <><Tag tone="stop">Not checked</Tag><div className="text-sm text-soft">Don't promise approval</div></>}</td>
+                    <td className="py-3">{(state === 'listed' || state === 'old') && p.checked_at !== null ? <><Tag tone={state === 'old' ? 'due' : 'good'}>{state === 'old' ? 'Check again' : 'Listed'}</Tag><div className="text-sm text-soft">{checkedAgo(p.checked_at, data.now)}</div></> : <><Tag tone="stop">Not checked</Tag><div className="text-sm text-soft">Don't promise approval</div></>}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
           {data.programmes.length === 0 && <p className="py-8 text-center text-soft">No programmes are listed for this course yet.</p>}
-          <p className="mt-3 text-sm text-soft">Universities and fees here are made up for testing.</p>
+          {me.demo && <p className="mt-3 text-sm text-soft">Universities and fees here are made up for testing.</p>}
         </Wide>
       )}
     </Dialog>

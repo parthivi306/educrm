@@ -193,6 +193,9 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
       if (d.state === 'follow_up') return { icon: Prohibit, tone: 'stop', text: <>Details had already gone to {d.university}. {strong('Tell them permission was withdrawn.')}</> };
       return { icon: ShareNetwork, tone: 'good', text: <>{who} shared {fields} with {strong(d.university)}. Received by a test inbox</> };
     }
+    case 'programme':
+      if (d.lost) return { icon: Prohibit, tone: 'stop', text: <>{strong(d.university)}: {d.title} is {strong('not on the approval list')}, says {who}. Talk to {student} about it</> };
+      return { icon: Student, text: <>{strong(d.university)}: the fee for {d.title} is now {strong(rupees(d.fee[1]))}, it was {rupees(d.fee[0])}. Changed by {who}</> };
     case 'application': {
       const to = APPLICATION_STAGE_LABEL[d.to as ApplicationStage];
       return { icon: Student, tone: d.to === 'dropped' ? undefined : 'good', text: <>{strong(d.university)}: {to}{d.evidence ? `. ${d.evidence}` : ''}{d.reason ? `. ${d.reason}` : ''}</> } as ReturnType<typeof describe>;

@@ -1,4 +1,4 @@
-import { ChartBar, ClipboardText, Compass, IdentificationCard, ListChecks, ShieldCheck, SignOut, Student, UserPlus, UsersThree, type Icon } from '@phosphor-icons/react';
+import { ChartBar, ClipboardText, Compass, GraduationCap, IdentificationCard, ListChecks, ShieldCheck, SignOut, Student, UserPlus, UsersThree, type Icon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
@@ -17,6 +17,7 @@ import { Unattended } from './Unattended.tsx';
 const Students = lazy(() => import('./pages/Students.tsx'));
 const Team = lazy(() => import('./pages/Team.tsx'));
 const Business = lazy(() => import('./pages/Business.tsx'));
+const Programmes = lazy(() => import('./pages/Programmes.tsx'));
 const Security = lazy(() => import('./pages/Security.tsx'));
 const Access = lazy(() => import('./pages/Access.tsx'));
 const Guide = lazy(() => import('./Guide.tsx'));
@@ -27,6 +28,7 @@ const PAGES: Array<{ path: string; label: string; icon: Icon; action: Action }> 
   { path: '/team', label: 'Team', icon: UsersThree, action: 'team.read' },
   { path: '/students', label: 'Students', icon: Student, action: 'student.list' },
   { path: '/business', label: 'Business', icon: ChartBar, action: 'business.read' },
+  { path: '/programmes', label: 'Programmes', icon: GraduationCap, action: 'programme.write' },
   { path: '/access', label: 'Access', icon: IdentificationCard, action: 'device.approve' },
   { path: '/security', label: 'Security', icon: ShieldCheck, action: 'alert.read' },
 ];
@@ -61,6 +63,7 @@ export function Shell() {
                     <Route path={`${base}/team`}>{page('team.read', <Team />)}</Route>
                     <Route path={`${base}/team/:id`}>{(p) => page('team.read', <Team id={p.id} />)}</Route>
                     <Route path={`${base}/business`}>{page('business.read', <Business />)}</Route>
+                    <Route path={`${base}/programmes`}>{page('programme.write', <Programmes />)}</Route>
                     <Route path={`${base}/security`}>{page('alert.read', <Security />)}</Route>
                     <Route path={`${base}/access`}>{page('device.approve', <Access />)}</Route>
                     <Route><Redirect to={home} replace /></Route>
@@ -86,9 +89,9 @@ function Rail({ pages, path, guide, onGuide }: { pages: typeof PAGES; path: stri
     clearDrafts();
     go(`/w/${api.workspace}`);
   };
-  const item = 'flex min-w-14 flex-col items-center gap-0.5 rounded-md px-1.5 py-2 text-xs transition-colors';
+  const item = 'flex min-w-14 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs transition-colors';
   return (
-    <nav aria-label="Main" className="order-last flex shrink-0 items-center gap-1 bg-rail px-2 py-1 text-rail-soft on-dark lg:order-first lg:w-[76px] lg:flex-col lg:px-2 lg:py-3">
+    <nav aria-label="Main" className="order-last flex shrink-0 items-center gap-1 bg-rail px-2 py-1 text-rail-soft on-dark lg:order-first lg:w-[84px] lg:flex-col lg:px-1.5 lg:py-3">
       <a href="/" className="hidden lg:mb-3 lg:block" aria-label="EduCRM start page"><Mark size={34} /></a>
       {pages.map(({ path: p, label, icon: PageIcon }) => {
         const on = path.startsWith(`${base}${p}`);

@@ -1,4 +1,4 @@
-import { CONSENT, EVIDENCE, PERMISSION_CHANNELS, STAGES, type Budget, type Channel, type CloseReason, type Evidence, type Language, type Stage, type StepKind } from '../shared/domain.ts';
+import { CONSENT, COURSES, EVIDENCE, PERMISSION_CHANNELS, STAGES, type Budget, type Channel, type CloseReason, type CourseId, type Evidence, type Language, type Stage, type StepKind } from '../shared/domain.ts';
 import { DAY, HOUR, MINUTE, isOpen, istAt, istParts, istStartOfDay, nextOpen } from '../shared/time.ts';
 import { SYSTEM, type Ctx } from './context.ts';
 import { saveContact } from './domain/intake.ts';
@@ -78,7 +78,7 @@ export function seedDemo(ctx: Ctx): void {
     db.insert('staff', { id: p.id, name: p.name, login: p.id, role: p.role, team_id: p.team, languages: JSON.stringify(p.languages), capacity: p.capacity, password_hash: hash, last_assigned_at: now - (i + 1) * HOUR, position: i });
   for (const [id, name, city] of UNIVERSITIES) db.insert('universities', { id, name, city });
   for (const [course, uni, fee, basis, exam, recognition, checked] of PROGRAMMES)
-    db.insert('programmes', { id: `${uni}-${course}`, university_id: uni, course, title: TITLES[course as keyof typeof TITLES], mode: 'Online', session: 'January 2027', fee, fee_basis: basis, exam, recognition, source: 'Illustrative record', checked_at: checked === null ? null : now - checked * DAY });
+    db.insert('programmes', { id: `${uni}-${course}`, university_id: uni, course, title: TITLES[course as keyof typeof TITLES], mode: 'Online', session: 'January 2027', fee, fee_basis: basis, exam, recognition, source: 'Illustrative record', checked_at: checked === null ? null : now - checked * DAY, checked_by: checked === null ? null : COURSES[course as CourseId].level === 'After 12th' ? 'vikram' : 'neha' });
 
   // ── Small helpers that write the past ──────────────────────────────────────
   /** `back` working days ago, at a set time. Nothing in this office ever happens on a Sunday. */

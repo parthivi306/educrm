@@ -14,6 +14,7 @@ const REFRESH: Array<[RegExp, (id: string) => unknown[][]]> = [
   [/^today:/, () => [['today'], ['students']]],
   [/^team:/, () => [['team'], ['students']]],
   [/^business$/, () => [['business']]],
+  [/^programmes$/, () => [['programmes'], ['programme-list']]],
   [/^security$/, () => [['alerts'], ['audit'], ['access']]],
   [/^devices$/, () => [['access']]],
 ];
