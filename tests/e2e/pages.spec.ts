@@ -94,6 +94,29 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   office.quiet();
 });
 
+test('a part that is gone after an update is replaced alone, and the rest goes on', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const priya = await office.signIn('Priya Nair');
+  // A new version is online, and the files of the old one no longer exist.
+  const gone = /\/assets\/(Students|Guide)-[^/]+\.js$/;
+  await priya.route(gone, (route) => route.fulfill({ status: 404 }));
+  const main = priya.getByRole('main');
+  await priya.getByRole('link', { name: 'Students' }).click();
+  await expect(main.getByRole('heading', { name: 'This page did not load' })).toBeVisible();
+  await inspect(priya, 'missing page', ['desk', 'phone']);
+  await priya.getByRole('button', { name: 'Guide', exact: true }).click();
+  await expect(priya.getByRole('complementary', { name: 'Guide for reviewers' }).getByRole('heading', { name: 'This page did not load' })).toBeVisible();
+  await priya.getByRole('button', { name: 'Guide', exact: true }).click();
+  await priya.getByRole('link', { name: 'Today' }).click();
+  await expect(priya.getByText('Planned for today')).toBeVisible();
+  await priya.getByRole('link', { name: 'Students' }).click();
+  await priya.unroute(gone);
+  await main.getByRole('button', { name: 'Load it again' }).click();
+  await expect(main.getByRole('heading', { name: 'Students' })).toBeVisible();
+  // The browser itself complains about the missing files.
+  office.quiet(/^staff: /);
+});
+
 test('every student page is accessible in both languages', async ({ browser }) => {
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');

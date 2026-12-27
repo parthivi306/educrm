@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Route, Switch, useLocation } from 'wouter';
-import { ApiError, Bones, Toasts } from '../ui/kit.tsx';
+import { ApiError, Bones, Button, Safe, Toasts } from '../ui/kit.tsx';
 import '../ui/theme.css';
 import { StudentApi } from './api.ts';
 import { Enquiry } from './Enquiry.tsx';
@@ -44,4 +44,6 @@ function App() {
     </Toasts>
   );
 }
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+const t = speak(language);
+const broken = <Page language={language}><div className="py-16 text-center"><h1 className="text-xl">{t('trouble')}</h1><Button className="mt-4" onClick={() => location.reload()}>{t('loadAgain')}</Button></div></Page>;
+createRoot(document.getElementById('root')!).render(<StrictMode><Safe instead={broken}><App /></Safe></StrictMode>);

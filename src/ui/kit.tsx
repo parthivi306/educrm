@@ -1,5 +1,5 @@
 import { CheckCircle, CircleNotch, Info, WarningCircle, X } from '@phosphor-icons/react';
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { Component, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 export const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ');
 
@@ -100,6 +100,17 @@ export function Empty({ icon, title, children, action }: { icon?: ReactNode; tit
     </div>
   );
 }
+/** A part that breaks, or can't be loaded because a new version went online, is replaced alone. Without this the whole page would go blank. */
+export class Safe extends Component<{ at?: string; instead: ReactNode; children: ReactNode }, { broken: boolean }> {
+  override state = { broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  /** Another page gets a chance of its own. */
+  override componentDidUpdate(before: { at?: string }) { if (this.state.broken && before.at !== this.props.at) this.setState({ broken: false }); }
+  override render() { return this.state.broken ? this.props.instead : this.props.children; }
+}
+export const LoadAgain = () => (
+  <Empty title="This page did not load" action={<Button kind="primary" onClick={() => location.reload()}>Load it again</Button>}>There may be a new version. Everything you saved is safe.</Empty>
+);
 /** A table wider than a small screen: it scrolls inside its own frame, by touch or with the arrow keys. */
 export const Wide = ({ label, className, children }: { label: string; className?: string | undefined; children: ReactNode }) => (
   <div role="region" aria-label={label} tabIndex={0} className={cx('overflow-x-auto', className)}>{children}</div>

@@ -61,6 +61,7 @@ const TEXT = {
   hiddenNumber: ['Your number was hidden from the counsellor. To change your contact, use My choices.', 'आपका नंबर काउंसलर से छिपा दिया गया। संपर्क बदलने के लिए “मेरी पसंद” देखें।'],
   offline: ['No connection. Your message is still here.', 'कनेक्शन नहीं है। आपका मैसेज यहीं है।'],
   trouble: ['Something went wrong. Please try again.', 'कुछ गड़बड़ हुई। कृपया फिर कोशिश करें।'],
+  loadAgain: ['Load the page again', 'पेज फिर से लोड करें'],
   want: ['I want this one', 'मुझे यह चाहिए'],
   yourPick: ['Your choice. Your counsellor will help you apply.', 'आपकी पसंद। आवेदन में काउंसलर मदद करेंगे।'],
   iWant: ['I want {uni}', 'मुझे {uni} चाहिए'],

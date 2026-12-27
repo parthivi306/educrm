@@ -6,7 +6,7 @@ import { ROLE_LABEL, can, type Action } from '../shared/policy.ts';
 import { clockTime, isOpen, shortDay } from '../shared/time.ts';
 import { useOfficeNow } from '../ui/clock.ts';
 import { Mark } from '../ui/Mark.tsx';
-import { Bones, Empty, Menu, Monogram, cx, initials } from '../ui/kit.tsx';
+import { Bones, Empty, LoadAgain, Menu, Monogram, Safe, cx, initials } from '../ui/kit.tsx';
 import { clearDrafts } from './lib/drafts.ts';
 import { GuideContext } from './lib/guide.ts';
 import { CallProvider } from './lib/calls.tsx';
@@ -56,7 +56,7 @@ export function Shell() {
           <div className="flex min-h-0 flex-1">
             <main className="min-h-0 min-w-0 flex-1" id="main">
               <GuideContext value={me.demo && !guide ? openGuide : null}>
-                <Suspense fallback={<Bones rows={6} className="p-6" />}>
+                <Safe at={path} instead={<LoadAgain />}><Suspense fallback={<Bones rows={6} className="p-6" />}>
                   <Switch>
                     <Route path={`${base}/today`}>{page('today.read', <Today />)}</Route>
                     <Route path={`${base}/today/:id`}>{(p) => page('today.read', <Today id={p.id} />)}</Route>
@@ -70,10 +70,14 @@ export function Shell() {
                     <Route path={`${base}/access`}>{page('device.approve', <Access />)}</Route>
                     <Route><Redirect to={home} replace /></Route>
                   </Switch>
-                </Suspense>
+                </Suspense></Safe>
               </GuideContext>
             </main>
-            {me.demo && guide && <Suspense fallback={null}><Guide onClose={() => setGuide(false)} /></Suspense>}
+            {me.demo && guide && (
+              <Safe instead={<aside aria-label="Guide for reviewers" className="fixed top-8 right-0 bottom-0 z-20 w-[min(372px,100vw)] border-l border-line bg-paper shadow-panel max-lg:bottom-[62px]"><LoadAgain /></aside>}>
+                <Suspense fallback={null}><Guide onClose={() => setGuide(false)} /></Suspense>
+              </Safe>
+            )}
           </div>
         </div>
       </div>

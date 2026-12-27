@@ -1,7 +1,7 @@
 import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Route, Switch } from 'wouter';
-import { Button, Empty, Toasts } from '../ui/kit.tsx';
+import { Button, Empty, LoadAgain, Safe, Toasts } from '../ui/kit.tsx';
 import '../ui/theme.css';
 import { readConfig } from './lib/api.ts';
 import { SessionProvider } from './lib/session.tsx';
@@ -24,4 +24,4 @@ function App() {
     </Toasts>
   );
 }
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Safe instead={<LoadAgain />}><App /></Safe></StrictMode>);
