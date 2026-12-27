@@ -45,7 +45,31 @@ test('a reviewer starts in a role, switches to every other one, and each sees on
     await priya.waitForTimeout(800);
     expect(office.context.pages().length).toBe(tabs);
   });
-  office.quiet();
+
+  await test.step('the manager stops a counsellor and gives access back, and one click signs that tab in again', async () => {
+    const tabs = office.context.pages().length;
+    await arjun.goto(arjun.url().replace(/enquiries$/, 'people'));
+    await arjun.getByRole('button', { name: 'Stop access for Priya Nair' }).click();
+    await arjun.getByRole('dialog').getByRole('textbox').fill('Laptop reported lost');
+    await arjun.getByRole('dialog').getByRole('button', { name: 'Stop access' }).click();
+    await expect(priya.getByRole('heading', { name: 'You can no longer sign in here' })).toBeVisible();
+    await expect(priya.getByRole('button', { name: 'Go to the manager' })).toBeVisible();
+    await strip(arjun).getByRole('button', { name: 'Counsellor' }).click();
+    await expect(priya.getByText('This account is closed at the moment')).toBeVisible();
+    // The right password still opens nothing.
+    await priya.getByText('Sign in by typing, or as someone else').click();
+    await priya.getByLabel('Login').fill('priya');
+    await priya.getByLabel('Password').fill(await priya.locator('details b').innerText());
+    await priya.getByRole('button', { name: 'Continue' }).click();
+    await expect(priya.getByText('Your access was stopped. Please talk to your manager or team lead.')).toBeVisible();
+    await arjun.getByRole('button', { name: 'Give access back to Priya Nair' }).click();
+    await expect(arjun.getByRole('button', { name: 'Stop access for Priya Nair' })).toBeVisible();
+    await strip(arjun).getByRole('button', { name: 'Counsellor' }).click();
+    await expect(priya.getByRole('heading', { level: 1, name: HOME.Counsellor })).toBeVisible();
+    expect(office.context.pages().length).toBe(tabs);
+  });
+  // Priya's open screen, and her attempt to come back.
+  office.quiet(/^Counsellor: 40[13] \/api\/(staff|open)\//);
 });
 
 test('new enquiries say who got them and why, and the pipeline shows the same students by stage', async ({ browser }) => {

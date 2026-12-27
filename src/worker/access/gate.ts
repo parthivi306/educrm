@@ -42,7 +42,7 @@ export function readCookie(header: string | null, name: string): string | null {
   return null;
 }
 
-const END_MESSAGE: Record<string, string> = {
+export const END_MESSAGE: Record<string, string> = {
   signed_out: 'You signed out.',
   idle: 'You were signed out after a period without activity.',
   browser_revoked: 'This browser was removed by IT. Student records have been cleared from the screen.',

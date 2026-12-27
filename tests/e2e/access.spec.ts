@@ -81,6 +81,25 @@ test('only a registered browser, a known network and the right person open a rec
   office.quiet(/422 .*\/approve$/);
 });
 
+test('the manager removes the browser everybody sits at, and it comes back only as a new one', async ({ browser }) => {
+  const { office, page: arjun } = await Office.openAs(browser, /^Manager/);
+  const priya = await office.enter('priya');
+  await arjun.getByRole('link', { name: 'Access' }).click();
+  await arjun.getByRole('button', { name: 'Remove' }).first().click();
+  await arjun.getByRole('dialog').getByRole('textbox').fill('Laptop reported lost');
+  await arjun.getByRole('button', { name: 'Remove browser' }).click();
+  for (const page of [arjun, priya]) await expect(page.getByRole('heading', { name: 'This browser no longer has access' })).toBeVisible();
+  await arjun.getByRole('button', { name: 'Register this browser again' }).click();
+  await arjun.getByRole('button', { name: 'Approve as the IT approver' }).click();
+  await signInWithCode(arjun, 'Arjun Rao');
+  // The second tab asks too, and leaves the new key of the first one alone.
+  await priya.getByRole('button', { name: 'Register this browser again' }).click();
+  await signInWithCode(priya, 'Priya Nair');
+  await arjun.reload();
+  await expect(arjun.getByRole('link', { name: 'Security' })).toBeVisible();
+  office.quiet(/^(staff|priya): 40[13] \/api\/(staff|open)\//);
+});
+
 test('every break-in check in the guide is refused by the server', async ({ browser }) => {
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');

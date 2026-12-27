@@ -13,17 +13,19 @@ const nameOf = (workspace: string, login: string) => `educrm-${workspace}-${logi
 /** So that the tab somebody signed in to by hand is found again too. */
 export const nameThisTab = (workspace: string, login: string): void => { window.name = nameOf(workspace, login); };
 
-/** Goes to the tab where this person is signed in already, or signs in as them in a new one. False when the browser blocked it. */
+/** The title of a tab whose access has ended. */
+export const SIGNED_OUT = 'Signed out · EduCRM';
+/** Goes to the tab of this person, and signs in as them if that tab is new or signed out. False when the browser blocked it. */
 export function openAs(workspace: string, login: string): boolean {
   const tab = window.open('', nameOf(workspace, login));
   if (!tab) return false;
-  let empty = false;
+  let inside = false;
   try {
-    empty = tab.location.href === 'about:blank';
+    inside = tab.location.pathname.startsWith(`/w/${workspace}/`) && tab.document.title !== SIGNED_OUT;
   } catch {
-    // It has gone to another site meanwhile. It still comes to the front.
+    // It has gone to another site meanwhile.
   }
-  if (empty) tab.location.href = `${location.origin}/w/${workspace}?as=${login}`;
+  if (!inside) tab.location.href = `${location.origin}/w/${workspace}?as=${login}`;
   tab.focus();
   return true;
 }

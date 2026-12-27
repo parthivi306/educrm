@@ -198,8 +198,10 @@ describe('stopping somebody, and letting them back in', () => {
     const about = (await manager.get('/audit?person=sana')).body.rows as Array<{ by: string; action: string; reason: string | null }>;
     expect(about).toContainEqual(expect.objectContaining({ by: 'Neha Kapoor', action: 'account.off', reason: 'Phone reported stolen' }));
     expect(about).toContainEqual(expect.objectContaining({ by: 'Sana Qureshi', action: 'signin.complete' }));
-    // The same answer as for a wrong password, so nobody learns from outside that the account exists.
-    expect((await enterAgain()).status).toBe(401);
+    // On the office's own browser the right password gets the reason. From outside, the answer is the one for a wrong password.
+    expect((await enterAgain()).body.error.code).toBe('account_off');
+    const outside = await new Browser(w.id).register();
+    expect((await outside.send('POST', '/api/open/signin', { login: 'sana', password: w.password })).status).toBe(401);
     expect((await neha.get('/team')).body.stuck.filter((x: any) => x.ownerId === 'sana').every((x: any) => x.trouble === 'left')).toBe(true);
     expect((await sql(`SELECT reason FROM audit WHERE action = 'account.off' AND target = 'sana'`))).toEqual([{ reason: 'Phone reported stolen' }]);
     expect((await neha.get('/people')).body.people.find((p: any) => p.id === 'sana')).toMatchObject({ on: false, here: false });
@@ -208,7 +210,7 @@ describe('stopping somebody, and letting them back in', () => {
     expect((await rahul.post('/people/sana/ask')).body).toEqual({ waiting: true });
     expect((await enterAgain()).body.error.code).toBe('account_waiting');
     expect((await answer(manager, 'sana', false)).status).toBe(200);
-    expect((await enterAgain()).status).toBe(401);
+    expect((await enterAgain()).body.error.code).toBe('account_off');
     await rahul.post('/people/sana/ask');
     expect((await asks(neha)).find((a) => a.id === 'sana')).toMatchObject({ why: 'back' });
     expect((await answer(neha, 'sana')).status).toBe(200);

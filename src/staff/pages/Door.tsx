@@ -174,6 +174,8 @@ function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid
   // The server checks them as always, and an office has neither the list of people nor the printed code.
   const [as] = useState(() => new URLSearchParams(location.search).get('as'));
   const auto = info.people?.find((p) => p.login === as && !p.own);
+  // Whoever was stopped, or still waits for a yes, is not in the list.
+  const shut = !!as && !!info.people && !info.people.some((p) => p.login === as);
   const quick = useDo();
   const { run: hurry } = quick;
   useEffect(() => {
@@ -210,7 +212,8 @@ function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid
     <div className="space-y-4">
       {info.demo && (
         <>
-          <p className="text-soft">Choose a made-up person. Start with Priya to see the whole journey.</p>
+          {shut && <Notice title="This account is closed at the moment">Choose Arjun, the manager, and give access back under People.</Notice>}
+          <p className="text-soft">Choose a made-up person.{tour.some((p) => p.id === 'priya') && ' Start with Priya to see the whole journey.'}</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {tour.map((p) => (
               <button key={p.id} type="button" disabled={first.busy} onClick={() => { setLogin(p.login); if (p.own) { setPassword(''); setTyping(true); return; } setPassword(info.password!); void begin(p.login, info.password!); }} className="flex items-center gap-3 rounded-md border border-edge bg-white px-3 py-2.5 text-left transition-colors hover:border-leaf hover:bg-leaf-wash disabled:opacity-60">

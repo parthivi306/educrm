@@ -29,7 +29,7 @@ You play everybody. The strip at the top switches between counsellor, team lead,
 2. He wrote "Kal shaam 5 baje call karna". Press **Add 5:00 pm** and it becomes the next step.
 3. Press **Call**, **Voice call in the browser**. Aarav's page opens in a second window and rings. Answer it, then chat, and send him a comparison. He taps "I want this one" and it joins his applications.
 4. Switch to **Team lead**. **Enquiries** says who got each new student and why, **Pipeline** shows the whole team by stage.
-5. Switch to **Manager**. Under **People**, a new counsellor's account waits for your yes. Approve or refuse it. Stop Priya's access, and her screen closes at once.
+5. Switch to **Manager**. Under **People**, a new counsellor's account waits for your yes. Approve or refuse it. Stop Priya's access, and her screen closes at once. Give it back before you go on.
 6. Back as Priya, schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
 7. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. The manager sees the alerts under **Security**.
 8. Open the same workspace in another browser. The right password gets you nothing until IT has approved that browser by its number. The button under the number exists only in test workspaces.
