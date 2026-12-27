@@ -1,21 +1,18 @@
 # Cost per counsellor seat, per month
 
-**₹0 for up to 17 busy counsellors. ₹9.58 per seat for an office of 50.**
+**₹0 for up to 17 counsellors. ₹5.07 per seat at 100 counsellors, ₹2.74 at 200.**
 
-That is the whole platform: servers, database, live updates, web chat, and voice and video in the browser. Messages and phone minutes are paid to telecom companies and Meta with any CRM, so they are shown on their own lines.
+One fixed Cloudflare bill pays for everything the product runs on: servers, database, live updates, web chat, and voice and video calls in the browser. The whole office shares that bill.
 
-| Counsellor seats | 5 | 10 | 15 | 25 | 50 | 100 | 200 |
+| Counsellor seats | 5 | 10 | 17 | 25 | 50 | 100 | 200 |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Cloudflare plan | Free | Free | Free | Paid | Paid | Paid | Paid |
-| **Platform, per seat** | **₹0** | **₹0** | **₹0** | **₹18.60** | **₹9.58** | **₹5.07** | **₹2.74** |
-| WhatsApp, SMS and email, per seat | ₹173 | ₹138 | ₹126 | ₹192 | ₹147 | ₹125 | ₹114 |
-| Phone network, per seat | ₹2,661 | ₹2,641 | ₹2,647 | ₹2,645 | ₹2,641 | ₹2,641 | ₹2,641 |
-| **Total, every call by phone** | **₹2,833** | **₹2,779** | **₹2,774** | **₹2,855** | **₹2,798** | **₹2,771** | **₹2,758** |
-| **Total, every call on the student's private page** | **₹173** | **₹138** | **₹126** | **₹210** | **₹157** | **₹130** | **₹117** |
+| Cloudflare plan | Free | Free | Free | $5 | $5 | $5 | $5 |
+| Bill for the whole office | ₹0 | ₹0 | ₹0 | ₹465 | ₹479 | ₹507 | ₹549 |
+| **Cost per seat** | **₹0** | **₹0** | **₹0** | **₹18.60** | **₹9.58** | **₹5.07** | **₹2.74** |
 
-Prices are from 27 December 2026, before GST, at ₹93.01 to the dollar. [cost-per-user.xlsx](cost-per-user.xlsx) has every formula and every input in a yellow cell. Change one and all figures follow.
+Prices are from 27 December 2026, before GST, at ₹93.01 to the dollar. [cost-per-user.xlsx](cost-per-user.xlsx) has every formula, and a yellow cell where you can type your own office size.
 
-Phone minutes are over 90% of the bill. That is why a call on the student's private page is one of the two buttons a counsellor sees: it is the same call, on the same timeline, at ₹0 a minute.
+**Not included:** WhatsApp, SMS, email and phone-line (Exotel) charges, which those companies bill per message or minute. WhatsApp, SMS and phone calls are simulated in this submission. Their cost will be added when TAWG opens those accounts.
 
 ## What "busy" means
 
@@ -61,10 +58,9 @@ npm run test:api -- scale     # one office after a busy year
 ## Good to know
 
 - **A free limit is hard.** Once it is reached, Cloudflare refuses new work until 05:30 IST. An office should change to the $5 plan at about 17 counsellors, before that can happen. It is a setting in the account, and no data moves.
-- **Not included:** phones, computers, internet, staff, GST and an optional domain name.
-- **WhatsApp, SMS and phone calls are simulated in this submission,** so those lines come from published prices, not from our own bills.
+- **Also not included:** phones, computers, internet, staff, GST and an optional domain name.
 - One row of every sent message is written by the simulator. A real provider does not need it.
 
 ## Where the prices come from
 
-Cloudflare: [database and live connections](https://developers.cloudflare.com/durable-objects/platform/pricing/), [requests](https://developers.cloudflare.com/workers/platform/pricing/), [call relay](https://developers.cloudflare.com/realtime/turn/). Phone: [Plivo India](https://www.plivo.com/voice/pricing/in/). WhatsApp: [Meta](https://developers.facebook.com/docs/whatsapp/pricing), with rupee rates from [Business Standard](https://www.business-standard.com/world-news/whatsapp-business-pricing-changes-from-today-what-indian-firms-should-know-126100100165_1.html) and [AiSensy](https://m.aisensy.com/blog/whatsapp-business-pricing/). SMS: [MSG91 and Fast2SMS compared](https://echai.ventures/explore/compare/fast2sms-vs-msg91), and the [yearly registration](https://www.fast2sms.com/help/?p=16670). Email: [Resend](https://resend.com/pricing.md). Exchange rate: [PTI, 24 December 2026](https://www.theweek.in/wire-updates/business/2026/12/24/rupee-falls-22-paise-to-close-at-93-01-against-us-dollar.html).
+Cloudflare: [database and live connections](https://developers.cloudflare.com/durable-objects/platform/pricing/), [requests](https://developers.cloudflare.com/workers/platform/pricing/). Exchange rate: [PTI, 24 December 2026](https://www.theweek.in/wire-updates/business/2026/12/24/rupee-falls-22-paise-to-close-at-93-01-against-us-dollar.html).
