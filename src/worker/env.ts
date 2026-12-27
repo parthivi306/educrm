@@ -15,7 +15,7 @@ export interface Env {
 
   /** 32 random bytes, base64. Every other key is derived from it per workspace. */
   MASTER_KEY: string;
-  /** Office mode only. Lets the first IT approver register one browser, once. */
+  /** Office mode only, 24 characters or more. Lets one IT approver in with one browser, once. See domain/setup.ts. */
   SETUP_CODE?: string;
 
   // Optional providers. Without them the channel is simulated and labelled so.

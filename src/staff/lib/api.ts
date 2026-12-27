@@ -96,6 +96,19 @@ export async function readConfig(): Promise<Config> {
     throw new ApiError(0, 'offline', OFFLINE);
   }
 }
+export interface SetupState { workspace: string; ready: boolean; network: { address: string; family: 'IPv4' | 'IPv6' | null } }
+/** An office before anyone can sign in. With a body it sets the office up, without one it only asks. */
+export async function askSetup<T>(body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch('/api/setup', body ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {});
+  } catch {
+    throw new ApiError(0, 'offline', OFFLINE);
+  }
+  const out = await response.json().catch(() => null);
+  if (!response.ok || !out) throw new ApiError(response.status, out?.error?.code ?? 'fault', out?.error?.message ?? 'The office could not be reached. Please try again.', out?.error ?? {});
+  return out as T;
+}
 export async function openWorkspace(): Promise<string> {
   let response: Response;
   for (let attempt = 1; ; attempt++) {

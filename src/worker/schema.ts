@@ -1,6 +1,25 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
 export const SCHEMA_VERSION = 3;
 
+/**
+ * How an office's database reaches the next version, one step at a time, before anything else reads it.
+ * Test workspaces are not worth moving over, so they end instead.
+ */
+const STEPS: Record<number, string> = {};
+
+export function migrate(storage: DurableObjectStorage, steps = STEPS, target = SCHEMA_VERSION): void {
+  storage.transactionSync(() => {
+    const at = Number(storage.sql.exec<{ v: string }>(`SELECT v FROM meta WHERE k = 'schema'`).one().v);
+    for (let version = at + 1; version <= target; version++) {
+      const step = steps[version];
+      // Better no answer than an answer from tables that are half old and half new.
+      if (!step) throw new Error(`no step to schema ${version}`);
+      storage.sql.exec(step);
+      storage.sql.exec(`UPDATE meta SET v = ? WHERE k = 'schema'`, String(version));
+    }
+  });
+}
+
 /** Messages the server stopped. An index can only be used if the query repeats its condition word for word. */
 export const STOPPED = `state IN ('blocked','unknown','failed')`;
 

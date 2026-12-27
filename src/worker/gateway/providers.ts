@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { Channel, Transport } from '../../shared/domain.ts';
+import { CHANNELS, type Channel, type Transport } from '../../shared/domain.ts';
 import type { Ctx } from '../context.ts';
 import type { Env } from '../env.ts';
 import { newId } from '../kit/crypto.ts';
@@ -100,11 +100,20 @@ const configured = (env: Env, channel: Channel): Provider | null =>
         ? twilio
         : null;
 
-/** A real provider is used only for destinations that agreed to receive tests. Everyone else stays simulated. */
-export function providerFor(env: Env, channel: Channel, destination: string): Provider {
+/** TEST_DESTINATIONS in an office: a pilot, in which only those contacts receive anything. */
+const pilot = (env: Env) => !!env.TEST_DESTINATIONS?.trim();
+
+/**
+ * In a test workspace a real provider is used only for destinations that agreed to receive tests, and
+ * everyone else is simulated. An office never simulates: "delivered" there has to mean that it was.
+ */
+export function providerFor(env: Env, demo: boolean, channel: Channel, destination: string): Provider | null {
   const real = configured(env, channel);
-  return real && allowed(env, destination) ? real : simulator;
+  if (demo) return real && allowed(env, destination) ? real : simulator;
+  if (!real || (pilot(env) && !allowed(env, destination))) return null;
+  return pilot(env) ? real : { ...real, transport: 'live' };
 }
+export const connected = (env: Env, demo: boolean, channel: Channel): boolean => channel === 'chat' || demo || !!configured(env, channel);
 
 /**
  * How browser calls travel. A relay hides each side's internet address from the other, so an office
@@ -132,6 +141,10 @@ export function channelStatus(env: Env, demo: boolean, localHost: boolean): Reco
   const media = MEDIA[callRoute(env, demo, localHost)];
   const text = (channel: Channel, name: string): ChannelStatus => {
     const real = configured(env, channel);
+    if (!demo) {
+      if (!real) return { transport: 'unavailable', note: `No ${CHANNELS[channel]} account is connected yet` };
+      return pilot(env) ? { transport: 'sandbox', note: `${name}, only for the contacts in the pilot` } : { transport: 'live', note: `Through ${name}` };
+    }
     return real ? { transport: real.transport, note: `${name} for approved test contacts, simulated for everyone else` } : { transport: 'simulated', note: `No ${name} account connected` };
   };
   return {
@@ -155,7 +168,7 @@ export function signSimulator(ctx: Ctx, raw: string): string {
 
 export function readCallback(ctx: Ctx, provider: string, url: string, headers: Headers, raw: string): ProviderReport[] | null {
   if (provider === 'simulator') {
-    if (!same(Buffer.from(headers.get('x-signature') ?? ''), Buffer.from(signSimulator(ctx, raw)))) return null;
+    if (!ctx.isDemo || !same(Buffer.from(headers.get('x-signature') ?? ''), Buffer.from(signSimulator(ctx, raw)))) return null;
     return [JSON.parse(raw) as ProviderReport];
   }
   if (provider === 'twilio' && ctx.env.TWILIO_AUTH_TOKEN) {

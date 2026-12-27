@@ -125,11 +125,11 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
               <Menu label={`Call ${name}`} className={cx('inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3.5 font-[560] text-white', noCalls ? 'bg-soft hover:bg-ink' : 'bg-leaf hover:bg-leaf-dark', calling && 'pointer-events-none opacity-50')}
                 trigger={<><Phone size={17} weight="fill" aria-hidden /> <span className="max-sm:hidden">Call</span> <CaretDown size={12} aria-hidden /></>}
                 items={[
-                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? 'Simulated. No number is dialled or shown', disabled: !!noCalls, onPick: () => void start(student, 'phone') },
+                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? (me.demo ? 'Simulated. No number is dialled or shown' : 'No phone line is connected yet'), disabled: !!noCalls || !me.demo, onPick: () => void start(student, 'phone') },
                   { label: 'Voice call in the browser', icon: <Headset size={18} />, note: noCalls ?? (!browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : `${name} needs the private page open`), disabled: !!noCalls || !browser || !online, onPick: () => void start(student, 'voice') },
                   { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: noCalls ?? (!browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : `${name} needs the private page open`), disabled: !!noCalls || !browser || !online, onPick: () => void start(student, 'video') },
                   null,
-                  { label: 'Send the private page link', icon: <LinkSimple size={18} />, note: link.via ? 'Works once, for 30 minutes' : `${name} has stopped every channel it could go on`, disabled: !link.via || link.busy, onPick: link.send },
+                  { label: 'Send the private page link', icon: <LinkSimple size={18} />, note: link.via ? 'Works once, for 30 minutes' : `There is no channel it could go on`, disabled: !link.via || link.busy, onPick: link.send },
                 ]} />
               <Button icon={<DoorOpen size={17} aria-hidden />} className="max-sm:hidden" onClick={() => onOpen('visit')}>Log visit</Button>
             </>

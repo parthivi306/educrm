@@ -1,12 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
 import { onOfferExpiry } from './domain/allocate.ts';
+import { isSetUp, setUpOffice, type SetupDone, type SetupInput } from './domain/setup.ts';
 import { Ctx, type Job, type SocketTag } from './context.ts';
 import type { Env } from './env.ts';
 import { onCallTimer } from './gateway/calls.ts';
 import { handleCallback, onDispatch, onSendLost } from './gateway/gateway.ts';
 import { signSimulator } from './gateway/providers.ts';
 import { app, openSocket } from './routes/app.ts';
-import { SCHEMA, SCHEMA_VERSION } from './schema.ts';
+import { Refusal } from './kit/refusal.ts';
+import { SCHEMA, SCHEMA_VERSION, migrate } from './schema.ts';
 import { seedDemo } from './seed.ts';
 
 type JobRun = (ctx: Ctx, job: Job) => void | (() => Promise<void>);
@@ -48,24 +50,44 @@ export class Workspace extends DurableObject<Env> {
     if (this.context) return this.context;
     const exists = this.ctx.storage.sql.exec(`SELECT 1 AS y FROM sqlite_master WHERE name = 'meta'`).toArray().length > 0;
     if (!exists) return null;
-    const id = this.ctx.storage.sql.exec<{ v: string }>(`SELECT v FROM meta WHERE k = 'id'`).one().v;
-    this.context = new Ctx(this.ctx, this.env, id);
+    const read = (k: string) => this.ctx.storage.sql.exec<{ v: string }>('SELECT v FROM meta WHERE k = ?', k).one().v;
+    if (read('kind') === 'office') migrate(this.ctx.storage);
+    this.context = new Ctx(this.ctx, this.env, read('id'));
     return this.context;
   }
-
-  /** Called only by the Worker, after its own limits. There is no public route to it. */
-  async createDemo(id: string): Promise<{ ok: boolean }> {
-    if (this.env.MODE !== 'demo' || this.open()) return { ok: false };
+  private create(id: string, kind: 'demo' | 'office'): Ctx {
     const ctx = new Ctx(this.ctx, this.env, id);
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(SCHEMA);
       ctx.setMeta('id', id);
       ctx.setMeta('schema', String(SCHEMA_VERSION));
-      ctx.setMeta('kind', 'demo');
+      ctx.setMeta('kind', kind);
     });
     this.context = ctx;
+    return ctx;
+  }
+
+  /** Called only by the Worker, after its own limits. There is no public route to it. */
+  async createDemo(id: string): Promise<{ ok: boolean }> {
+    if (this.env.MODE !== 'demo' || this.open()) return { ok: false };
+    const ctx = this.create(id, 'demo');
     ctx.commit(() => seedDemo(ctx));
     return { ok: true };
+  }
+
+  async isSetUp(): Promise<boolean> {
+    const ctx = this.open();
+    return !!ctx && isSetUp(ctx);
+  }
+  /** Called only by the Worker of an office deployment, after it has checked the setup code. */
+  async setUpOffice(id: string, input: SetupInput): Promise<{ ok: true; done: SetupDone } | { ok: false; status: number; code: string; message: string }> {
+    if (this.env.MODE !== 'office') return { ok: false, status: 404, code: 'not_found', message: 'Not found.' };
+    try {
+      return { ok: true, done: await setUpOffice(this.open() ?? this.create(id, 'office'), input) };
+    } catch (error) {
+      if (error instanceof Refusal) return { ok: false, status: error.status, code: error.code, message: error.message };
+      throw error;
+    }
   }
 
   override async fetch(request: Request): Promise<Response> {

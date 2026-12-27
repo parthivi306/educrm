@@ -47,7 +47,7 @@ That makes 4,561 rows written, 189,099 rows read and 1,225 requests for one coun
 The bill does not grow with the years. A second test fills one office with 24,000 students and sets a budget for each screen. Any query that walks a whole growing table fails the test run.
 
 ```
-npm run test:e2e -- cost      # the table above
+npm run test:e2e -- --no-deps      # the table above
 npm run test:api -- scale     # one office after a busy year
 ```
 

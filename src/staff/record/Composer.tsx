@@ -35,9 +35,12 @@ export function Composer({ record }: { record: StudentRecord }) {
   const { student, permissions, contacts } = record;
   const name = firstName(student.name);
 
+  /** An office without an account for this channel. Test workspaces simulate it. */
+  const off = (c: Out) => me.channels[c].transport === 'unavailable';
   /** Why a channel can't be used right now, in words. */
   const closedFor = (c: Out): string | null => {
     if (c === 'chat') return null;
+    if (off(c)) return me.channels[c].note;
     if (!permissions[c]) return `${name} has not allowed ${channelWord(c)} yet`;
     if (!permissions[c].allowed) return `${name} stopped ${channelWord(c)}`;
     if (c === 'email' ? !contacts.email : !contacts.phone) return `${name} has not shared ${c === 'email' ? 'an email address' : 'a phone number'}`;
@@ -111,7 +114,9 @@ export function Composer({ record }: { record: StudentRecord }) {
         </span>
       </div>
 
-      {blocked && channel !== 'chat' && !permissions[channel] ? (
+      {blocked && off(channel) ? (
+        <p className="rounded-md bg-well px-3 py-2.5">{blocked}. <span className="text-soft">Web chat works without one.</span></p>
+      ) : blocked && channel !== 'chat' && !permissions[channel] ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-well px-3 py-2">
           <p className="min-w-0 flex-1">{blocked}. <span className="text-soft">Only {name} can, on the private page.</span></p>
           {link.via && <Button size="sm" busy={link.busy} onClick={link.send}>Send the link</Button>}

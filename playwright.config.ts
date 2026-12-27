@@ -1,4 +1,7 @@
 import { defineConfig } from '@playwright/test';
+import { FRESH } from './tests/e2e/office.ts';
+
+const chrome = { channel: 'chrome', launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } };
 
 /** BASE_URL points these at a deployed site. Without it they start and use the app on this computer. */
 const live = process.env['BASE_URL'];
@@ -20,8 +23,18 @@ export default defineConfig({
   },
   // Both get a made-up camera and microphone, so calls carry real audio and video without a person.
   projects: [
-    { name: 'chrome', use: { channel: 'chrome', launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } } },
-    { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true } } } },
+    { name: 'chrome', testIgnore: /cost/, use: chrome },
+    // Counts every request. Refreshes close together are merged, and a busy computer spreads them out, so this one runs last and alone.
+    { name: 'cost', testMatch: /cost/, dependencies: live ? [] : ['chrome'], use: chrome },
+    { name: 'firefox', testIgnore: /cost/, use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true } } } },
   ],
-  ...(live ? {} : { webServer: { command: 'npm start', url: 'http://localhost:8787', reuseExistingServer: true, timeout: 120_000 } }),
+  // One after the other: the second uses what the first has built.
+  ...(live
+    ? {}
+    : {
+        webServer: [
+          { command: 'npm start', url: 'http://localhost:8787', reuseExistingServer: true, timeout: 120_000 },
+          { command: 'node scripts/dev.mjs --office --fresh', url: `${FRESH.url}/api/config`, env: { PORT: new URL(FRESH.url).port, SETUP_CODE: FRESH.code }, timeout: 60_000 },
+        ],
+      }),
 });

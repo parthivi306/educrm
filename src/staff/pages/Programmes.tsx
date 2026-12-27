@@ -30,12 +30,12 @@ export default function Programmes() {
       <div className="mx-auto max-w-[1080px]">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-[62ch]">
-            <h1 className="text-xl">{old ? `${plural(old, 'programme')} to check` : 'Every approval is up to date'}</h1>
+            <h1 className="text-xl">{!groups.length ? 'No programmes yet' : old ? `${plural(old, 'programme')} to check` : 'Every approval is up to date'}</h1>
             <p className="text-soft">Counsellors compare and send these. When a fee or an approval changes, each student applying there gets a line on the timeline.</p>
           </div>
-          <Button kind="primary" icon={<Plus size={16} aria-hidden />} onClick={() => setEditing({ programme: null })}>Add a programme</Button>
+          {groups.length > 0 && <Button kind="primary" icon={<Plus size={16} aria-hidden />} onClick={() => setEditing({ programme: null })}>Add a programme</Button>}
         </div>
-        {!groups.length ? <Empty title="The list is empty" action={<Button kind="primary" onClick={() => setEditing({ programme: null })}>Add the first programme</Button>}>Counsellors can compare and send programmes as soon as one is here.</Empty> : (
+        {!groups.length ? <Empty title="Start with one programme" action={<Button kind="primary" onClick={() => setEditing({ programme: null })}>Add the first programme</Button>}>Counsellors can compare and send programmes as soon as one is here.</Empty> : (
           <Wide label="Programmes by university" className="mt-2">
             <table className="w-full min-w-[860px] border-collapse">
               <thead className="sr-only"><tr><th>Programme</th><th>Fee</th><th>Exams</th><th>Approval</th><th>Applying now</th><th>Change</th></tr></thead>

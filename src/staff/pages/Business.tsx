@@ -37,7 +37,7 @@ export default function Business() {
           <Figure label="Messages stopped" value={String(data.stopped.consent + data.stopped.sharing)} note="Permission had been withdrawn" />
         </dl>
 
-        {data.enquiries === 0 ? <Empty title="Nothing to show for this period">Choose a longer period.</Empty> : (
+        {data.enquiries === 0 ? <Empty title="Nothing to show yet">{days < 90 ? 'Choose a longer period, or come back after the next enquiry.' : 'The figures start with the first enquiry.'}</Empty> : (
           <div className="mt-8 grid gap-x-12 gap-y-9 lg:grid-cols-2">
             <Block title="How far students get" note={<>Everyone who reached each stage. The <span className="mx-0.5 inline-block h-2.5 w-4 rounded-r-[3px] bg-marigold align-baseline" /> part left there and went no further.</>}>
               <table className="w-full">

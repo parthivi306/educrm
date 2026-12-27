@@ -248,14 +248,14 @@ export async function finishPasskey(ctx: Ctx, incoming: Incoming, browser: Brows
 // ── Step 2 alternative: a one-time code issued by IT ──────────────────────────
 
 /** For a browser without a passkey. It adds to the password, browser and network checks and never replaces them. */
-export function issueSignInCode(ctx: Ctx, by: StaffActor | null, staffId: string): string {
+export function issueSignInCode(ctx: Ctx, by: StaffActor | null, staffId: string, because: 'demo' | 'setup' = 'demo'): string {
   const staff = ctx.db.one<{ id: string }>(`SELECT id FROM staff WHERE id = ? AND status = 'active'`, staffId);
   if (!staff) throw new Refusal(404, 'not_found', 'That person has no active account.');
   const code = sixDigits();
   ctx.db.run('DELETE FROM signin_codes WHERE staff_id = ?', staffId);
   const id = newId('cd');
-  ctx.db.insert('signin_codes', { id, verifier: ctx.keys.verifier(`${id}:${code}`), staff_id: staffId, issued_by: by?.id ?? 'demo', expires_at: ctx.real() + 10 * MINUTE });
-  ctx.audit(by ?? { kind: 'system', id: null }, 'signin.code_issued', 'done', { target: staffId, ...(by ? {} : { reason: 'demo_workspace' }) });
+  ctx.db.insert('signin_codes', { id, verifier: ctx.keys.verifier(`${id}:${code}`), staff_id: staffId, issued_by: by?.id ?? because, expires_at: ctx.real() + 10 * MINUTE });
+  ctx.audit(by ?? { kind: 'system', id: null }, 'signin.code_issued', 'done', { target: staffId, ...(by ? {} : { reason: because === 'demo' ? 'demo_workspace' : 'setup' }) });
   return code;
 }
 

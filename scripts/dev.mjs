@@ -1,6 +1,9 @@
 // Runs the built app in the Workers runtime on this computer.
+// With --office it runs as a real office would: no test workspaces, no simulation, and a setup code for the first person.
+// With --fresh it starts with an empty database of its own, as the browser tests do.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -32,11 +35,15 @@ if (!(await free(port))) {
   while (!(await free(port))) port += 1;
   console.log(`\n  Port ${taken} is in use, perhaps by this app in another window. This one runs on ${port}.`);
 }
+const office = process.argv.includes('--office');
+const store = process.argv.includes('--fresh') ? path.join(root, '.wrangler', 'fresh') : null;
+if (store) rmSync(store, { recursive: true, force: true });
+const code = office ? (process.env.SETUP_CODE ?? randomBytes(18).toString('base64url')) : null;
 const staff = `http://localhost:${port}`;
 const student = `http://student.localhost:${port}`;
-console.log(`\n  Staff      ${staff}\n  Students   ${student}   (opened from the staff app)\n  Use Chrome or Edge. Press Ctrl+C to stop.\n`);
+console.log(`\n  Staff      ${staff}\n  Students   ${student}   (opened from the staff app)\n  Use Chrome or Edge. Press Ctrl+C to stop.\n${office ? `\n  Running as an office. Setup code, for the first person:  ${code}\n` : ''}`);
 const cli = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 // The app checks its own addresses, so it has to know the port that was free.
-const child = spawn(process.execPath, [cli, 'dev', '--port', String(port), '--var', `STAFF_ORIGIN:${staff}`, '--var', `STUDENT_ORIGIN:${student}`, '--show-interactive-dev-session=false', ...process.argv.slice(2)], { cwd: root, stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' } });
+const child = spawn(process.execPath, [cli, 'dev', '--port', String(port), '--var', `STAFF_ORIGIN:${staff}`, '--var', `STUDENT_ORIGIN:${student}`, ...(office ? ['--var', 'MODE:office', '--var', `SETUP_CODE:${code}`] : []), ...(store ? ['--persist-to', store] : []), '--show-interactive-dev-session=false', ...process.argv.slice(2).filter((a) => a !== '--office' && a !== '--fresh')], { cwd: root, stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' } });
 child.on('exit', (code) => process.exit(code ?? 0));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));

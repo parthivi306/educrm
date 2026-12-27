@@ -12,7 +12,7 @@ import { useSession } from '../lib/session.tsx';
 import type { ListedStudent } from '../lib/types.ts';
 import { Record } from '../record/Record.tsx';
 
-const FILTERS: Array<[string, string]> = [['', 'Open now'], ...STAGES.map((s) => [s, STAGE_LABEL[s]] as [string, string]), ['closed', 'Closed']];
+const FILTERS: Array<[string, string]> = [['', 'Open records'], ...STAGES.map((s) => [s, STAGE_LABEL[s]] as [string, string]), ['closed', 'Closed']];
 
 /** Search inside one's own reach. Nobody, in any role, can list students outside it. */
 export default function Students({ id }: { id?: string }) {
@@ -34,7 +34,7 @@ export default function Students({ id }: { id?: string }) {
     <div className="scroll h-full px-5 py-5 sm:px-8">
       <div className="mx-auto max-w-[1040px]">
         <h1 className="text-xl">Students</h1>
-        <p className="text-soft">{team ? `Everyone in the ${me.team?.toLowerCase()} team.` : 'Everyone you help.'} A search finds closed records too.</p>
+        <p className="text-soft">{team ? `Everyone in the ${me.team} team.` : 'Everyone you help.'} A search finds closed records too.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <div className="relative w-full max-w-xs">
             <MagnifyingGlass size={16} className="pointer-events-none absolute top-[11px] left-3 text-soft" aria-hidden />
@@ -43,7 +43,7 @@ export default function Students({ id }: { id?: string }) {
           <select aria-label="Stage" className="field w-44" value={stage} onChange={(e) => setStage(e.target.value)}>{FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         </div>
         {error && !data ? <div className="mt-5"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div> : !data ? <Bones rows={6} className="px-0" /> : data.students.length === 0 ? (
-          <Empty title="No student matches">{asked ? `Nobody ${team ? 'in the team' : 'of yours'} is called “${asked}”.` : 'There is nobody at this stage.'}</Empty>
+          <Empty title={asked || stage ? 'No student matches' : 'No open records yet'}>{!asked && !stage ? 'New enquiries appear here as soon as somebody accepts them.' : asked ? `Nobody ${team ? 'in the team' : 'of yours'} is called “${asked}”.` : 'There is nobody at this stage.'}</Empty>
         ) : (
           <table className={cx('mt-4 w-full border-collapse transition-opacity', isPlaceholderData && 'opacity-60')}>
             <thead><tr className="border-b border-edge text-left text-sm text-soft"><th className="py-2 font-normal">Name</th><th className="py-2 font-normal max-sm:hidden">Course</th><th className="py-2 font-normal max-md:hidden">Language</th><th className="py-2 font-normal">Stage</th>{team && <th className="py-2 font-normal max-md:hidden">Counsellor</th>}<th className="py-2 text-right font-normal">Last activity</th></tr></thead>

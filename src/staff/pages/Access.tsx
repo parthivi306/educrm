@@ -84,6 +84,7 @@ export default function Access() {
         </section>
 
         <section aria-labelledby="staff">
+          {!me.demo && data.staff.filter((p) => p.role === 'it' && p.status === 'active').length === 1 && <div className="mb-5"><Notice tone="due" title="You are the only IT approver">Add a second one. Then a lost laptop or a forgotten password never locks IT out.</Notice></div>}
           <div className="flex items-end justify-between gap-3"><div><h2 id="staff" className="text-lg">People</h2><p className="text-sm text-soft">You never see or choose anyone's password.</p></div><Button size="sm" icon={<UserPlus size={16} aria-hidden />} onClick={() => setPerson('new')}>Add a person</Button></div>
           <ul className="mt-3 grid gap-x-8 border-t border-line md:grid-cols-2">
             {data.staff.map((p) => (

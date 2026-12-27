@@ -3,7 +3,7 @@ import type { Language } from '../../shared/domain.ts';
 import type { Role } from '../../shared/policy.ts';
 import { DAY } from '../../shared/time.ts';
 import { endSessions } from '../access/gate.ts';
-import type { Ctx, StaffActor } from '../context.ts';
+import type { Actor, Ctx, StaffActor } from '../context.ts';
 import { newId, randomId } from '../kit/crypto.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
 import { serveQueue } from './allocate.ts';
@@ -36,7 +36,7 @@ function columns(ctx: Ctx, input: PersonDetails) {
  * IT adds the person but never knows their password: the start code only lets them choose one.
  * The manager gets an alert, because every new account is one more way to student data.
  */
-export function addPerson(ctx: Ctx, actor: StaffActor, input: PersonDetails & { login: string; devices: string[] }): { id: string } & StartCode {
+export function addPerson(ctx: Ctx, actor: Actor, input: PersonDetails & { login: string; devices: string[] }): { id: string } & StartCode {
   const login = input.login.trim().toLowerCase();
   if (!/^[a-z][a-z0-9._-]{1,29}$/.test(login)) throw badRequest('Use 2 to 30 letters, numbers or dots for the login, starting with a letter.', 'login');
   if (ctx.db.one('SELECT 1 AS y FROM staff WHERE login = ?', login)) throw conflict(`The login “${login}” is taken. Try adding an initial.`, 'login');
@@ -52,10 +52,10 @@ export function addPerson(ctx: Ctx, actor: StaffActor, input: PersonDetails & { 
   return { id, ...startCode(ctx, actor, id) };
 }
 
-function startCode(ctx: Ctx, actor: StaffActor, staffId: string): StartCode {
+export function startCode(ctx: Ctx, actor: Actor, staffId: string): StartCode {
   const code = randomId(8);
   ctx.db.run('DELETE FROM start_codes WHERE staff_id = ?', staffId);
-  ctx.db.insert('start_codes', { staff_id: staffId, verifier: ctx.keys.verifier(`start:${staffId}:${code}`), issued_by: actor.id, expires_at: ctx.real() + (START_HOURS / 24) * DAY });
+  ctx.db.insert('start_codes', { staff_id: staffId, verifier: ctx.keys.verifier(`start:${staffId}:${code}`), issued_by: actor.id ?? 'setup', expires_at: ctx.real() + (START_HOURS / 24) * DAY });
   ctx.audit(actor, 'password.start_code', 'done', { target: staffId });
   return { code: `${code.slice(0, 4)}-${code.slice(4)}`.toUpperCase(), hours: START_HOURS };
 }

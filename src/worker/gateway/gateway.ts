@@ -7,7 +7,7 @@ import { cleanText, ensureAccepted, isStopWord, reopenStudent, suggestFrom } fro
 import { addEvent, firstName, markAnswered, markWaiting, patchEvent, permissionsOf, restage, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { newId, newToken } from '../kit/crypto.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
-import { fetchReceivedEmail, providerFor, readCallback, type ProviderReport, type SendResult } from './providers.ts';
+import { connected, fetchReceivedEmail, providerFor, readCallback, type Provider, type ProviderReport, type SendResult } from './providers.ts';
 
 export interface ActionRow {
   id: string;
@@ -81,6 +81,7 @@ export function queueMessage(ctx: Ctx, actor: StaffActor, student: StudentRow, i
 
   let contact: { ref: string } | null = null;
   let version: number | null = null;
+  if (!connected(ctx.env, ctx.isDemo, input.channel)) throw badRequest(`No ${CHANNELS[input.channel]} account is connected yet.`, 'channel_off');
   if (input.channel !== 'chat') {
     const permission = permissionsOf(ctx, student.id)[input.channel];
     if (permission?.state !== 'granted') throw badRequest(`${firstName(student.name)} has not agreed to ${CHANNELS[input.channel]}. Choose a channel they agreed to.`, 'no_permission');
@@ -124,6 +125,7 @@ function settle(ctx: Ctx, action: Pick<ActionRow, 'id' | 'event_id' | 'student_i
 /** Every condition is read again here. What was true when the message was written is not enough. */
 function mayStillSend(ctx: Ctx, action: ActionRow, student: StudentRow): { ok: true } | { ok: false; state: 'blocked' | 'held' | 'cancelled'; reason: string; code: string } {
   if (student.stage === 'closed') return { ok: false, state: 'cancelled', reason: 'Student closed', code: 'student_closed' };
+  if (!connected(ctx.env, ctx.isDemo, action.channel)) return { ok: false, state: 'blocked', reason: `No ${CHANNELS[action.channel]} account is connected`, code: 'channel_off' };
   const permission = permissionsOf(ctx, student.id)[action.channel as PermissionChannel];
   if (permission?.state !== 'granted') return { ok: false, state: 'blocked', reason: 'Permission withdrawn', code: 'permission_withdrawn' };
   const covers = student.owner_id === action.staff_id || (student.cover_id === action.staff_id && (student.cover_until ?? 0) > ctx.now());
@@ -145,35 +147,43 @@ export function onDispatch(ctx: Ctx, job: Job): void | (() => Promise<void>) {
     if (verdict.code === 'permission_withdrawn') ctx.alert('consent_block', { staffId: action.staff_id, studentId: student.id, actionId: action.id });
     return;
   }
-  let out: Outgoing;
+  let out: Outgoing | null;
   try {
     out = prepare(ctx, action);
   } catch (error) {
     console.error('message not prepared', error instanceof Error ? error.message : 'unknown');
     return settle(ctx, action, 'failed', 'This contact could not be read');
   }
-  ctx.db.run(`UPDATE actions SET state = 'sending', sent_at = ?, lookups = lookups + 1, provider_calls = provider_calls + 1, transport = ? WHERE id = ?`, ctx.now(), out.provider.transport, action.id);
+  if (!out) {
+    settle(ctx, action, 'blocked', 'Only the contacts in the pilot receive messages for now');
+    return ctx.audit(SYSTEM, 'message.dispatch', 'refused', { target: student.id, reason: 'not_in_pilot', detail: { actionId: action.id, channel: action.channel, providerCalls: 0 } });
+  }
+  const { provider } = out;
+  ctx.db.run(`UPDATE actions SET state = 'sending', sent_at = ?, lookups = lookups + 1, provider_calls = provider_calls + 1, transport = ? WHERE id = ?`, ctx.now(), provider.transport, action.id);
   ctx.audit(SYSTEM, 'message.dispatch', 'allowed', { target: student.id, detail: { actionId: action.id, channel: action.channel, permissionVersion: permissionsOf(ctx, student.id)[action.channel as PermissionChannel]!.version } });
   // If this object stops mid-send, the job below marks the message unknown. It is never sent twice.
   ctx.schedule('send_lost', action.id, ctx.real() + MINUTE, { real: true });
-  return () => handOver(ctx, action, out);
+  const ready = out;
+  return () => handOver(ctx, action, ready);
 }
 
 interface Outgoing {
   to: string;
   text: string;
-  provider: ReturnType<typeof providerFor>;
+  provider: Provider;
 }
 /**
  * The only place where a phone number or email is decrypted for sending. It runs in the
  * same transaction as the permission check, so nothing can change between the two.
  */
-function prepare(ctx: Ctx, action: ActionRow): Outgoing {
+function prepare(ctx: Ctx, action: ActionRow): Outgoing | null {
   const { sealed } = ctx.db.one<{ sealed: string }>('SELECT sealed FROM contacts WHERE ref = ?', action.contact_ref)!;
   const to = ctx.keys.open(sealed, action.contact_ref!);
+  const provider = providerFor(ctx.env, ctx.isDemo, action.channel, to);
+  if (!provider) return null;
   // A private link is created here, so it exists only in the message to the student.
   const text = action.body.includes('{link}') ? action.body.replace('{link}', invite(ctx, action.student_id, action.staff_id)) : action.body;
-  return { to, text, provider: providerFor(ctx.env, action.channel, to) };
+  return { to, text, provider };
 }
 
 async function handOver(ctx: Ctx, action: ActionRow, { to, text, provider }: Outgoing): Promise<void> {
@@ -209,7 +219,7 @@ export function invite(ctx: Ctx, studentId: string, issuedBy: string, purpose = 
  */
 export function sendPrivateLink(ctx: Ctx, actor: StaffActor, student: StudentRow): 'whatsapp' | 'sms' | null {
   const allowed = permissionsOf(ctx, student.id);
-  const channel = (['whatsapp', 'sms'] as const).find((c) => allowed[c]?.state === 'granted' && contactFor(ctx, student.id, c));
+  const channel = (['whatsapp', 'sms'] as const).find((c) => connected(ctx.env, ctx.isDemo, c) && allowed[c]?.state === 'granted' && contactFor(ctx, student.id, c));
   if (channel) queueMessage(ctx, actor, student, { clientId: newId('ln'), channel, body: '', template: 'open_link', sendAt: null });
   return channel ?? null;
 }

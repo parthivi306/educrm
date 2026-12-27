@@ -92,7 +92,7 @@ function Rail({ pages, path, guide, onGuide }: { pages: typeof PAGES; path: stri
   const item = 'flex min-w-14 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs transition-colors';
   return (
     <nav aria-label="Main" className="order-last flex shrink-0 items-center gap-1 bg-rail px-2 py-1 text-rail-soft on-dark lg:order-first lg:w-[84px] lg:flex-col lg:px-1.5 lg:py-3">
-      <a href="/" className="hidden lg:mb-3 lg:block" aria-label="EduCRM start page"><Mark size={34} /></a>
+      <a href={me.demo ? '/' : `${base}${pages[0]!.path}`} className="hidden lg:mb-3 lg:block" aria-label="EduCRM start page"><Mark size={34} /></a>
       {pages.map(({ path: p, label, icon: PageIcon }) => {
         const on = path.startsWith(`${base}${p}`);
         return (

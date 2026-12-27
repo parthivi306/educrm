@@ -35,6 +35,12 @@ export function newWorkspaceId(master: string): string {
   const body = randomId(14);
   return body + workspaceTag(master, body);
 }
+/** An office has one workspace, and its id follows from the key. There is nothing to look up, and no second one. */
+export function officeWorkspaceId(master: string): string {
+  const bytes = createHmac('sha256', master).update('office').digest();
+  const body = [...bytes.subarray(0, 14)].map((b) => ALPHABET[b & 31]).join('');
+  return body + workspaceTag(master, body);
+}
 export function isWorkspaceId(master: string, id: string): boolean {
   if (!/^[0-9a-z]{24}$/.test(id)) return false;
   return sameText(workspaceTag(master, id.slice(0, 14)), id.slice(14));

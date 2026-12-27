@@ -137,6 +137,8 @@ export function shareApplication(ctx: Ctx, actor: StaffActor, student: StudentRo
   }
   const fields = JSON.parse(app.share_fields) as ShareField[];
   if (app.shared_at && app.share_changed_at && app.shared_at >= app.share_changed_at) throw conflict(`Already shared with ${app.university}.`, 'already_done');
+  // Nothing may be marked as shared that no university received.
+  if (!ctx.isDemo) throw conflict(`${app.university} has no connection to this office yet, so nothing was sent.`, 'channel_off');
   ctx.db.run('UPDATE applications SET shared_at = ?, version = version + 1 WHERE id = ?', ctx.now(), id);
   addEvent(ctx, student.id, { kind: 'share', actor, forStudent: true, data: { applicationId: id, university: app.university, state: 'shared', fields, recipient: 'Test receiver', permissionVersion: app.share_version } });
   ctx.audit(actor, 'share.send', 'allowed', { target: student.id, detail: { applicationId: id, permissionVersion: app.share_version, fields, recipient: 'test_receiver' } });

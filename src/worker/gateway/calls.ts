@@ -60,6 +60,7 @@ export function startCall(ctx: Ctx, actor: StaffActor, student: StudentRow, kind
   const name = firstName(student.name);
   if (student.stage === 'closed') throw conflict('This student is closed. Reopen the record first.', 'closed');
   if (permissionsOf(ctx, student.id).call?.state !== 'granted') throw badRequest(`${name} has not agreed to calls. Choose a channel they agreed to.`, 'no_permission');
+  if (kind === 'phone' && !ctx.isDemo) throw badRequest('No phone line is connected yet. Call in the browser instead.', 'channel_off');
   if (kind !== 'phone' && !ctx.studentOnline(student.id)) throw badRequest(`${name} doesn't have the private page open. Send the chat link first, or use the phone.`, 'not_online');
   if (ctx.db.one(`SELECT 1 AS y FROM calls WHERE staff_id = ? AND ended_at IS NULL`, actor.id)) throw conflict('You are already on a call.', 'on_call');
   if (ctx.db.one(`SELECT 1 AS y FROM calls WHERE student_id = ? AND state <> 'ended'`, student.id)) throw conflict(`${name} is already on a call.`, 'busy');

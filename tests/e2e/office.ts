@@ -1,11 +1,14 @@
 import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 
+/** A second copy of the app, running with the settings of a real office. playwright.config.ts starts it with an empty database. */
+export const FRESH = { url: 'http://localhost:8791', code: 'only-for-tests-0123456789abcdef' };
+
 export const inChrome = (browser: Browser) => browser.browserType().name() === 'chromium';
 /** Chrome is asked for the camera and microphone here. Firefox has them allowed in playwright.config.ts. */
 const media = (browser: Browser): BrowserContextOptions => (inChrome(browser) ? { permissions: ['microphone', 'camera'] } : {});
 
 /** Everything a page complained about. Each test ends by saying which complaints it expected. */
-function listen(page: Page, who: string, { noise, sent }: Office): void {
+export function listen(page: Page, who: string, { noise, sent }: { noise: string[]; sent: string[] }): void {
   page.on('request', (r) => { const { pathname } = new URL(r.url()); if (pathname.startsWith('/api/')) sent.push(`${r.method()} ${pathname}`); });
   page.on('pageerror', (e) => noise.push(`${who}: ${e.message}`));
   page.on('console', (m) => {

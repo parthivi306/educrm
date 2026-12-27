@@ -15,7 +15,7 @@ const SEES: Record<Role, string> = {
 };
 
 /** "Kavya Menon" becomes kavya, or kavya.m when there already is a kavya. */
-function suggestLogin(name: string, taken: Set<string>): string {
+export function suggestLogin(name: string, taken: Set<string>): string {
   const [first = '', ...rest] = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim().split(/\s+/);
   const initial = rest.at(-1)?.[0];
   const ideas = [first, ...(initial ? [`${first}.${initial}`] : []), ...[2, 3, 4, 5].map((n) => first + n)];

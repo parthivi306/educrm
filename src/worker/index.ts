@@ -2,6 +2,7 @@ import { maskIp } from './access/network.ts';
 import type { Env } from './env.ts';
 import { isWorkspaceId, newWorkspaceId, sha256 } from './kit/crypto.ts';
 import { isLocal } from './kit/host.ts';
+import { setup } from './routes/setup.ts';
 
 export { Lobby } from './lobby.ts';
 export { Workspace } from './workspace.ts';
@@ -53,7 +54,10 @@ export default {
       if (request.method !== 'GET' && request.method !== 'HEAD') return refuse(url, 405, 'method', 'Not allowed.');
       const file = /\.(svg|png|ico|txt|webmanifest|js|css|woff2)$/.test(url.pathname);
       const page = file ? url.pathname : surface === 'staff' ? '/staff.html' : '/student.html';
-      return finish(await env.ASSETS.fetch(new Request(new URL(page, url), { method: request.method })), url, !file);
+      const asset = await env.ASSETS.fetch(new Request(new URL(page, url), { method: request.method }));
+      // The start page of an office is its own door, so the page is told before it draws anything.
+      const office = !file && surface === 'staff' && env.MODE === 'office';
+      return finish(office ? new HTMLRewriter().on('html', { element: (e) => void e.setAttribute('data-mode', 'office') }).transform(asset) : asset, url, !file);
     }
 
     // Browsers always send Origin with a change. A page on another site is refused here.
@@ -66,6 +70,10 @@ export default {
       return finish(Response.json({ surface, demo: env.MODE === 'demo', studentOrigin: env.STUDENT_ORIGIN, staffOrigin: env.STAFF_ORIGIN, serverTime: Date.now() }, { headers: { 'cache-control': 'no-store' } }), url);
     }
     const ip = clientIp(request, url);
+    if (url.pathname === '/api/setup') {
+      if (env.MODE !== 'office' || surface !== 'staff') return refuse(url, 404, 'not_found', 'Not found.');
+      return finish(await setup(request, env, ip), url);
+    }
     if (url.pathname === '/api/workspaces') {
       if (env.MODE !== 'demo' || surface !== 'staff' || request.method !== 'POST') return refuse(url, 404, 'not_found', 'Not found.');
       const entry = isLocal(url) ? { ok: true, message: '' } : await env.LOBBY.getByName('lobby').admit(sha256(maskIp(ip)));
