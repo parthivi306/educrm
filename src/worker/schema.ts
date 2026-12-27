@@ -1,6 +1,8 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
 export const SCHEMA_VERSION = 1;
 
+// The free plan limits rows written, and every index adds a write. So an index never holds a column
+// that changes often, such as a state: a person has only a few of each, which is quick to read through.
 export const SCHEMA = `
 CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
 
@@ -41,7 +43,9 @@ CREATE TABLE sessions (
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT
 ) WITHOUT ROWID;
 CREATE TABLE signin_failures (k TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
-CREATE TABLE proofs (jti TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) WITHOUT ROWID;
+-- One-use request ids. Two tables take turns, see access/proof.ts.
+CREATE TABLE proofs_0 (jti TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE proofs_1 (jti TEXT PRIMARY KEY) WITHOUT ROWID;
 
 -- Students ------------------------------------------------------------------
 CREATE TABLE students (
@@ -89,7 +93,7 @@ CREATE TABLE next_steps (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, owner_id TEXT, kind TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL,
   state TEXT NOT NULL DEFAULT 'open', missed INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER
 ) WITHOUT ROWID;
-CREATE INDEX steps_student ON next_steps (student_id, state);
+CREATE INDEX steps_student ON next_steps (student_id);
 CREATE TABLE outcomes (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, course TEXT NOT NULL, budget TEXT NOT NULL,
   session TEXT NOT NULL, summary TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -99,7 +103,7 @@ CREATE TABLE suggestions (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, event_id INTEGER NOT NULL, data TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
   created_at INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER
 ) WITHOUT ROWID;
-CREATE INDEX suggestions_student ON suggestions (student_id, state);
+CREATE INDEX suggestions_student ON suggestions (student_id);
 
 -- Universities and applications ---------------------------------------------
 CREATE TABLE universities (id TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL) WITHOUT ROWID;
@@ -122,8 +126,8 @@ CREATE TABLE actions (
   permission_version INTEGER, transport TEXT, provider_ref TEXT, lookups INTEGER NOT NULL DEFAULT 0, provider_calls INTEGER NOT NULL DEFAULT 0,
   sent_at INTEGER, settled_at INTEGER, event_id INTEGER
 ) WITHOUT ROWID;
-CREATE INDEX actions_student ON actions (student_id, state);
-CREATE INDEX actions_provider ON actions (provider_ref);
+CREATE INDEX actions_student ON actions (student_id);
+CREATE INDEX actions_provider ON actions (provider_ref) WHERE provider_ref IS NOT NULL;
 CREATE TABLE provider_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, received_at INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE jobs (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, due_at INTEGER NOT NULL, real_time INTEGER NOT NULL DEFAULT 0,
@@ -135,7 +139,7 @@ CREATE TABLE calls (
   offer TEXT, answer TEXT, started_at INTEGER NOT NULL, staff_connected INTEGER NOT NULL DEFAULT 0, student_connected INTEGER NOT NULL DEFAULT 0,
   connected_at INTEGER, ended_at INTEGER, end_reason TEXT, event_id INTEGER, action_id TEXT, guest_id TEXT
 ) WITHOUT ROWID;
-CREATE INDEX calls_student ON calls (student_id, state);
+CREATE INDEX calls_student ON calls (student_id);
 
 -- Student side --------------------------------------------------------------
 CREATE TABLE invitations (

@@ -116,8 +116,8 @@ export function queueMessage(ctx: Ctx, actor: StaffActor, student: StudentRow, i
 function settle(ctx: Ctx, action: Pick<ActionRow, 'id' | 'event_id' | 'student_id'>, state: SendState, reason: string | null, extra: Record<string, unknown> = {}): void {
   ctx.db.run('UPDATE actions SET state = ?, reason = ?, settled_at = ? WHERE id = ?', state, reason, ctx.now(), action.id);
   patchEvent(ctx, action.event_id, { state, reason, ...extra });
-  const s = studentById(ctx, action.student_id);
-  if (s) touchStudent(ctx, s);
+  // Only the open timeline shows this. The queues stay as they are.
+  ctx.touch(`student:${action.student_id}`);
 }
 
 /** Every condition is read again here. What was true when the message was written is not enough. */
@@ -149,7 +149,7 @@ export function onDispatch(ctx: Ctx, job: Job): void | (() => Promise<void>) {
   ctx.audit(SYSTEM, 'message.dispatch', 'allowed', { target: student.id, detail: { actionId: action.id, channel: action.channel, permissionVersion: permissionsOf(ctx, student.id)[action.channel as PermissionChannel]!.version } });
   // If this object stops mid-send, the job below marks the message unknown. It is never sent twice.
   ctx.schedule('send_lost', action.id, ctx.real() + MINUTE, { real: true });
-  touchStudent(ctx, student);
+  ctx.touch(`student:${student.id}`);
   return () => handOver(ctx, action);
 }
 

@@ -1,7 +1,8 @@
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 /** Everything a page complained about. Each test ends by saying which complaints it expected. */
-function listen(page: Page, who: string, noise: string[]): void {
+function listen(page: Page, who: string, { noise, sent }: Office): void {
+  page.on('request', (r) => { const { pathname } = new URL(r.url()); if (pathname.startsWith('/api/')) sent.push(`${r.method()} ${pathname}`); });
   page.on('pageerror', (e) => noise.push(`${who}: ${e.message}`));
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) noise.push(`${who}: ${m.text()}`);
@@ -14,6 +15,8 @@ function listen(page: Page, who: string, noise: string[]): void {
 /** A test workspace with one approved browser. People sign in to it, each in a tab of their own. */
 export class Office {
   noise: string[] = [];
+  /** Every call to the server, from staff and students together. */
+  sent: string[] = [];
   private spare: Page | null;
   private constructor(private browser: Browser, readonly context: BrowserContext, first: Page, readonly door: string, readonly studentOrigin: string) {
     this.spare = first;
@@ -33,14 +36,14 @@ export class Office {
     await expect(page.getByRole('button', { name: /Priya Nair/ })).toBeVisible();
     const { studentOrigin } = await (await page.request.get('/api/config')).json();
     const office = new Office(browser, context, page, page.url(), studentOrigin);
-    listen(page, 'staff', office.noise);
+    listen(page, 'staff', office);
     return office;
   }
 
   async signIn(name: string): Promise<Page> {
     const page = this.spare ?? (await this.context.newPage());
     if (!this.spare) {
-      listen(page, name, this.noise);
+      listen(page, name, this);
       await page.goto(this.door);
     }
     this.spare = null;
@@ -52,7 +55,7 @@ export class Office {
   async phone(locale = 'en-IN'): Promise<Page> {
     const context = await this.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, permissions: ['microphone', 'camera'] });
     const page = await context.newPage();
-    listen(page, 'phone', this.noise);
+    listen(page, 'phone', this);
     return page;
   }
 

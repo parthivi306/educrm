@@ -8,6 +8,7 @@ import { findContacts } from '../../shared/contacts.ts';
 import { dayAndTimeIn } from '../../shared/time.ts';
 import { Button, Choice, Dialog, Field, Notice, Tick, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, listed } from '../../ui/words.ts';
+import { refresh } from '../lib/refresh.ts';
 import { useSession } from '../lib/session.tsx';
 import type { Application, StudentRecord } from '../lib/types.ts';
 import { When, quickTimes } from './When.tsx';
@@ -26,12 +27,9 @@ export function useChange(studentId: string, onDone?: () => void) {
       if (said) toast(said);
       onDone?.();
     }
-    // A refused change usually means the screen was out of date, so refresh either way. This waits
-    // for the screen to move on first, so a student who was just passed on is not asked for again.
-    setTimeout(() => {
-      void queries.invalidateQueries({ queryKey: ['student', studentId] });
-      void queries.invalidateQueries({ queryKey: ['today'] });
-    }, 0);
+    // A refused change usually means the screen was out of date, so refresh either way. By then the
+    // screen has moved on, so a student who was just passed to someone else is not asked for again.
+    void refresh(queries, ['student', studentId], ['today']);
     return ok;
   };
   return { ...state, change };

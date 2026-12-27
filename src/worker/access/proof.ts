@@ -53,14 +53,27 @@ export async function verifyProof(incoming: Incoming, publicJwk: string, sid: st
   }
 }
 
-let sinceSweep = 0;
+/** Which table takes new ids, and since when. The other one holds those from before that. */
+const turn = (ctx: Ctx) => JSON.parse(ctx.meta('proofs') ?? '{"table":0,"since":0}') as { table: 0 | 1; since: number };
 
-/** Remembers the id. The primary key makes "used before" and "use now" one step. */
+/**
+ * Remembers the id. The primary key makes "used before" and "use now" one step.
+ * Runs inside the same transaction as the read or write it protects.
+ */
 export function spendProof(ctx: Ctx, jti: string): boolean {
+  if (Math.random() < 0.01) forgetOldProofs(ctx);
+  const { table } = turn(ctx);
+  if (ctx.db.one(`SELECT 1 AS y FROM proofs_${1 - table} WHERE jti = ?`, jti)) return false;
+  return ctx.db.run(`INSERT INTO proofs_${table} (jti) VALUES (?) ON CONFLICT (jti) DO NOTHING`, jti) === 1;
+}
+/** Dropping a table costs nothing. Deleting its rows would cost as much as writing them did. */
+export function forgetOldProofs(ctx: Ctx): void {
+  const { table, since } = turn(ctx);
   const now = ctx.real();
-  if (++sinceSweep > 150) {
-    sinceSweep = 0;
-    ctx.db.run('DELETE FROM proofs WHERE expires_at < ?', now);
-  }
-  return ctx.db.run('INSERT INTO proofs (jti, expires_at) VALUES (?, ?) ON CONFLICT (jti) DO NOTHING', jti, now + (WINDOW_SECONDS + 10) * 1000) === 1;
+  // Everything in the other table is older than `since`, so it may go only when that is past the window.
+  if (now - since < (WINDOW_SECONDS + 10) * 1000) return;
+  const next = (1 - table) as 0 | 1;
+  ctx.db.run(`DROP TABLE proofs_${next}`);
+  ctx.db.run(`CREATE TABLE proofs_${next} (jti TEXT PRIMARY KEY) WITHOUT ROWID`);
+  ctx.setMeta('proofs', JSON.stringify({ table: next, since: now }));
 }

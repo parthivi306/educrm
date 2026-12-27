@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { holdLine, socketAddress, type LineState } from '../../ui/line.ts';
 import type { StaffApi } from './api.ts';
+import { refresh } from './refresh.ts';
 
 export type LiveState = LineState;
 
@@ -35,7 +36,7 @@ export function connectLive(api: StaffApi, queries: QueryClient, onState: (s: Li
         liveTopics.dispatchEvent(new Event(topic));
         for (const [pattern, keys] of REFRESH) {
           const hit = pattern.exec(topic);
-          if (hit) for (const queryKey of keys(hit[1] ?? '')) void queries.invalidateQueries({ queryKey });
+          if (hit) void refresh(queries, ...keys(hit[1] ?? ''));
         }
       }
     },

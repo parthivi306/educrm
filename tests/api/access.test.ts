@@ -1,5 +1,7 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { forgetOldProofs, spendProof } from '../../src/worker/access/proof.ts';
+import type { Ctx } from '../../src/worker/context.ts';
 import { Browser, Phone, newWorkspace, stubOf } from './client.ts';
 
 let w: Awaited<ReturnType<typeof newWorkspace>>;
@@ -232,5 +234,30 @@ describe('real approval by IT', () => {
     const ticket = async () => (await w.office.send('POST', '/api/open/signin', { login: 'sana', password: w.password })).body.ticket;
     expect((await w.office.send('POST', '/api/open/signin/code', { ticket: await ticket(), code: body.code })).status).toBe(200);
     expect((await w.office.send('POST', '/api/open/signin/code', { ticket: await ticket(), code: body.code })).status).toBe(401);
+  });
+});
+
+describe('a request id works once, also while old ids are being cleared away', () => {
+  it('is still known after one change of tables, and gone after the next', async () => {
+    const { id } = await newWorkspace();
+    await runInDurableObject(stubOf(id), (instance) => {
+      const { context: ctx } = instance as unknown as { context: Ctx };
+      const since = () => (JSON.parse(ctx.meta('proofs') ?? '{"since":0}') as { since: number }).since;
+      const longAgo = () => ctx.setMeta('proofs', JSON.stringify({ ...JSON.parse(ctx.meta('proofs')!), since: Date.now() - 71_000 }));
+      forgetOldProofs(ctx);
+      const began = since();
+      expect(spendProof(ctx, 'used-just-now-0001')).toBe(true);
+      expect(spendProof(ctx, 'used-just-now-0001')).toBe(false);
+      // Too early: the table keeps its place, however often this is asked.
+      forgetOldProofs(ctx);
+      expect(since()).toBe(began);
+      longAgo();
+      forgetOldProofs(ctx);
+      expect(spendProof(ctx, 'used-just-now-0001')).toBe(false);
+      longAgo();
+      forgetOldProofs(ctx);
+      // By now the signature itself is refused for its age, so the id may go.
+      expect(spendProof(ctx, 'used-just-now-0001')).toBe(true);
+    });
   });
 });

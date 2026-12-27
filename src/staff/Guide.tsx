@@ -53,6 +53,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Open Aarav. All seven channels sit on one line.', to: '/today/HERO', go: 'Open Aarav' },
     { text: 'He asked for a call “kal shaam 5 baje”. Press Add 5:00 pm and it becomes the next step.' },
     { text: 'Press Call, Phone call, then Pick up. Afterwards, record what you agreed.' },
+    { text: 'Press Compare and add, tick two programmes and send them. On Aarav’s page, tap “I want this one”. It joins his applications at once.' },
     { text: 'Schedule a WhatsApp message for later. As Aarav, stop WhatsApp under My choices. Move the clock on: the message is blocked and the number is never read.' },
     { text: 'Bring in somebody new, below. A counsellor has five minutes to accept, or the student moves on.' },
     { text: 'Send the enquiry form twice with one phone number and two names. You decide: same person, or a family sharing a phone.' },
@@ -61,6 +62,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Tenzin has nobody. Give Tenzin to someone who speaks Hindi.' },
     { text: 'Mark Kabir as away. Choose who covers, and his students stay looked after.' },
     { text: 'Move a student while their counsellor has the record open in another tab. The other screen closes it at once.' },
+    { text: 'Somebody leaves: sign in as Rahul, open Access and switch Kabir’s account off. Then share out all his students here in one step.' },
   ],
   manager: [
     { text: 'See where students are lost, without a single name.', to: '/business', go: 'Business' },

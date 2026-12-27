@@ -190,6 +190,7 @@ export class Ctx {
     const next = this.nextJobAt();
     if (next === null || (!force && next === this.alarmAt)) return;
     this.alarmAt = next;
+    this.db.rowsWritten++; // Setting the alarm is billed as one row.
     this.state.waitUntil(this.state.storage.setAlarm(Math.max(next, Date.now())));
   }
   forgetAlarm(): void {

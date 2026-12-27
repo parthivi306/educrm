@@ -7,6 +7,7 @@ import { describe, mediaFlows, mediaProblem, openMedia, type IcePlan, type Media
 import { ApiError, Button, IconButton, Monogram, cx, useTick } from '../../ui/kit.tsx';
 import { firstName, runningTime, talkTime } from '../../ui/words.ts';
 import { liveTopics } from './live.ts';
+import { refresh } from './refresh.ts';
 import { useSession } from './session.tsx';
 
 export type CallKind = 'voice' | 'video' | 'phone';
@@ -58,7 +59,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!c || c.phase === 'ended') return;
     release();
     update({ phase: 'ended', result, talked: c.since ? Math.max(1, Math.round((Date.now() - c.since) / 1000)) : 0 });
-    void queries.invalidateQueries({ queryKey: ['student', c.studentId] });
+    void refresh(queries, ['student', c.studentId]);
   }, [queries, release, update]);
 
   /** Reads where the call stands. The other side may have answered, declined or hung up. */
@@ -95,7 +96,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     if (!c) return;
     finish(failed ? RESULT['failed']! : c.since ? RESULT['completed']! : RESULT['cancelled']!);
     if (c.id) await api.post(`/calls/${c.id}/end`, { failed }).catch(() => undefined);
-    void queries.invalidateQueries({ queryKey: ['student', c.studentId] });
+    void refresh(queries, ['student', c.studentId]);
   }, [api, finish, queries]);
 
   const start = useCallback<Calls['start']>(async (student, kind) => {
@@ -121,7 +122,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       const { callId } = await api.post<{ callId: string }>(`/students/${student.id}/calls`, { kind });
       update({ id: callId, phase: 'ringing' });
       if (media.current) await api.post(`/calls/${callId}/offer`, { sdp: await describe(media.current.peer, 'offer') });
-      void queries.invalidateQueries({ queryKey: ['student', student.id] });
+      void refresh(queries, ['student', student.id]);
     } catch (e) {
       const c = live.current;
       // Someone can decline before this browser has sent its details. The call itself then says how it ended.

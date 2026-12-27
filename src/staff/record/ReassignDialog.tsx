@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { LANGUAGES, type Language } from '../../shared/domain.ts';
 import { Bones, Button, Dialog, Field, Notice, Tag, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, plural } from '../../ui/words.ts';
+import { refresh } from '../lib/refresh.ts';
 import { useSession } from '../lib/session.tsx';
 import type { TeamPerson, TeamView } from '../lib/types.ts';
 import { contactWarning } from './dialogs.tsx';
@@ -21,9 +22,9 @@ export function ReassignDialog({ student, onClose }: { student: Movable; onClose
   const name = firstName(student.name);
   const problem = (p: TeamPerson): string | null => (p.id === student.ownerId ? 'Has this student now' : !p.onShift || p.awayUntil ? 'Not on shift' : p.inUse >= p.capacity ? 'No places left' : null);
   const people = [...(data?.people ?? [])].sort((a, b) => Number(!!problem(a)) - Number(!!problem(b)) || Number(b.languages.includes(student.language)) - Number(a.languages.includes(student.language)) || a.inUse / a.capacity - b.inUse / b.capacity);
-  const refresh = () => { for (const key of [['team'], ['student', student.id], ['students']]) void queries.invalidateQueries({ queryKey: key }); };
-  const move = () => void run(() => api.post(`/students/${student.id}/reassign`, { to, note, version: student.version })).then((ok) => { refresh(); if (ok) { toast(`${name} moved to ${people.find((p) => p.id === to)?.name}`); onClose(); } });
-  const take = () => void run(() => api.post(`/students/${student.id}/takeover`, { version: student.version })).then((ok) => { refresh(); if (ok) { toast(`${name} is with you now`); onClose(); } });
+  const reload = () => void refresh(queries, ['team'], ['student', student.id], ['students']);
+  const move = () => void run(() => api.post(`/students/${student.id}/reassign`, { to, note, version: student.version })).then((ok) => { reload(); if (ok) { toast(`${name} moved to ${people.find((p) => p.id === to)?.name}`); onClose(); } });
+  const take = () => void run(() => api.post(`/students/${student.id}/takeover`, { version: student.version })).then((ok) => { reload(); if (ok) { toast(`${name} is with you now`); onClose(); } });
   return (
     <Dialog title={`Who should help ${name}?`} onClose={onClose}
       footer={<>{student.ownerId !== me.id && <Button className="mr-auto" busy={busy} onClick={take}>Take over myself</Button>}<Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!to || !note.trim() || !!contactWarning(note)} onClick={move}>Move {name}</Button></>}>

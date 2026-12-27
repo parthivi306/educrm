@@ -8,6 +8,7 @@ import { CHANNEL_ICON, TransportTag } from '../../ui/channels.tsx';
 import { Button, Dialog, Menu, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { channelVia, channelWord, courseName, firstName } from '../../ui/words.ts';
 import { keepDraft, readDraft } from '../lib/drafts.ts';
+import { refresh } from '../lib/refresh.ts';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord } from '../lib/types.ts';
 import { usePrivateLink } from './link.ts';
@@ -85,7 +86,7 @@ export function Composer({ record }: { record: StudentRecord }) {
       keepDraft(key, { ...draft, text: '' });
       setDraft(readDraft(key));
       setTemplate(null);
-      await queries.invalidateQueries({ queryKey: ['student', student.id] });
+      await refresh(queries, ['student', student.id]);
       if (sendAt) toast(`Scheduled for ${dayAndTimeIn(sendAt, record.now)}. Permission is checked again then.`);
       else if (channel === 'chat' && !record.online && out.state === 'saved') toast(`Saved. ${name} will see it when the private page is open.`);
       box.current?.focus();
