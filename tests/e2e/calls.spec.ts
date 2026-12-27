@@ -12,6 +12,24 @@ const withhold = (page: Page, what: 'camera' | 'microphone' | 'none') =>
       return real(want);
     };
   }, what);
+/** The browser asks for the microphone, and the person takes their time. The returned function allows it and says what became of the microphone. */
+async function hesitate(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const devices = navigator.mediaDevices as MediaDevices & { real?: MediaDevices['getUserMedia'] };
+    const real = (devices.real ??= devices.getUserMedia.bind(devices));
+    devices.getUserMedia = async (want) => {
+      const stream = await real(want);
+      await new Promise<void>((allow) => Object.assign(window, { asked: { stream, allow } }));
+      return stream;
+    };
+  });
+  return () => page.evaluate(async () => {
+    const { stream, allow } = (window as unknown as { asked: { stream: MediaStream; allow: () => void } }).asked;
+    allow();
+    await new Promise((later) => setTimeout(later, 1000));
+    return stream.getTracks().map((t) => t.readyState);
+  });
+}
 /** How many pictures on this page really move: each one has to show two new frames within a second. */
 const moving = (page: Page) =>
   page.evaluate(async () => {
@@ -99,6 +117,29 @@ test('phone, voice and video calls land on the timeline @live', async ({ browser
     expect(await own.evaluate((v: HTMLVideoElement) => (v.srcObject as MediaStream).getTracks().map((t) => `${t.kind} ${t.readyState}`).sort())).toEqual(['audio live', 'video live']);
     await card.getByRole('button', { name: 'End call' }).click();
     await card.getByRole('button', { name: 'Close' }).click();
+  });
+
+  await test.step('Cancel while the browser still asks for the microphone: nothing rings and nothing stays open', async () => {
+    let allow = await hesitate(priya);
+    await dial(/Voice call in the browser/);
+    await expect.poll(() => priya.evaluate(() => 'asked' in window)).toBe(true);
+    await card.getByRole('button', { name: 'Cancel' }).click();
+    await card.getByRole('button', { name: 'Close' }).click();
+    expect(await allow()).toEqual(['ended']);
+    await expect(card).toBeHidden();
+    await expect(aarav.getByRole('dialog')).toBeHidden();
+    await withhold(priya, 'none');
+
+    // The same on the student's side, when the counsellor gives up first.
+    allow = await hesitate(aarav);
+    await dial(/Voice call in the browser/);
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect.poll(() => aarav.evaluate(() => 'asked' in window)).toBe(true);
+    await card.getByRole('button', { name: 'Cancel' }).click();
+    await card.getByRole('button', { name: 'Close' }).click();
+    await expect(aarav.getByRole('dialog')).toBeHidden();
+    expect(await allow()).toEqual(['ended']);
+    await withhold(aarav, 'none');
   });
 
   await test.step('a blocked microphone is explained in their own language, and they can answer again', async () => {

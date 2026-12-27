@@ -34,12 +34,15 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
         if (state === 'failed') end(true);
         if (state === 'connected') void mediaFlows(opened.peer).then((flows) => (flows ? api.post(`/calls/${call.id}/connected`).then(refresh) : end(true))).catch(() => undefined);
       });
+      // The call may have ended while the browser was still asking for the microphone.
+      if (answering.current !== call.id) return opened.stop();
       media.current = opened;
       setStreams({ local: opened.local, remote: opened.remote });
       await opened.peer.setRemoteDescription({ type: 'offer', sdp: call.offer });
       await api.post(`/calls/${call.id}/answer`, { sdp: await describe(opened.peer, 'answer') });
       await refresh();
     } catch (e) {
+      if (answering.current !== call.id) return;
       release();
       setProblem(t(micProblem(e) ?? 'trouble'));
     }

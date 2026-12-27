@@ -42,9 +42,10 @@ function keepOpen(peer: RTCPeerConnection, local: MediaStream): void {
         if (!again) continue;
         if (over()) return again.stop();
         again.enabled = lost.enabled;
-        await sender.replaceTrack(again);
+        // Part of the call from here on, so hanging up closes it too.
         local.addTrack(again);
-        return watch(sender, again);
+        watch(sender, again);
+        return void sender.replaceTrack(again).catch(() => undefined);
       } catch (e) {
         // Blocked on purpose. Asking over and over would only be a nuisance.
         if ((e as Error).name === 'NotAllowedError') return;

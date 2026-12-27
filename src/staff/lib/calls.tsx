@@ -47,6 +47,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const media = useRef<Media | null>(null);
   const live = useRef<Current | null>(null);
   const answered = useRef(false);
+  /** Counts up whenever a call lets go of the microphone, so a slow start notices that it was cancelled. */
+  const turns = useRef(0);
   const [streams, setStreams] = useState<{ local: MediaStream; remote: MediaStream } | null>(null);
   const [path, go] = useLocation();
 
@@ -56,6 +58,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     setCurrent(live.current);
   }, []);
   const release = useCallback(() => {
+    turns.current += 1;
     media.current?.stop();
     media.current = null;
     setStreams(null);
@@ -107,6 +110,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback<Calls['start']>(async (student, kind) => {
     if (live.current && live.current.phase !== 'ended') return;
+    const turn = turns.current;
+    const cancelled = () => turns.current !== turn;
     answered.current = false;
     setMuted(false);
     setHidden(false);
@@ -116,20 +121,25 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (kind !== 'phone') {
         // The microphone and the relay are ready before the student's page rings.
         const plan = await api.post<IcePlan>('/calls/ice');
-        media.current = await openMedia(plan, kind === 'video', 'offer', (state) => {
+        const opened = await openMedia(plan, kind === 'video', 'offer', (state) => {
           if (state === 'failed') void end(true);
           if (state === 'connected' && media.current && live.current?.id) {
             const id = live.current.id;
             void mediaFlows(media.current.peer).then((flows) => (flows ? api.post(`/calls/${id}/connected`).then(check) : end(true))).catch(() => undefined);
           }
         });
-        setStreams({ local: media.current.local, remote: media.current.remote });
+        // The browser may still have been asking for the microphone when they pressed Cancel.
+        if (cancelled()) return opened.stop();
+        media.current = opened;
+        setStreams({ local: opened.local, remote: opened.remote });
       }
       const { callId } = await api.post<{ callId: string }>(`/students/${student.id}/calls`, { kind });
+      if (cancelled()) return void api.post(`/calls/${callId}/end`, { failed: false }).catch(() => undefined);
       update({ id: callId, phase: 'ringing' });
       if (media.current) await api.post(`/calls/${callId}/offer`, { sdp: await describe(media.current.peer, 'offer') });
       void refresh(queries, ['student', student.id]);
     } catch (e) {
+      if (cancelled()) return;
       const c = live.current;
       // Someone can decline before this browser has sent its details. The call itself then says how it ended.
       if (c?.id && e instanceof ApiError && e.code === 'too_late') return void check();
