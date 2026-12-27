@@ -94,7 +94,7 @@ function addEnquiry(ctx: Ctx, studentId: string, input: EnquiryInput, actor: Act
     campaign: input.campaign, consent_version: CONSENT.version, consent_text: CONSENT[input.language], created_at: ctx.now(),
   });
   addEvent(ctx, studentId, {
-    kind: input.source === 'walk_in' ? 'visit' : 'enquiry', channel: input.source === 'walk_in' ? 'visit' : 'chat', direction: 'in', actor,
+    kind: input.source === 'walk_in' ? 'visit' : 'enquiry', channel: input.source === 'walk_in' ? 'visit' : 'chat', direction: 'in', actor, forStudent: true,
     data: { course: input.course, university: input.university, language: LANGUAGES[input.language], source: input.source, ledBy: input.ledBy },
   });
   ctx.audit(actor, 'enquiry.receive', 'done', { target: studentId, detail: { source: input.source, consentVersion: CONSENT.version } });

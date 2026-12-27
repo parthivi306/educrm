@@ -5,7 +5,7 @@ import {
   type ApplicationStage, type Budget, type CloseReason, type CourseId, type Evidence, type Language, type ShareField, type StepKind,
 } from '../../shared/domain.ts';
 import { findContacts } from '../../shared/contacts.ts';
-import { dayAndTime } from '../../shared/time.ts';
+import { dayAndTimeIn } from '../../shared/time.ts';
 import { Button, Choice, Dialog, Field, Notice, Tick, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, listed } from '../../ui/words.ts';
 import { useSession } from '../lib/session.tsx';
@@ -22,13 +22,16 @@ export function useChange(studentId: string, onDone?: () => void) {
   const state = useDo();
   const change = async (path: string, data: unknown, said?: string) => {
     const ok = await state.run(() => api.post(`/students/${studentId}${path}`, data));
-    // A refused change usually means the screen was out of date, so refresh either way.
-    void queries.invalidateQueries({ queryKey: ['student', studentId] });
-    void queries.invalidateQueries({ queryKey: ['today'] });
     if (ok) {
       if (said) toast(said);
       onDone?.();
     }
+    // A refused change usually means the screen was out of date, so refresh either way. This waits
+    // for the screen to move on first, so a student who was just passed on is not asked for again.
+    setTimeout(() => {
+      void queries.invalidateQueries({ queryKey: ['student', studentId] });
+      void queries.invalidateQueries({ queryKey: ['today'] });
+    }, 0);
     return ok;
   };
   return { ...state, change };
@@ -95,8 +98,8 @@ export function StepDialog({ record, onClose, again }: DialogProps & { again?: b
   const { busy, error, change } = useChange(student.id, onClose);
   const save = () =>
     again && step
-      ? void change(`/steps/${step.id}/settle`, { result: 'missed', movedTo: due }, `Marked as missed. Next try ${dayAndTime(due!, record.now)}`)
-      : void change('/steps', { kind, note, dueAt: due }, `Next step set for ${dayAndTime(due!, record.now)}`);
+      ? void change(`/steps/${step.id}/settle`, { result: 'missed', movedTo: due }, `Marked as missed. Next try ${dayAndTimeIn(due!, record.now)}`)
+      : void change('/steps', { kind, note, dueAt: due }, `Next step set for ${dayAndTimeIn(due!, record.now)}`);
   return (
     <Dialog title={again ? `No answer from ${firstName(student.name)}. When will you try again?` : step ? 'Change the next step' : 'Set the next step'} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!due || !!contactWarning(note)} onClick={save}>{again ? 'Save new time' : 'Save next step'}</Button></>}>

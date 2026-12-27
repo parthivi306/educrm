@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { DAY, HOUR, MINUTE, clockTime, dayAndTime, dayName, isOpen, istAt, istParts, istStartOfDay, nextOpen } from '../../shared/time.ts';
+import { DAY, HOUR, MINUTE, clockTime, dayAndTimeIn, dayName, isOpen, istAt, istParts, istStartOfDay, nextOpen } from '../../shared/time.ts';
 import { Button, Field, cx } from '../../ui/kit.tsx';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -54,7 +54,7 @@ export function When({ label, value, onChange, now, error }: { label: string; va
       {error && <p className="text-sm text-stop" role="alert">{error}</p>}
       {shut && (
         <p className="flex flex-wrap items-center gap-x-2 text-sm text-due">
-          The office is shut then. It opens {dayAndTime(nextOpen(value), now)}.
+          The office is shut then. It opens {dayAndTimeIn(nextOpen(value), now)}.
           <Button size="sm" kind="quiet" onClick={() => onChange(nextOpen(value))}>Use that time</Button>
         </p>
       )}

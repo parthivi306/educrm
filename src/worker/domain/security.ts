@@ -29,8 +29,8 @@ export interface AuditFilter {
 }
 export function auditList(ctx: Ctx, f: AuditFilter) {
   const rows = ctx.db.all<{ seq: number; at: number; actor_kind: string; actor_id: string | null; name: string | null; network: string | null; action: string; target: string | null; target_name: string | null; decision: string; reason: string | null; detail: string }>(
-    `SELECT a.seq, a.at, a.actor_kind, a.actor_id, p.name, a.network, a.action, a.target, t.name AS target_name, a.decision, a.reason, a.detail
-     FROM audit a LEFT JOIN staff p ON p.id = a.actor_id LEFT JOIN staff t ON t.id = a.target
+    `SELECT a.seq, a.at, a.actor_kind, a.actor_id, p.name, a.network, a.action, a.target, IFNULL(t.name, d.label) AS target_name, a.decision, a.reason, a.detail
+     FROM audit a LEFT JOIN staff p ON p.id = a.actor_id LEFT JOIN staff t ON t.id = a.target LEFT JOIN devices d ON d.id = a.target
      WHERE a.seq < ? AND (? = '' OR a.actor_id = ?) AND (? = '' OR a.action LIKE ? || '%') AND (? = '' OR a.decision = ?) AND (? = '' OR UPPER(SUBSTR(a.target, -5)) = ? OR INSTR(UPPER(a.detail), ? || '"') > 0)
      ORDER BY a.seq DESC LIMIT 61`,
     f.before ?? Number.MAX_SAFE_INTEGER, f.person, f.person, f.action, f.action, f.decision, f.decision, f.student, f.student, f.student);

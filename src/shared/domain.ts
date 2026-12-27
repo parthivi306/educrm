@@ -121,7 +121,7 @@ export const SHARE_FIELDS = {
   name: 'Full name',
   mobile: 'Mobile number',
   email: 'Email',
-  programme: 'Programme and session',
+  programme: 'Programme (with session)',
   qualification: 'Highest qualification',
 } as const;
 export type ShareField = keyof typeof SHARE_FIELDS;

@@ -43,7 +43,7 @@ export function Choices({ api, session, language, t, refresh, onLeft }: RoomProp
         {session.sharing.length === 0 ? <p className="text-soft">{t('sharingNone')}</p> : (
           <ul className="space-y-3">
             {session.sharing.map((s) => {
-              const fields = listed(s.fields.map((f) => fieldName(language, f, SHARE_FIELDS[f as ShareField])));
+              const fields = listed(s.fields.map((f) => fieldName(language, f, SHARE_FIELDS[f as ShareField])), t('and'));
               const answer = (agree: boolean) => void act(s.id, () => api.post(`/sharing/${s.id}`, { agree, version: s.version }));
               return (
                 <li key={s.id} className={cx('rounded-lg border bg-white p-4', s.state === 'pending' ? 'border-leaf' : 'border-line')}>

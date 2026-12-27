@@ -68,7 +68,7 @@ export default {
     const ip = clientIp(request, url);
     if (url.pathname === '/api/workspaces') {
       if (env.MODE !== 'demo' || surface !== 'staff' || request.method !== 'POST') return refuse(url, 404, 'not_found', 'Not found.');
-      const entry = await env.LOBBY.getByName('lobby').admit(sha256(maskIp(ip)));
+      const entry = isLocal(url) ? { ok: true, message: '' } : await env.LOBBY.getByName('lobby').admit(sha256(maskIp(ip)));
       if (!entry.ok) return refuse(url, 429, 'slow_down', entry.message);
       const id = newWorkspaceId(env.MASTER_KEY);
       const made = await env.WORKSPACE.getByName(id).createDemo(id);

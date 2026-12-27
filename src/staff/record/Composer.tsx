@@ -3,13 +3,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { findContacts } from '../../shared/contacts.ts';
 import { CHANNELS, TEMPLATES, type TemplateId } from '../../shared/domain.ts';
-import { DAY, dayAndTime, fullDate } from '../../shared/time.ts';
+import { DAY, dayAndTimeIn, fullDate } from '../../shared/time.ts';
 import { CHANNEL_ICON, TransportTag } from '../../ui/channels.tsx';
 import { Button, Dialog, Menu, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { channelVia, channelWord, courseName, firstName } from '../../ui/words.ts';
 import { keepDraft, readDraft } from '../lib/drafts.ts';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord } from '../lib/types.ts';
+import { usePrivateLink } from './link.ts';
 import { When, quickTimes } from './When.tsx';
 
 const OUT = ['chat', 'whatsapp', 'sms', 'email'] as const;
@@ -52,6 +53,7 @@ export function Composer({ record }: { record: StudentRecord }) {
   const [template, setTemplate] = useState<TemplateId | null>(null);
   const [later, setLater] = useState(false);
   const { busy, error, run, clear } = useDo();
+  const link = usePrivateLink(record);
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => { setDraft(readDraft(key)); setTemplate(null); clear(); }, [key]);
@@ -74,7 +76,7 @@ export function Composer({ record }: { record: StudentRecord }) {
       setDraft(readDraft(key));
       setTemplate(null);
       await queries.invalidateQueries({ queryKey: ['student', student.id] });
-      if (sendAt) toast(`Scheduled for ${dayAndTime(sendAt, record.now)}. Permission is checked again then.`);
+      if (sendAt) toast(`Scheduled for ${dayAndTimeIn(sendAt, record.now)}. Permission is checked again then.`);
       else if (channel === 'chat' && !record.online && out.state === 'saved') toast(`Saved. ${name} will see it when the private page is open.`);
       box.current?.focus();
     });
@@ -88,7 +90,7 @@ export function Composer({ record }: { record: StudentRecord }) {
           const why = closedFor(c);
           return (
             <button key={c} type="button" role="radio" aria-checked={channel === c} title={why ?? undefined} onClick={() => setChannel(c)}
-              className={cx('inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors', channel === c ? 'bg-leaf-tint font-[600] text-leaf-dark' : 'text-soft hover:bg-well', why && 'line-through decoration-stop/70')}>
+              className={cx('inline-flex min-h-8 items-center gap-1.5 rounded-md px-2.5 text-sm transition-colors', channel === c ? 'bg-leaf-tint font-[600] text-leaf-dark' : 'text-soft hover:bg-well', why && (c !== 'chat' && permissions[c] ? 'line-through decoration-stop/70' : 'opacity-70'))}>
               <Icon size={16} weight={channel === c ? 'fill' : 'regular'} aria-hidden /> {CHANNELS[c]}
             </button>
           );
@@ -98,7 +100,13 @@ export function Composer({ record }: { record: StudentRecord }) {
         </span>
       </div>
 
-      {blocked ? (
+      {blocked && channel !== 'chat' && !permissions[channel] ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-well px-3 py-2">
+          <p className="min-w-0 flex-1">{blocked}. <span className="text-soft">Only {name} can, on the private page.</span></p>
+          {link.via && <Button size="sm" busy={link.busy} onClick={link.send}>Send the link</Button>}
+          {link.error && <p className="basis-full text-sm text-stop" role="alert">{link.error.message}</p>}
+        </div>
+      ) : blocked ? (
         <p className="flex items-center gap-2 rounded-md bg-stop-tint px-3 py-2.5 text-stop"><WarningCircle size={18} weight="fill" aria-hidden /> {blocked}. Choose a channel they agreed to.</p>
       ) : template || mustTemplate ? (
         <div className="rounded-md border border-edge p-2.5">

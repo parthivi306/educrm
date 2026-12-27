@@ -65,15 +65,15 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
   if (!session) return <Page language={spoken}><Bones rows={6} className="px-0" /></Page>;
 
   const props: RoomProps = { api, session, language: spoken, t, refresh };
-  const asks = session.sharing.filter((s) => s.state === 'pending').length + session.contacts.filter((c) => c.status === 'offered').length;
+  const asks = session.sharing.filter((s) => s.state === 'pending').length + session.contacts.filter((c) => c.status === 'offered').length + session.permissions.filter((p) => p.at === null).length;
   const fresh = tab !== 'chat' && read !== null && session.messages.some((m) => m.id > read && !m.mine);
   const tabs: Array<[Tab, Icon, string, boolean]> = [['chat', ChatCircleDots, t('chat'), fresh], ['choices', SlidersHorizontal, t('choices'), asks > 0], ...(session.demo ? [['phone', DeviceMobile, t('phone'), !!session.phoneCall] as [Tab, Icon, string, boolean]] : [])];
   return (
-    <div lang={spoken} className="mx-auto flex h-dvh max-w-[520px] flex-col bg-paper sm:border-x sm:border-line">
+    <div lang={spoken} className="relative mx-auto flex h-dvh max-w-[520px] flex-col overflow-clip bg-paper sm:border-x sm:border-line">
       <header className="flex items-center gap-3 border-b border-line bg-white px-4 py-3">
         {session.counsellor ? <Monogram name={session.counsellor} size={40} /> : <span className="flex size-10 items-center justify-center rounded-md bg-leaf-tint" aria-hidden><span className="size-2.5 animate-pulse-slow rounded-full bg-leaf" /></span>}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-[600]">{session.counsellor ? t('withYou', { name: session.counsellor }) : t('finding')}</h1>
+          <h1 className="text-base leading-tight font-[600]">{session.counsellor ? t('withYou', { name: session.counsellor }) : t('finding')}</h1>
           <p className="truncate text-sm text-soft">{!live ? t('offline').split(/[.।]/)[0] : session.open ? 'EduCRM' : t('shut', { when: whenIn(spoken, session.nextOpen, now) })}</p>
         </div>
         <LanguageSwitch language={spoken} onChange={setLanguage} />
@@ -83,7 +83,7 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
       <nav className="grid border-t border-line bg-white pb-[env(safe-area-inset-bottom)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Pages">
         {tabs.map(([id, TabIcon, label, dot]) => (
           <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)} className={cx('relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-sm', tab === id ? 'font-[600] text-leaf' : 'text-soft')}>
-            <span className="relative"><TabIcon size={23} weight={tab === id ? 'fill' : 'regular'} aria-hidden />{dot && <span className="absolute -top-0.5 -right-1.5 size-2.5 rounded-full bg-marigold ring-2 ring-white" aria-label="New" />}</span>{label}
+            <span className="relative"><TabIcon size={23} weight={tab === id ? 'fill' : 'regular'} aria-hidden />{dot && <span className="absolute -top-0.5 -right-1.5 size-2.5 rounded-full bg-marigold ring-2 ring-white" role="img" aria-label={t('new')} />}</span>{label}
           </button>
         ))}
       </nav>

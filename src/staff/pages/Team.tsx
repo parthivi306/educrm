@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { LANGUAGES } from '../../shared/domain.ts';
-import { dayAndTime, duration } from '../../shared/time.ts';
+import { dayAndTimeIn, duration } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, Field, Menu, Monogram, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { courseName, firstName, plural } from '../../ui/words.ts';
@@ -23,8 +23,8 @@ function trouble(s: StuckStudent, now: number): string {
   if (s.trouble === 'unassigned') return `${s.why ?? 'Nobody has this student'}. Waiting ${duration(now - s.since)}`;
   if (s.trouble === 'waiting') return `Waiting ${duration(s.wait)} for ${who} to reply`;
   if (s.trouble === 'left') return `${who} no longer has an account. ${s.wait ? `Waiting ${duration(s.wait)} for a reply` : 'Nobody can answer them'}`;
-  if (s.trouble === 'missed') return `No answer ${s.missed} times. ${s.due ? `${who}'s next try ${s.due < now ? 'was due' : 'is'} ${dayAndTime(s.due, now)}` : 'No next try is set'}`;
-  if (s.trouble === 'overdue') return `${who}'s follow-up was due ${s.due ? dayAndTime(s.due, now) : 'earlier'}`;
+  if (s.trouble === 'missed') return `No answer ${s.missed} times. ${s.due ? `${who}'s next try ${s.due < now ? 'was due' : 'is'} ${dayAndTimeIn(s.due, now)}` : 'No next try is set'}`;
+  if (s.trouble === 'overdue') return `${who}'s follow-up was due ${s.due ? dayAndTimeIn(s.due, now) : 'earlier'}`;
   return `A scheduled message waits for ${who} to review`;
 }
 
@@ -36,9 +36,19 @@ export default function Team({ id }: { id?: string }) {
   const { data, error, refetch } = useQuery({ queryKey: ['team'], queryFn: () => api.get<TeamView>('/team'), refetchInterval: live === 'live' ? 60_000 : 15_000 });
   const [moving, setMoving] = useState<StuckStudent | null>(null);
   const [away, setAway] = useState<TeamPerson | null>(null);
+  const queries = useQueryClient();
+  const toast = useToast();
+  const sharing = useDo();
   if (id) return <Record key={id} id={id} onBack={() => go(`${base}/team`)} />;
   if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
   if (!data) return <Bones rows={7} className="p-8" />;
+  // Everyone whose counsellor has left, by counsellor.
+  const orphans = new Map<string, StuckStudent[]>();
+  for (const s of data.stuck) if (s.trouble === 'left') orphans.set(s.ownerId!, [...(orphans.get(s.ownerId!) ?? []), s]);
+  const shareOut = (from: string) => void sharing.run(async () => {
+    const { moved, left } = await api.post<{ moved: number; left: number }>(`/people/${from}/share-out`);
+    toast(`${plural(moved, 'student')} moved to colleagues who speak their language${left ? `. ${left} found no free place` : ''}`);
+  }).then(() => queries.invalidateQueries());
   const free = data.people.filter((p) => p.onShift && !p.awayUntil).reduce((n, p) => n + Math.max(0, p.capacity - p.inUse), 0);
   return (
     <div className="scroll h-full px-5 py-5 sm:px-8">
@@ -47,6 +57,13 @@ export default function Team({ id }: { id?: string }) {
           <h1 id="stuck" className="text-xl">{data.stuck.length ? `${plural(data.stuck.length, 'student')} ${data.stuck.length === 1 ? 'needs' : 'need'} you` : 'Nobody is stuck'}</h1>
           <p className="text-soft">{data.team} team, {plural(data.open, 'open student')}. The most urgent come first.</p>
           {data.reviews.length > 0 && <div className="mt-4 max-w-md">{data.reviews.map((r) => <ReviewRow key={r.id} review={r} onAnswered={(student, helps) => helps && go(`${base}/team/${student}`)} />)}</div>}
+          {[...orphans].map(([from, theirs]) => (
+            <div key={from} className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3">
+              <p className="min-w-0 flex-1 basis-60"><b>{theirs[0]!.owner} has left, with {plural(theirs.length, 'student')}.</b> <span className="text-ink/85">Share them out by language and free places, or move them one by one.</span></p>
+              <Button kind="primary" busy={sharing.busy} onClick={() => shareOut(from)}>Share them out</Button>
+              {sharing.error && <p className="basis-full text-sm text-stop" role="alert">{sharing.error.message}</p>}
+            </div>
+          ))}
           {data.stuck.length === 0 ? <Empty icon={<CheckCircle size={34} weight="fill" />} title="Everyone has been answered in time">Students appear here after 15 minutes without a reply, after three missed follow-ups, or when nobody has accepted them.</Empty> : (
             <ul className="mt-4 divide-y divide-line border-y border-line">
               {data.stuck.map((s) => (
@@ -90,7 +107,7 @@ function Person({ p, now, onAway }: { p: TeamPerson; now: number; onAway: () => 
         <Monogram name={p.name} className={here ? '' : 'opacity-50'} />
         <div className="min-w-0 flex-1">
           <b>{p.name}</b>
-          <div className="text-sm text-soft">{here ? p.languages.map((l) => LANGUAGES[l]).join(', ') : p.awayUntil ? `Away until ${dayAndTime(p.awayUntil, now)}` : 'Off shift'}</div>
+          <div className="text-sm text-soft">{here ? p.languages.map((l) => LANGUAGES[l]).join(', ') : p.awayUntil ? `Away until ${dayAndTimeIn(p.awayUntil, now)}` : 'Off shift'}</div>
         </div>
         <Menu label={`Shift for ${p.name}`} className="inline-flex size-9 items-center justify-center rounded-md text-soft hover:bg-well" trigger={<DotsThree size={20} weight="bold" aria-hidden />}
           items={here ? [{ label: 'Away for a while', note: 'Someone else covers, then students return', onPick: onAway }, { label: 'End shift now', note: 'No new students until back on shift', disabled: busy, onPick: () => shift(false, `${p.name} is off shift`) }] : [{ label: 'Back on shift', note: 'Takes back covered students', disabled: busy, onPick: () => shift(true, `${p.name} is back on shift`) }]} />

@@ -18,9 +18,8 @@ export default function Business() {
   if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
   if (!data) return <Bones rows={7} className="p-8" />;
 
-  const drops = data.funnel.slice(1).map((f, i) => ({ i: i + 1, lost: data.funnel[i]!.count - f.count, from: data.funnel[i]! }));
-  const worst = drops.toSorted((a, b) => b.lost - a.lost)[0];
-  const headline = !data.enquiries ? 'No enquiries in this period' : worst && worst.lost > 0 ? `Most students are lost after “${STAGE_LABEL[worst.from.stage]}”` : 'No student has been lost yet';
+  const worst = data.funnel.toSorted((a, b) => b.left - a.left)[0];
+  const headline = !data.enquiries ? 'No enquiries in this period' : worst?.left ? `Students leave most often after “${STAGE_LABEL[worst.stage]}”` : 'No student has left in this period';
   const top = data.funnel[0]?.count || 1;
   const topClose = data.closes[0]?.count || 1;
   return (
@@ -40,18 +39,17 @@ export default function Business() {
 
         {data.enquiries === 0 ? <Empty title="Nothing to show for this period">Choose a longer period.</Empty> : (
           <div className="mt-8 grid gap-x-12 gap-y-9 lg:grid-cols-2">
-            <Block title="How far students get" note="Each bar counts everyone who reached the stage, even if they were closed later.">
+            <Block title="How far students get" note={<>Everyone who reached each stage. The <span className="mx-0.5 inline-block h-2.5 w-4 rounded-r-[3px] bg-marigold align-baseline" /> part left there and went no further.</>}>
               <table className="w-full">
-                <thead className="sr-only"><tr><th>Stage</th><th>Students</th><th>Kept from the stage before</th></tr></thead>
+                <thead className="sr-only"><tr><th>Stage</th><th>Students</th><th>Left at this stage</th></tr></thead>
                 <tbody>
-                  {data.funnel.map((f, i) => {
-                    const before = data.funnel[i - 1];
-                    const biggest = worst?.i === i && worst.lost > 0;
+                  {data.funnel.map((f) => {
+                    const biggest = worst?.stage === f.stage && f.left > 0;
                     return (
                       <tr key={f.stage} title={STAGE_MEANING[f.stage]} className="group">
                         <th scope="row" className="w-24 py-1.5 pr-3 text-left font-normal">{STAGE_LABEL[f.stage]}</th>
-                        <td className="py-1.5"><Bar part={f.count / top} value={f.count} /></td>
-                        <td className={cx('w-36 py-1.5 pl-3 text-right text-sm whitespace-nowrap', biggest ? 'font-[600] text-due' : 'text-soft')}>{before ? `${share(f.count, before.count)} kept${biggest ? ', biggest loss' : ''}` : ''}</td>
+                        <td className="py-1.5"><Bar part={f.count / top} value={f.count} tail={f.left / (f.count || 1)} /></td>
+                        <td className={cx('w-36 py-1.5 pl-3 text-right text-sm whitespace-nowrap', biggest ? 'font-[600] text-due' : 'text-soft')}>{f.left ? `${f.left} left here${biggest ? ', the most' : ''}` : ''}</td>
                       </tr>
                     );
                   })}
@@ -80,15 +78,23 @@ export default function Business() {
   );
 }
 
-function Block({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Block({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return <section><h2 className="text-lg">{title}</h2>{note && <p className="text-sm text-soft">{note}</p>}<div className="mt-3">{children}</div></section>;
 }
 function Figure({ label, value, note, alarm }: { label: string; value: string; note: string; alarm?: boolean }) {
   return <div className="bg-white px-4 py-3.5"><dt className="text-sm text-soft">{label}</dt><dd className={cx('mt-0.5 text-xl font-[600] [font-variant-numeric:proportional-nums]', alarm && 'text-due')}>{value}</dd><dd className="text-sm text-soft">{note}</dd></div>;
 }
-/** The value sits at the tip, so no axis is needed. */
-function Bar({ part, value }: { part: number; value: number }) {
-  return <span className="flex items-center gap-2"><span className="h-[18px] rounded-r-[4px] bg-leaf transition-[width] group-hover:bg-leaf-dark" style={{ width: `calc((100% - 44px) * ${part})`, minWidth: value ? 3 : 0 }} /><b>{value}</b></span>;
+/** The value sits at the tip, so no axis is needed. `tail` is the share of the bar that went no further. */
+function Bar({ part, value, tail = 0 }: { part: number; value: number; tail?: number }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="flex h-[18px] gap-0.5 overflow-hidden rounded-r-[4px] transition-[width]" style={{ width: `calc((100% - 44px) * ${part})`, minWidth: value ? 3 : 0 }}>
+        <span className="min-w-0 bg-leaf transition-colors group-hover:bg-leaf-dark" style={{ flexGrow: 1 - tail }} />
+        {tail > 0 && <span className="min-w-0 bg-marigold" style={{ flexGrow: tail }} />}
+      </span>
+      <b>{value}</b>
+    </span>
+  );
 }
 function Meter({ part, text }: { part: number; text: string }) {
   return <span className="flex items-center gap-2.5"><span className="h-2 flex-1 overflow-hidden rounded-full bg-leaf-tint" aria-hidden><span className="block h-full rounded-full bg-leaf" style={{ width: `${Math.min(100, part * 100)}%` }} /></span><span className="min-w-12 text-right text-sm">{text}</span></span>;

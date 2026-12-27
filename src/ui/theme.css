@@ -92,7 +92,8 @@
   .field[aria-invalid='true'] { border-color: var(--color-stop); }
   .field:disabled { background: var(--color-well); color: var(--color-faint); }
   select.field { appearance: none; padding-right: 32px; background-image: url('/chevron.svg'); background-repeat: no-repeat; background-position: right 10px center; background-size: 14px; }
-  .scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-edge) transparent; }
+  /* Positioned, so hidden labels inside a list cannot stretch the page behind it. */
+  .scroll { position: relative; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--color-edge) transparent; }
 }
 
 @media (prefers-reduced-motion: reduce) {

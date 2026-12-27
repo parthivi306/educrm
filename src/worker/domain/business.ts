@@ -10,6 +10,7 @@ export function businessView(ctx: Ctx, days: number) {
     'SELECT source, reached, stage, close_reason, created_at, first_reply_at, waiting_since, owner_id, team_id FROM students WHERE merged_into IS NULL AND created_at >= ?', since);
   const blank = () => STAGES.map(() => 0);
   const total = blank();
+  const left = blank();
   const bySource = new Map<string, number[]>();
   const closes = new Map<string, number>();
   const replies: number[] = [];
@@ -20,6 +21,7 @@ export function businessView(ctx: Ctx, days: number) {
       line[i]!++;
     }
     bySource.set(r.source, line);
+    if (r.stage === 'closed' && r.close_reason !== 'classes_started') left[r.reached]!++;
     if (r.close_reason) closes.set(r.close_reason, (closes.get(r.close_reason) ?? 0) + 1);
     if (r.first_reply_at) replies.push(workingTimeBetween(r.created_at, r.first_reply_at));
   }
@@ -28,7 +30,7 @@ export function businessView(ctx: Ctx, days: number) {
   return {
     now, days, since,
     enquiries: rows.length,
-    funnel: STAGES.map((stage, i) => ({ stage, count: total[i]! })),
+    funnel: STAGES.map((stage, i) => ({ stage, count: total[i]!, left: left[i]! })),
     sources: [...bySource].map(([source, line]) => ({ source, line })).sort((a, b) => b.line[0]! - a.line[0]!),
     closes: [...closes].map(([reason, n]) => ({ reason, count: n })).sort((a, b) => b.count - a.count),
     firstReply: { median: replies.length ? replies[Math.floor((replies.length - 1) / 2)]! : null, answered: replies.length, unanswered: rows.filter((r) => !r.first_reply_at && r.stage !== 'closed').length },

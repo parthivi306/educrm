@@ -1,4 +1,4 @@
-import { PaperPlaneRight, PhoneSlash, Phone as PhoneIcon, ShieldCheck, VideoCamera } from '@phosphor-icons/react';
+import { ChatCircleDots, PaperPlaneRight, PhoneSlash, Phone as PhoneIcon, ShieldCheck, SlidersHorizontal, VideoCamera } from '@phosphor-icons/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findContacts } from '../shared/contacts.ts';
 import { SHARE_FIELDS, type ShareField } from '../shared/domain.ts';
@@ -38,6 +38,14 @@ export function Chat({ api, session, language, t, refresh, now, onChoices }: Roo
     <div className="flex h-full flex-col">
       <div className="scroll min-h-0 flex-1 px-4 py-4" role="log" aria-label={t('chat')} tabIndex={0}>
         <div className="flex min-h-full flex-col justify-end gap-2">
+          {enquired && !session.messages.some((m) => m.by) && (
+            <section aria-labelledby="next" className="mb-3 rounded-lg border border-line bg-white px-4 py-3.5">
+              <h2 id="next" className="text-base">{t('next')}</h2>
+              <ol className="mt-2.5 space-y-3">
+                {([['next1', ChatCircleDots], ['next2', SlidersHorizontal], ['next3', ShieldCheck]] as const).map(([word, Mark]) => <li key={word} className="flex gap-3"><Mark size={21} weight="fill" className="mt-0.5 shrink-0 text-leaf" aria-hidden /><span>{t(word)}</span></li>)}
+              </ol>
+            </section>
+          )}
           <p className="mx-auto mb-2 max-w-[36ch] text-center text-sm text-soft">{t(enquired ? 'hello' : 'welcomeBack', { name: session.firstName })}</p>
           {session.messages.map((m) => {
             const label = dayIn(language, m.at, now);
@@ -45,6 +53,9 @@ export function Chat({ api, session, language, t, refresh, now, onChoices }: Roo
             day = label;
             return <div key={m.id} className="contents">{head && <p className="my-1 text-center text-sm text-soft">{label}</p>}<Bubble m={m} session={session} language={language} t={t} api={api} refresh={refresh} onChoices={onChoices} /></div>;
           })}
+          {session.permissions.some((p) => p.at === null) && (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-leaf-line bg-leaf-wash px-3.5 py-2.5"><p className="min-w-0 flex-1 basis-48">{t('askMore')}</p><Button size="sm" className="min-h-10" onClick={onChoices}>{t('choices')}</Button></div>
+          )}
           <div ref={end} />
         </div>
       </div>
@@ -86,7 +97,7 @@ function Bubble({ m, session, language, t, api, refresh, onChoices }: { m: Messa
     const ask = session.sharing.find((s) => s.id === m.data['applicationId']);
     const uni = String(m.data['university']);
     const state = String(m.data['state']);
-    const fields = listed(((m.data['fields'] ?? []) as ShareField[]).map((f) => fieldName(language, f, SHARE_FIELDS[f])));
+    const fields = listed(((m.data['fields'] ?? []) as ShareField[]).map((f) => fieldName(language, f, SHARE_FIELDS[f])), t('and'));
     const newestAsk = session.messages.findLast((x) => x.kind === 'share' && x.data['applicationId'] === m.data['applicationId'])?.id === m.id;
     if (state === 'pending')
       return (

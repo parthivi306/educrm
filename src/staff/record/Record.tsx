@@ -1,20 +1,20 @@
 import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Headset, IdentificationCard, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { CHANNELS, CLOSE_REASONS, STAGES, STAGE_LABEL, STAGE_MEANING, type Channel, type CloseReason } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
-import { clockTime, dayAndTime } from '../../shared/time.ts';
+import { clockTime, dayAndTimeIn } from '../../shared/time.ts';
 import { CHANNEL_ICON } from '../../ui/channels.tsx';
 import { useOfficeNow } from '../../ui/clock.ts';
-import { ApiError, Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
-import { channelVia, courseName, firstName } from '../../ui/words.ts';
-import { newClientId } from '../lib/api.ts';
+import { Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, type ApiError } from '../../ui/kit.tsx';
+import { courseName, firstName } from '../../ui/words.ts';
 import { useCalls } from '../lib/calls.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord, TimelineEvent } from '../lib/types.ts';
 import { Composer } from './Composer.tsx';
 import { CloseDialog, DetailsDialog, OutcomeDialog, ReopenDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
+import { usePrivateLink } from './link.ts';
 import { Panel } from './Panel.tsx';
 import { ProgrammesDialog } from './ProgrammesDialog.tsx';
 import { ReassignDialog } from './ReassignDialog.tsx';
@@ -37,6 +37,17 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
     go(path, { replace: true });
   }, [search, go, path]);
 
+  const side = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!drawer) return;
+    const before = document.activeElement as HTMLElement | null;
+    side.current?.querySelector('button')?.focus();
+    // A dialog opened from the drawer handles its own Escape first.
+    const keys = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setDrawer(false); };
+    addEventListener('keydown', keys);
+    return () => { removeEventListener('keydown', keys); before?.focus(); };
+  }, [drawer]);
+
   if (error && (!data || (error as ApiError).status === 404)) {
     const moved = (error as ApiError).code === 'moved';
     return (
@@ -57,7 +68,7 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
       <aside className="scroll hidden w-[318px] shrink-0 border-l border-line bg-white min-[1180px]:block" aria-label={`About ${data.student.name}`}>{panel}</aside>
       {drawer && (
         <div className="fixed inset-0 z-30 bg-rail/40 min-[1180px]:hidden" onMouseDown={(e) => e.target === e.currentTarget && setDrawer(false)}>
-          <aside className="scroll absolute inset-y-0 right-0 w-[min(340px,92vw)] animate-arrive bg-white shadow-panel" aria-label={`About ${data.student.name}`}>
+          <aside ref={side} className="scroll absolute inset-y-0 right-0 w-[min(340px,92vw)] animate-arrive bg-white shadow-panel" aria-label={`About ${data.student.name}`}>
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white py-2 pr-2 pl-5"><b>{data.student.name}</b><IconButton label="Close details" onClick={() => setDrawer(false)}><X size={18} /></IconButton></div>
             {panel}
           </aside>
@@ -78,11 +89,9 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
 // ── Who this is, and how far they have come ───────────────────────────────────
 
 function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; onOpen: (o: Open) => void; onBack: () => void; onDrawer: () => void }) {
-  const { api, me } = useSession();
+  const { me } = useSession();
   const { current, start } = useCalls();
-  const toast = useToast();
-  const queries = useQueryClient();
-  const link = useDo();
+  const link = usePrivateLink(record);
   const { student, online } = record;
   const name = firstName(student.name);
   const now = useOfficeNow(1000 * (record.offer?.state === 'offered' ? 1 : 15));
@@ -91,18 +100,10 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
   const mine = student.own && can(me.role, 'student.contact');
   const closed = student.stage === 'closed';
   const calling = !!current && current.phase !== 'ended';
-  const canCall = !!record.permissions.call?.allowed;
+  const noCalls = !record.permissions.call ? `${name} has not allowed calls yet` : !record.permissions.call.allowed ? `${name} stopped calls` : null;
   const browser = me.channels.call.transport !== 'unavailable';
   const offered = record.offer?.state === 'offered' && !student.accepted && student.own;
   const left = (record.offer?.expiresAt ?? now) - now;
-
-  const sendLink = () => void link.run(async () => {
-    const channel = (['whatsapp', 'sms', 'email'] as const).find((c) => record.permissions[c]?.allowed && (c === 'email' ? record.contacts.email : record.contacts.phone));
-    if (!channel) throw new ApiError(422, 'none', `${name} has stopped every channel a link could be sent on.`);
-    await api.post(`/students/${student.id}/messages`, { clientId: newClientId(), channel, body: '', template: 'open_link', sendAt: null });
-    void queries.invalidateQueries({ queryKey: ['student', student.id] });
-    toast(`Private link sent ${channelVia(channel)}. It works once, for 30 minutes.`);
-  });
 
   return (
     <header className="border-b border-line bg-white px-4 pt-3 sm:px-5">
@@ -110,7 +111,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
         <IconButton label="Back to the list" className="-ml-2 lg:hidden" onClick={onBack}><ArrowLeft size={19} /></IconButton>
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-2 text-xl [font-stretch:104%]"><span className="truncate">{student.name}</span>
-            {online && <span className="inline-flex items-center gap-1.5 text-sm font-normal tracking-normal whitespace-nowrap text-leaf"><span className="size-2 rounded-full bg-leaf" aria-hidden /> On the private page</span>}
+            {online && <span className="inline-flex items-center gap-1.5 text-sm font-normal tracking-normal whitespace-nowrap text-leaf"><span className="size-2 rounded-full bg-leaf" aria-hidden /> <span className="max-sm:sr-only">On the private page</span></span>}
           </h1>
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-soft">
             {courseName(student.course)}, {student.language === 'hi' ? 'Hindi' : 'English'}
@@ -121,16 +122,16 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
         <div className="flex items-center gap-1.5">
           {mine && !closed && (
             <>
-              <Menu label={`Call ${name}`} className={cx('inline-flex min-h-[38px] items-center gap-1.5 rounded-md bg-leaf px-3.5 font-[560] text-white hover:bg-leaf-dark', (calling || !canCall) && 'pointer-events-none opacity-50')}
-                trigger={<><Phone size={17} weight="fill" aria-hidden /> Call <CaretDown size={12} aria-hidden /></>}
+              <Menu label={`Call ${name}`} className={cx('inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3.5 font-[560] text-white', noCalls ? 'bg-soft hover:bg-ink' : 'bg-leaf hover:bg-leaf-dark', calling && 'pointer-events-none opacity-50')}
+                trigger={<><Phone size={17} weight="fill" aria-hidden /> <span className="max-sm:hidden">Call</span> <CaretDown size={12} aria-hidden /></>}
                 items={[
-                  { label: 'Phone call', icon: <Phone size={18} />, note: 'Simulated. No number is dialled or shown', onPick: () => void start(student, 'phone') },
-                  { label: 'Voice call in the browser', icon: <Headset size={18} />, note: !browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : `${name} needs the private page open`, disabled: !browser || !online, onPick: () => void start(student, 'voice') },
-                  { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: !browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : `${name} needs the private page open`, disabled: !browser || !online, onPick: () => void start(student, 'video') },
+                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? 'Simulated. No number is dialled or shown', disabled: !!noCalls, onPick: () => void start(student, 'phone') },
+                  { label: 'Voice call in the browser', icon: <Headset size={18} />, note: noCalls ?? (!browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : `${name} needs the private page open`), disabled: !!noCalls || !browser || !online, onPick: () => void start(student, 'voice') },
+                  { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: noCalls ?? (!browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : `${name} needs the private page open`), disabled: !!noCalls || !browser || !online, onPick: () => void start(student, 'video') },
                   null,
-                  { label: 'Send the private page link', icon: <LinkSimple size={18} />, note: 'Works once, for 30 minutes', onPick: sendLink },
+                  { label: 'Send the private page link', icon: <LinkSimple size={18} />, note: link.via ? 'Works once, for 30 minutes' : `${name} has stopped every channel it could go on`, disabled: !link.via || link.busy, onPick: link.send },
                 ]} />
-              <Button icon={<DoorOpen size={17} aria-hidden />} className="hidden sm:inline-flex" onClick={() => onOpen('visit')}>Log visit</Button>
+              <Button icon={<DoorOpen size={17} aria-hidden />} className="max-sm:hidden" onClick={() => onOpen('visit')}>Log visit</Button>
             </>
           )}
           {(mine || can(me.role, 'student.reassign')) && (
@@ -167,7 +168,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
           <Button kind="primary" busy={busy} onClick={() => void change('/accept', {}, `${name} is yours`)}>Accept</Button>
         </div>
       )}
-      {closed && mine && <div className="mb-3"><Notice action={<Button size="sm" onClick={() => onOpen('reopen')}>Reopen</Button>}>This student is closed. If they write again, the record reopens by itself.</Notice></div>}
+      {closed && mine && <div className="mb-3"><Notice action={<Button size="sm" onClick={() => onOpen('reopen')}>Reopen</Button>}>If they write again, this record reopens by itself.</Notice></div>}
       {(error || link.error) && <div className="mb-3"><Notice tone="stop">{(error ?? link.error)!.message}</Notice></div>}
       {stage && <StageDialog record={record} onClose={() => setStage(false)} />}
     </header>
@@ -186,7 +187,7 @@ function StageDialog({ record, onClose }: { record: StudentRecord; onClose: () =
           return (
             <li key={s} className={cx('flex gap-3', i > at && 'text-faint')}>
               <span className={cx('mt-1.5 size-2.5 shrink-0 rounded-full', i < at ? 'bg-leaf' : i === at ? 'bg-marigold' : 'bg-line')} aria-hidden />
-              <div><b>{STAGE_LABEL[s]}</b><div className="text-sm">{why ? `${why.data['because']}, ${dayAndTime(why.at, record.now)}` : i <= at ? (s === 'new' ? `Enquired ${dayAndTime(record.student.createdAt, record.now)}` : 'Passed along the way') : STAGE_MEANING[s]}</div></div>
+              <div><b>{STAGE_LABEL[s]}</b><div className="text-sm">{why ? `${why.data['because']}, ${dayAndTimeIn(why.at, record.now)}` : i <= at ? (s === 'new' ? `Enquired ${dayAndTimeIn(record.student.createdAt, record.now)}` : 'Passed along the way') : STAGE_MEANING[s]}</div></div>
             </li>
           );
         })}
@@ -312,7 +313,7 @@ function SuggestionStrip({ record }: { record: StudentRecord }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-64">
           <b className="block">
-            {s.kind === 'no_calls' ? `${name} asked for no calls` : s.at ? `${name} asked for a call: ${dayAndTime(s.at, record.now)}${withWhom && `,${withWhom}`}` : s.ask === 'am_or_pm' ? `${name} asked for a call${withWhom}. Morning or evening?` : `${name} asked for a call${withWhom}. When?`}
+            {s.kind === 'no_calls' ? `${name} asked for no calls` : s.at ? `${name} asked for a call: ${dayAndTimeIn(s.at, record.now)}${withWhom && `,${withWhom}`}` : s.ask === 'am_or_pm' ? `${name} asked for a call${withWhom}. Morning or evening?` : `${name} asked for a call${withWhom}. When?`}
           </b>
           <div className="truncate text-sm text-due" title={s.phrase}>“{s.phrase}”</div>
           <div className="text-sm text-soft">Found by fixed rules, not by AI.{s.kind === 'callback' && record.step ? ' Adding it replaces the current next step.' : ''}</div>
@@ -321,16 +322,16 @@ function SuggestionStrip({ record }: { record: StudentRecord }) {
           {s.kind === 'no_calls' ? <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, 'Calls switched off')}>Stop calls</Button>
             : s.at ? (
               <>
-                <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, `Callback set for ${dayAndTime(s.at!, record.now)}`)}>Add {clockTime(s.at)}</Button>
-                {s.alternative && <Button size="sm" disabled={busy} onClick={() => settle(true, s.alternative!, `Callback set for ${dayAndTime(s.alternative!, record.now)}`)}>Office opens {dayAndTime(s.alternative, record.now)}</Button>}
+                <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, `Callback set for ${dayAndTimeIn(s.at!, record.now)}`)}>Add {clockTime(s.at)}</Button>
+                {s.alternative && <Button size="sm" disabled={busy} onClick={() => settle(true, s.alternative!, `Callback set for ${dayAndTimeIn(s.alternative!, record.now)}`)}>Office opens {dayAndTimeIn(s.alternative, record.now)}</Button>}
               </>
-            ) : s.ask === 'am_or_pm' ? (s.options ?? []).map((o) => <Button key={o} size="sm" kind="primary" disabled={busy} onClick={() => settle(true, o, `Callback set for ${dayAndTime(o, record.now)}`)}>{clockTime(o)}</Button>)
+            ) : s.ask === 'am_or_pm' ? (s.options ?? []).map((o) => <Button key={o} size="sm" kind="primary" disabled={busy} onClick={() => settle(true, o, `Callback set for ${dayAndTimeIn(o, record.now)}`)}>{clockTime(o)}</Button>)
             : <Button size="sm" kind="primary" onClick={() => setSetting(true)}>Choose a time</Button>}
           <Button size="sm" kind="quiet" disabled={busy} onClick={() => settle(false)}>Dismiss</Button>
         </div>
       </div>
       {error && <p className="mt-1 text-sm text-stop" role="alert">{error.message}</p>}
-      {setting && <TimeDialog name={name} now={record.now} busy={busy} onClose={() => setSetting(false)} onPick={(at) => settle(true, at, `Callback set for ${dayAndTime(at, record.now)}`)} />}
+      {setting && <TimeDialog name={name} now={record.now} busy={busy} onClose={() => setSetting(false)} onPick={(at) => settle(true, at, `Callback set for ${dayAndTimeIn(at, record.now)}`)} />}
     </div>
   );
 }

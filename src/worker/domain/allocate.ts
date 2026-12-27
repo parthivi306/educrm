@@ -39,7 +39,7 @@ export interface Preference {
   prefer?: string | null;
   preferWhy?: string;
 }
-function choose(ctx: Ctx, student: StudentRow, options: Preference) {
+export function choose(ctx: Ctx, student: StudentRow, options: Preference = {}) {
   const now = ctx.now();
   const offered = new Set(ctx.db.all<{ staff_id: string }>(`SELECT staff_id FROM offers WHERE student_id = ? AND state = 'expired' AND staff_id IS NOT NULL`, student.id).map((o) => o.staff_id));
   const candidates: Candidate[] = teamLoads(ctx, student.team_id).map((r) => ({
@@ -88,7 +88,7 @@ export function allocateAfresh(ctx: Ctx, studentId: string): void {
 /** A place opened up: someone came on shift, or a student moved on. The longest wait goes first. */
 export function serveQueue(ctx: Ctx, teamId: string): void {
   const queue = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE team_id = ? AND owner_id IS NULL AND stage <> 'closed' AND merged_into IS NULL ORDER BY IFNULL(waiting_since, created_at)`, teamId);
-  for (const s of queue) if (choose(ctx, s, {}).pick) allocate(ctx, s.id);
+  for (const s of queue) if (choose(ctx, s).pick) allocate(ctx, s.id);
 }
 
 /** Runs when nobody accepted in time. A late "accept" can no longer win, because the offer is closed here. */

@@ -83,10 +83,15 @@ export async function readConfig(): Promise<Config> {
 }
 export async function openWorkspace(): Promise<string> {
   let response: Response;
-  try {
-    response = await fetch('/api/workspaces', { method: 'POST' });
-  } catch {
-    throw new ApiError(0, 'offline', OFFLINE);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      response = await fetch('/api/workspaces', { method: 'POST' });
+    } catch {
+      throw new ApiError(0, 'offline', OFFLINE);
+    }
+    // The host can be away for a moment. Nothing was made, so asking again is safe.
+    if (response.status < 500 || attempt === 3) break;
+    await new Promise((done) => setTimeout(done, 600 * attempt));
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'fault', body?.error?.message ?? 'The test workspace could not be opened. Please try again.');

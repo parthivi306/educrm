@@ -77,10 +77,12 @@ export function Notice({ tone = 'plain', title, children, action }: { tone?: 'pl
   return (
     <div className={cx('flex gap-2.5 rounded-md border px-3 py-2.5 text-sm', look)}>
       <Icon size={18} weight="fill" className={cx('mt-px shrink-0', { plain: 'text-soft', good: 'text-leaf', due: 'text-due', stop: 'text-stop' }[tone])} aria-hidden />
-      <div className="min-w-0 flex-1">
-        {title && <div className="font-[600]">{title}</div>}
-        {children && <div className="text-ink/85">{children}</div>}
-        {action && <div className="mt-2 flex flex-wrap gap-2">{action}</div>}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60">
+          {title && <div className="font-[600]">{title}</div>}
+          {children && <div className="text-ink/85">{children}</div>}
+        </div>
+        {action && <div className="flex flex-wrap gap-2">{action}</div>}
       </div>
     </div>
   );
@@ -241,7 +243,7 @@ export function Toasts({ children }: { children: ReactNode }) {
       {children}
       <div className="pointer-events-none fixed inset-x-0 top-10 z-50 flex flex-col items-center gap-2 px-4 lg:top-auto lg:right-auto lg:bottom-4 lg:left-[76px] lg:items-start" role="status" aria-live="polite">
         {list.map((t) => (
-          <div key={t.id} className={cx('pointer-events-auto flex max-w-lg animate-arrive lg:max-w-sm items-start gap-2.5 rounded-md px-4 py-3 text-white shadow-panel', t.tone === 'stop' ? 'bg-stop' : 'bg-rail')}>
+          <div key={t.id} className={cx('pointer-events-auto flex max-w-lg animate-arrive items-start gap-2.5 rounded-md px-3.5 py-2.5 text-white shadow-panel lg:max-w-[260px]', t.tone === 'stop' ? 'bg-stop' : 'bg-rail')}>
             {t.tone === 'stop' ? <WarningCircle size={20} weight="fill" className="mt-px shrink-0" aria-hidden /> : <CheckCircle size={20} weight="fill" className="mt-px shrink-0 text-marigold" aria-hidden />}
             <span>{t.text}</span>
           </div>

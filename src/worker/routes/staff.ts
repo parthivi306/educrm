@@ -13,7 +13,7 @@ import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveDe
 import { listStudents, programmesFor, readStudent, todayFor } from '../domain/record.ts';
 import { accessView, actionEvidence, addNetwork, alertList, approveDevice, auditList, endStaffSessions, recentStops, removeNetwork, resolveAlert, revokeDevice, setAccount, verifyLog } from '../domain/security.ts';
 import { addEvent, firstName, restage, studentById, studentFor, touchStudent } from '../domain/students.ts';
-import { coverStudents, passToTeam, reassign, setShift, teamFloor } from '../domain/team.ts';
+import { coverStudents, passToTeam, reassign, setShift, shareOut, teamFloor } from '../domain/team.ts';
 import { callById, endCall, icePlan, reportConnected, setOffer, startCall, type CallRow } from '../gateway/calls.ts';
 import { cancelAction, queueMessage, receiveFromStudent, releaseAction, sendPrivateLink } from '../gateway/gateway.ts';
 import { channelStatus } from '../gateway/providers.ts';
@@ -244,6 +244,8 @@ post('/people/:id/shift', 'shift.write', z.object({ onShift: z.boolean(), awayUn
   return { ok: true };
 });
 post('/people/:id/cover', 'shift.write', z.object({ to: z.string().max(40), until: time }), (ctx, a, { id, body }) => ({ covered: coverStudents(ctx, a, id, body.to, body.until) }));
+
+post('/people/:id/share-out', 'student.reassign', none, (ctx, a, { id }) => shareOut(ctx, a, id));
 
 // ── Business and security ─────────────────────────────────────────────────────
 

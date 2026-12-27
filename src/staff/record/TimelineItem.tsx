@@ -6,7 +6,7 @@ import {
   APPLICATION_STAGE_LABEL, BUDGETS, CHANNELS, CLOSE_REASONS, SEND_LABEL, SHARE_FIELDS, STAGE_LABEL, STEP_KINDS,
   type ApplicationStage, type Budget, type Channel, type CloseReason, type PermissionChannel, type SendState, type ShareField, type Stage, type StepKind, type Transport,
 } from '../../shared/domain.ts';
-import { DAY, clockTime, dayAndTime, fullDate } from '../../shared/time.ts';
+import { DAY, clockTime, dayAndTime, dayAndTimeIn, fullDate } from '../../shared/time.ts';
 import { CHANNEL_ICON, TransportTag } from '../../ui/channels.tsx';
 import { Button, Tag, cx, rupees } from '../../ui/kit.tsx';
 import { channelVia, channelWord, courseName, firstName, listed, sourceName, talkTime } from '../../ui/words.ts';
@@ -81,7 +81,7 @@ function talking(e: TimelineEvent, student: string, now: number, tools?: Message
   const who = e.by === 'staff' ? firstName(e.byName ?? 'Staff') : student;
   if (e.kind === 'message') {
     const mine = e.direction === 'out';
-    return { title: mine ? who : student, tag: mine && d.transport && d.transport !== 'live' ? <TransportTag transport={d.transport as Transport} /> : undefined, body: <><Words mine={mine}>{e.body}</Words>{mine && <SendLine e={e} now={now} tools={tools} />}</> };
+    return { title: mine ? who : student, tag: mine && d.transport && d.transport !== 'live' ? <TransportTag transport={d.transport as Transport} /> : undefined, body: <><Words mine={mine}>{e.body?.replace('{link}', '(private link, hidden from staff)')}</Words>{mine && <SendLine e={e} now={now} tools={tools} />}</> };
   }
   if (e.kind === 'enquiry' || (e.kind === 'visit' && e.by !== 'staff')) {
     const facts = [courseName(d.course ?? ''), d.language, d.university].filter(Boolean);
@@ -135,7 +135,7 @@ function SendLine({ e, now, tools }: { e: TimelineEvent; now: number; tools?: Me
     <div className={cx('mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm', STATE_LOOK[state] ?? 'text-soft')} data-state={state}>
       <span className="inline-flex items-center gap-1">
         <StateIcon size={15} weight={state === 'blocked' ? 'fill' : 'bold'} className={state === 'sending' ? 'animate-spin' : undefined} aria-hidden />
-        {scheduled ? `Goes out ${dayAndTime(e.data.dueAt, now)}` : state === 'queued' ? 'Sending' : SEND_LABEL[state]}
+        {scheduled ? `Goes out ${dayAndTimeIn(e.data.dueAt, now)}` : state === 'queued' ? 'Sending' : SEND_LABEL[state]}
         {e.data.reason && `: ${e.data.reason}`}
       </span>
       {state === 'blocked' && <span className="text-soft">Nothing was sent, and the contact was never read.</span>}
@@ -164,7 +164,7 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
       return { icon: IdentificationCard, text: <>{who} corrected {listed((d.changes as Array<{ field: string }>).map((c) => c.field))}</>, more: (d.changes as Array<{ field: string; from: string; to: string }>).map((c) => <div key={c.field}>{c.to} <span className="text-soft">instead of {c.from}</span></div>) };
     case 'assign':
       if (d.accepted) return { icon: UserSwitch, text: <>{who} accepted this student</> };
-      if (d.cover) return { icon: UserSwitch, text: <>{strong(d.coverName)} covers for {firstName(d.ownerName ?? '')} until {dayAndTime(d.until, now)}</> };
+      if (d.cover) return { icon: UserSwitch, text: <>{strong(d.coverName)} covers for {firstName(d.ownerName ?? '')} until {dayAndTimeIn(d.until, now)}</> };
       if (d.from !== undefined) return { icon: UserSwitch, text: <>{who} moved {student} {d.fromName ? <>from {firstName(d.fromName)} </> : ''}to {strong(d.toName)}{d.held ? `. ${d.held} scheduled ${d.held === 1 ? 'message' : 'messages'} held for review` : ''}</>, more: e.body };
       if (!d.to) return { icon: UserSwitch, text: <>Waiting for a counsellor. {d.summary}</> };
       return { icon: UserSwitch, text: <>Given to {strong(d.toName)}. {d.summary}</> };
@@ -174,9 +174,9 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
     case 'step': {
       const kind = STEP_KINDS[d.step as StepKind] ?? 'Next step';
       if (d.state === 'done') return { icon: CalendarCheck, tone: 'good', text: <>{who} finished: {strong(kind)}</> };
-      if (d.state === 'missed') return { icon: CalendarX, text: <>{strong(`${kind} missed`)}{d.missed > 1 ? ` ${d.missed} times` : ''}. Trying again {dayAndTime(d.dueAt, now)}</> };
+      if (d.state === 'missed') return { icon: CalendarX, text: <>{strong(`${kind} missed`)}{d.missed > 1 ? ` ${d.missed} times` : ''}. Trying again {dayAndTimeIn(d.dueAt, now)}</> };
       if (d.state === 'cancelled') return { icon: CalendarX, text: <>{who} cancelled: {kind}</> };
-      return { icon: CalendarCheck, text: <>Next step: {strong(kind)}, {dayAndTime(d.dueAt, now)}{e.body ? `. ${e.body}` : ''}</> };
+      return { icon: CalendarCheck, text: <>Next step: {strong(kind)}, {dayAndTimeIn(d.dueAt, now)}{e.body ? `. ${e.body}` : ''}</> };
     }
     case 'permission': {
       const channel = channelWord(d.channel as PermissionChannel) ?? d.channel;

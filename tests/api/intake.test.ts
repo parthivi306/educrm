@@ -53,6 +53,12 @@ describe('05 · one enquiry, one record, no wrong merges', () => {
     expect(out.status).toBe(200);
     expect(await sql(`SELECT id FROM students WHERE name = 'Bot Name'`)).toEqual([]);
   });
+  it('the person who enquired sees their own enquiry in their chat', async () => {
+    const phone = new Phone(w.id);
+    await phone.enquire({ name: 'Lata Nair', mobile: '9012345678', course: 'mca' });
+    const { messages } = (await phone.get('/session')).body;
+    expect(messages.filter((e: any) => e.kind === 'enquiry')).toHaveLength(1);
+  });
   it('a desk tablet leaves nobody signed in', async () => {
     const tablet = new Phone(w.id);
     const out = await tablet.enquire({ name: 'Walk Inn', mobile: '9000011111', source: 'walk_in', kiosk: true });

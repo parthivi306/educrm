@@ -40,7 +40,7 @@ export function Shell() {
   const page = (action: Action, node: ReactNode) => (can(me.role, action) ? node : <Empty title="This page belongs to another role">Your role is {ROLE_LABEL[me.role].toLowerCase()}. The server would refuse this too.</Empty>);
   return (
     <CallProvider>
-      <div className="flex h-dvh flex-col lg:flex-row">
+      <div className="fixed inset-0 flex flex-col overflow-clip lg:flex-row">
         <Rail pages={pages} path={path} guide={guide} onGuide={() => setGuide(!guide)} />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Strip />
@@ -115,10 +115,10 @@ function Strip() {
   const now = useOfficeNow(5_000);
   const shifted = me.demo && Math.abs(me.clockOffset) > 60_000;
   return (
-    <div className="flex h-8 shrink-0 items-center gap-x-4 overflow-hidden border-b border-line bg-well px-4 text-sm whitespace-nowrap text-soft sm:px-5">
+    <div className="flex h-8 shrink-0 items-center gap-x-4 overflow-hidden border-b border-line bg-well px-4 text-sm whitespace-nowrap text-soft max-sm:gap-x-3 max-sm:text-xs sm:px-5">
       <span className="flex items-center gap-1.5" title="This browser and this network are checked on every request"><ShieldCheck size={15} weight="fill" className="text-leaf" aria-hidden /> <span><span className="max-sm:hidden">Registered browser on </span>{me.network}</span></span>
       {me.demo && <span className="hidden items-center gap-1.5 md:flex"><ClipboardText size={15} aria-hidden /> Test workspace, made-up students</span>}
-      <span className="ml-auto" title={shifted ? 'This test workspace runs on its own office clock, so it is open whenever you visit' : 'Office time, IST'}>{shifted ? 'Test clock ' : ''}{shortDay(now)}, {clockTime(now)}{!isOpen(now) && ', office shut'}</span>
+      <span className="ml-auto" title={shifted ? 'This test workspace runs on its own office clock, so it is open whenever you visit' : 'Office time, IST'}>{shifted && <span className="max-sm:hidden">Test clock </span>}{shortDay(now)}, {clockTime(now)}{!isOpen(now) && ', office shut'}</span>
       <span role="status" className={cx('flex items-center gap-1.5', live === 'paused' && 'font-[560] text-due')}>
         <span className={cx('size-2 rounded-full', live === 'live' ? 'bg-leaf' : 'animate-pulse-slow bg-marigold')} aria-hidden />
         {live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Reconnecting. Checking every 15 s'}

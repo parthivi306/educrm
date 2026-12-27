@@ -1,0 +1,22 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useDo, useToast } from '../../ui/kit.tsx';
+import { channelVia } from '../../ui/words.ts';
+import { newClientId } from '../lib/api.ts';
+import { useSession } from '../lib/session.tsx';
+import type { StudentRecord } from '../lib/types.ts';
+
+/** Sends the one-use link to the student's private page, on the first channel they allow. */
+export function usePrivateLink(record: StudentRecord) {
+  const { api } = useSession();
+  const queries = useQueryClient();
+  const toast = useToast();
+  const { busy, error, run } = useDo();
+  const { student, permissions, contacts } = record;
+  const via = (['whatsapp', 'sms', 'email'] as const).find((c) => permissions[c]?.allowed && (c === 'email' ? contacts.email : contacts.phone)) ?? null;
+  const send = () => void run(async () => {
+    await api.post(`/students/${student.id}/messages`, { clientId: newClientId(), channel: via, body: '', template: 'open_link', sendAt: null });
+    void queries.invalidateQueries({ queryKey: ['student', student.id] });
+    toast(`Private link sent ${channelVia(via!)}. It works once, for 30 minutes.`);
+  });
+  return { via, send, busy, error };
+}

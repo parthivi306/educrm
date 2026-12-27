@@ -78,8 +78,9 @@ CREATE TABLE permissions (
 ) WITHOUT ROWID;
 
 -- The one timeline ----------------------------------------------------------
+-- Entries are never deleted, so ids only grow. AUTOINCREMENT would cost a third write for each one.
 CREATE TABLE events (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, channel TEXT,
+  id INTEGER PRIMARY KEY, student_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, channel TEXT,
   direction TEXT, actor_kind TEXT NOT NULL, actor_id TEXT, body TEXT, data TEXT NOT NULL DEFAULT '{}', action_id TEXT,
   for_student INTEGER NOT NULL DEFAULT 0
 );

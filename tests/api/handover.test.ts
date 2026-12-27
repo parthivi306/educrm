@@ -28,6 +28,20 @@ describe('10 · handover', () => {
     await sql(`UPDATE staff SET capacity = 1 WHERE id = 'sana'`);
     expect((await neha.post(`/students/${id}/reassign`, { to: 'sana', note: 'x', version })).body.error.code).toBe('full');
   });
+  it('when somebody leaves, the lead shares out all their students by language and room', async () => {
+    const theirs = (await sql(`SELECT id, language FROM students WHERE owner_id = 'sana' AND stage <> 'closed'`)) as Array<{ id: string }>;
+    const rahul = await w.office.as().signIn('rahul', w.password);
+    expect((await neha.post('/people/sana/share-out')).body.error.code).toBe('active');
+    await rahul.post('/people/sana/account', { active: false });
+    const { moved, left } = (await neha.post('/people/sana/share-out')).body;
+    expect(moved + left).toBe(theirs.length);
+    expect(moved).toBeGreaterThan(2);
+    const after = await sql(`SELECT s.id, s.owner_id, s.language, p.languages, p.capacity FROM students s JOIN staff p ON p.id = s.owner_id WHERE s.id IN (${theirs.map((s) => `'${s.id}'`).join()}) AND s.owner_id <> 'sana'`);
+    expect(after).toHaveLength(moved);
+    for (const s of after) expect(JSON.parse(s.languages)).toContain(s.language);
+    for (const p of await sql(`SELECT p.capacity, (SELECT COUNT(*) FROM students s WHERE s.owner_id = p.id AND s.stage <> 'closed' AND s.merged_into IS NULL) AS n FROM staff p WHERE p.id IN ('priya','kabir')`)) expect(p.n).toBeLessThanOrEqual(p.capacity);
+    await rahul.post('/people/sana/account', { active: true });
+  });
   it('cover gives temporary access that ends by itself', async () => {
     const { now } = (await neha.get('/team')).body;
     expect((await neha.post('/people/priya/cover', { to: 'kabir', until: now + 60 * 60_000 })).body.covered).toBeGreaterThan(3);

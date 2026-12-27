@@ -111,6 +111,8 @@ export function dayName(ms: number, now: number): string {
 }
 
 export const dayAndTime = (ms: number, now: number) => `${dayName(ms, now)}, ${clockTime(ms)}`;
+/** The same inside a sentence: "due tomorrow, 5:00 pm". */
+export const dayAndTimeIn = (ms: number, now: number) => dayAndTime(ms, now).replace(/^(Today|Tomorrow|Yesterday)/, (word) => word.toLowerCase());
 
 export function duration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / MINUTE));

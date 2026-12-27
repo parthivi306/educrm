@@ -2,7 +2,7 @@ import { Browser, DotsThree, Plus, WifiHigh } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ROLE_LABEL } from '../../shared/policy.ts';
-import { dayAndTime } from '../../shared/time.ts';
+import { dayAndTimeIn } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Field, Menu, Monogram, Notice, Tag, Tick, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, listed, plural } from '../../ui/words.ts';
@@ -41,7 +41,7 @@ export default function Access() {
           {waiting.length > 0 && <ul className="mt-4 grid gap-3 md:grid-cols-2">{waiting.map((d) => (
             <li key={d.id} className="flex items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3.5">
               <Browser size={26} className="text-due" aria-hidden />
-              <div className="min-w-0 flex-1"><b>{d.label}</b><div className="text-sm text-soft">Asked {dayAndTime(d.createdAt, now)} from {d.network}</div></div>
+              <div className="min-w-0 flex-1"><b>{d.label}</b><div className="text-sm text-soft">Asked {dayAndTimeIn(d.createdAt, now)} from {d.network}</div></div>
               <Button size="sm" kind="quiet" onClick={() => setAsking({ title: `Refuse ${d.label}?`, text: 'The browser will be told that it was removed.', path: `/devices/${d.id}/revoke`, action: 'Refuse' })}>Refuse</Button>
               <Button size="sm" kind="primary" onClick={() => setApproving(d)}>Approve</Button>
             </li>
@@ -56,7 +56,7 @@ export default function Access() {
                 <Browser size={22} className={d.status === 'approved' ? 'text-leaf' : 'text-faint'} aria-hidden />
                 <div className="min-w-0 flex-1 basis-56"><b>{d.label}</b>{d.assetTag && <span className="text-soft">, tag {d.assetTag}</span>}<div className="truncate text-sm text-soft" title={d.people.map((p) => p.name).join(', ')}>{office(d.officeId)}{d.people.length ? `. Used by ${d.people.length > 3 ? plural(d.people.length, 'person', 'people') : listed(d.people.map((p) => firstName(p.name)))}` : ''}</div></div>
                 <Tag tone={d.status === 'approved' ? 'good' : 'stop'}>{d.status === 'approved' ? 'Approved' : 'Removed'}</Tag>
-                <span className="w-44 text-right text-sm text-soft max-md:hidden">{d.status === 'revoked' && d.revokedAt ? `Removed ${dayAndTime(d.revokedAt, now)}` : d.approver ? `Approved by ${firstName(d.approver)}` : ''}</span>
+                <span className="w-44 text-right text-sm text-soft max-md:hidden">{d.status === 'revoked' && d.revokedAt ? `Removed ${dayAndTimeIn(d.revokedAt, now)}` : d.approver ? `Approved by ${firstName(d.approver)}` : ''}</span>
                 {d.status === 'approved' && <Button size="sm" onClick={() => setAsking({ title: `Remove ${d.label}?`, text: 'Everyone using it is signed out at once and their screens are cleared. It can only return as a new request.', path: `/devices/${d.id}/revoke`, action: 'Remove browser' })}>Remove</Button>}
               </li>
             ))}

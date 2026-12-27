@@ -58,7 +58,7 @@ export interface StuckStudent {
 export interface TeamPerson { id: string; name: string; languages: Language[]; capacity: number; inUse: number; onShift: boolean; awayUntil: number | null; waiting: number; overdue: number }
 export interface TeamView { now: number; team: string; stuck: StuckStudent[]; people: TeamPerson[]; reviews: Review[]; open: number }
 export interface BusinessView {
-  now: number; days: number; since: number; enquiries: number; funnel: Array<{ stage: Stage; count: number }>; sources: Array<{ source: string; line: number[] }>; closes: Array<{ reason: string; count: number }>;
+  now: number; days: number; since: number; enquiries: number; funnel: Array<{ stage: Stage; count: number; left: number }>; sources: Array<{ source: string; line: number[] }>; closes: Array<{ reason: string; count: number }>;
   firstReply: { median: number | null; answered: number; unanswered: number }; missed: { overdueNow: number; open: number }; stopped: { consent: number; sharing: number }; teams: Array<{ name: string; open: number; places: number }>;
 }
 export interface Alert {

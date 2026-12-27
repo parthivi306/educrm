@@ -2,12 +2,13 @@ import { CalendarBlank, Check, LockKey, Minus, Plus, X } from '@phosphor-icons/r
 import { useState, type ReactNode } from 'react';
 import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CHANNELS, EVIDENCE, PERMISSION_CHANNELS, SHARE_FIELDS, SHARE_LABEL, STEP_KINDS, type Budget } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
-import { HOUR, dayAndTime, duration, fullDate, workingTimeBetween } from '../../shared/time.ts';
+import { HOUR, dayAndTime, dayAndTimeIn, duration, fullDate, workingTimeBetween } from '../../shared/time.ts';
 import { Button, Tag, cx } from '../../ui/kit.tsx';
 import { courseName, firstName, listed, sourceName } from '../../ui/words.ts';
 import { useSession } from '../lib/session.tsx';
 import type { Application, StudentRecord } from '../lib/types.ts';
 import { AskDialog, MoveDialog, StepDialog, useChange } from './dialogs.tsx';
+import { usePrivateLink } from './link.ts';
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -24,6 +25,8 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
   // A team lead reads every record in the team, and writes only in their own.
   const writes = student.own && can(me.role, 'student.record');
   const open = student.stage !== 'closed';
+  const link = usePrivateLink(record);
+  const unasked = PERMISSION_CHANNELS.some((c) => !record.permissions[c]);
   return (
     <div>
       <NextStep record={record} writes={writes && open} />
@@ -42,7 +45,7 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
       <Section title="Applications" action={writes && open && <Button size="sm" kind="quiet" icon={<Plus size={14} aria-hidden />} onClick={onProgrammes}>Compare and add</Button>}>
         {record.applications.length ? <ul className="space-y-3">{record.applications.map((a) => <ApplicationRow key={a.id} record={record} a={a} writes={writes && open} />)}</ul> : <p className="text-sm text-soft">No programme shortlisted yet.</p>}
       </Section>
-      <Section title="May we contact?">
+      <Section title="May we contact?" action={writes && open && unasked && link.via && <Button size="sm" kind="quiet" busy={link.busy} onClick={link.send}>Ask {firstName(student.name)}</Button>}>
         <ul className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
           {PERMISSION_CHANNELS.map((c) => {
             const p = record.permissions[c];
@@ -55,6 +58,7 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
           })}
         </ul>
         <p className="mt-2 text-sm text-soft">Only {firstName(student.name)} can change these, on the private page.</p>
+        {link.error && <p className="mt-1 text-sm text-stop" role="alert">{link.error.message}</p>}
       </Section>
       <Section title="Details" action={writes && open && <Button size="sm" kind="quiet" onClick={onDetails}>Correct</Button>}>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -63,7 +67,7 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
           <dt className="text-soft">Came from</dt><dd>{sourceName(student.source)}, {fullDate(student.createdAt)}</dd>
           <dt className="text-soft">Interested in</dt><dd>{courseName(student.course)}{student.universityPref ? `. ${student.universityPref}` : ''}</dd>
           <dt className="text-soft">Enquiry by</dt><dd className={student.ledBy === 'unknown' ? 'text-due' : undefined}>{student.ledBy === 'guardian' ? 'A parent or guardian' : student.ledBy === 'self' ? 'The student, 18 or older' : 'Not asked yet. Check they are 18 or older'}</dd>
-          <dt className="text-soft">Counsellor</dt><dd>{student.owner?.name ?? 'Nobody yet'}{student.cover ? `. ${firstName(student.cover.name)} covers until ${dayAndTime(student.cover.until, record.now)}` : ''}</dd>
+          <dt className="text-soft">Counsellor</dt><dd>{student.owner?.name ?? 'Nobody yet'}{student.cover ? `. ${firstName(student.cover.name)} covers until ${dayAndTimeIn(student.cover.until, record.now)}` : ''}</dd>
         </dl>
         {record.contacts.offered.length > 0 && <p className="mt-2 rounded-md bg-due-tint px-2.5 py-1.5 text-sm text-due">{firstName(student.name)} typed a new {listed(record.contacts.offered.map((c) => (c.kind === 'phone' ? 'number' : 'email')))} in a message. It is hidden, and unused until they confirm it on the private page.</p>}
       </Section>
@@ -124,7 +128,7 @@ function ApplicationRow({ record, a, writes }: { record: StudentRecord; a: Appli
         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
           <span className="text-soft">Sharing details</span>
           <Tag tone={a.share === 'agreed' ? 'good' : a.share === 'declined' || a.share === 'withdrawn' ? 'stop' : a.share === 'pending' ? 'due' : 'plain'}>{alreadySent && a.share === 'agreed' ? 'Shared' : SHARE_LABEL[a.share]}</Tag>
-          {a.shareFields.length > 0 && a.share !== 'not_asked' && <span className="basis-full text-soft">{listed(a.shareFields.map((f) => SHARE_FIELDS[f]))}</span>}
+          {a.shareFields.length > 0 && a.share !== 'not_asked' && <span className="basis-full text-soft">{listed(a.shareFields.map((f, i) => (i ? SHARE_FIELDS[f].toLowerCase() : SHARE_FIELDS[f])))}</span>}
         </div>
       )}
       {writes && (

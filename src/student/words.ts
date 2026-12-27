@@ -39,10 +39,17 @@ const TEXT = {
   chat: ['Chat', 'चैट'],
   choices: ['My choices', 'मेरी पसंद'],
   phone: ['Sample phone', 'सैंपल फ़ोन'],
-  finding: ['Finding the right counsellor for you', 'आपके लिए सही काउंसलर ढूँढ रहे हैं'],
+  finding: ['Finding your counsellor', 'काउंसलर ढूँढ रहे हैं'],
+  askMore: ['We may only write where you wrote to us. How else may we reach you?', 'हम सिर्फ़ वहीं लिख सकते हैं जहाँ आपने हमें लिखा। और कैसे संपर्क करें?'],
   withYou: ['{name} is helping you', 'काउंसलर: {name}'],
   shut: ['The office opens {when}', 'ऑफ़िस {when} खुलेगा'],
-  hello: ['Thanks, {name}. Your enquiry is with us. Write here any time, and the counsellor will reply in this chat.', 'धन्यवाद {name}। आपकी पूछताछ हमें मिल गई है। यहाँ कभी भी लिखें, काउंसलर इसी चैट में जवाब देंगे।'],
+  and: ['and', 'और'],
+  new: ['New', 'नया'],
+  next: ['What happens next', 'आगे क्या होगा'],
+  next1: ['A counsellor replies here in office hours: Monday to Saturday, 10 am to 6 pm.', 'काउंसलर ऑफ़िस के समय में यहीं जवाब देंगे: सोमवार से शनिवार, सुबह 10 से शाम 6 बजे।'],
+  next2: ['You decide how we contact you, and can change it any time.', 'हम आपसे कैसे संपर्क करें, यह आप तय करते हैं और कभी भी बदल सकते हैं।'],
+  next3: ['Your details go to a university only if you say yes.', 'आपकी जानकारी यूनिवर्सिटी को तभी जाएगी जब आप हाँ कहेंगे।'],
+  hello: ['Thanks, {name}. Your enquiry is with us, and you can write here any time.', 'धन्यवाद {name}। आपकी पूछताछ हमें मिल गई है। यहाँ कभी भी लिखें।'],
   welcomeBack: ['Hello {name}. This is your private page. Messages from now on appear here.', 'नमस्ते {name}। यह आपका निजी पेज है। अब से मैसेज यहाँ दिखेंगे।'],
   write: ['Write a message', 'मैसेज लिखें'],
   sendMessage: ['Send', 'भेजें'],
@@ -129,5 +136,5 @@ export function whenIn(language: Language, at: number, now: number): string {
   return `${day} ${hour < 12 ? 'सुबह' : hour < 16 ? 'दोपहर' : hour < 20 ? 'शाम' : 'रात'} ${clockTime(at).replace(/ [ap]m$/, '')} बजे`;
 }
 
-const FIELD_HI: Record<string, string> = { name: 'पूरा नाम', mobile: 'मोबाइल नंबर', email: 'ईमेल', programme: 'प्रोग्राम और सेशन', qualification: 'सबसे ऊँची पढ़ाई' };
+const FIELD_HI: Record<string, string> = { name: 'पूरा नाम', mobile: 'मोबाइल नंबर', email: 'ईमेल', programme: 'प्रोग्राम (सेशन सहित)', qualification: 'सबसे ऊँची पढ़ाई' };
 export const fieldName = (language: Language, id: string, english: string) => (language === 'hi' ? (FIELD_HI[id] ?? english) : english);

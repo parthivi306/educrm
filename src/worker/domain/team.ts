@@ -2,9 +2,9 @@ import { WAIT_TARGET_MINUTES, type Language } from '../../shared/domain.ts';
 import { HOUR, MINUTE, workingTimeBetween } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
-import { allocateAfresh, serveQueue, teamLoads } from './allocate.ts';
+import { allocateAfresh, choose, serveQueue, teamLoads } from './allocate.ts';
 import { logList, reviewsFor } from './record.ts';
-import { addEvent, patchEvent, touchStudent, type StudentRow } from './students.ts';
+import { addEvent, firstName, patchEvent, touchStudent, type StudentRow } from './students.ts';
 
 interface FloorRow extends StudentRow {
   owner_name: string | null;
@@ -86,6 +86,22 @@ export function reassign(ctx: Ctx, actor: StaffActor, student: StudentRow, toId:
   touchStudent(ctx, { ...student, owner_id: to.id });
   if (from) ctx.touch(`today:${from.id}`);
   serveQueue(ctx, student.team_id);
+}
+
+/** Somebody left. Each student goes to a colleague who speaks the language and has room, and the timeline says why. */
+export function shareOut(ctx: Ctx, actor: StaffActor, fromId: string): { moved: number; left: number } {
+  const from = ctx.db.one<{ name: string; status: string }>(`SELECT name, status FROM staff WHERE id = ? AND team_id = ? AND role = 'counsellor'`, fromId, actor.teamId);
+  if (!from) throw badRequest('Choose someone in your team.', 'person');
+  if (from.status === 'active') throw badRequest(`${from.name} still has an account. Arrange cover instead.`, 'active');
+  const theirs = ctx.db.all<StudentRow>(`SELECT * FROM students WHERE owner_id = ? AND stage <> 'closed' AND merged_into IS NULL ORDER BY waiting_since IS NULL, waiting_since, created_at`, fromId);
+  let moved = 0;
+  for (const s of theirs) {
+    const { pick, summary } = choose(ctx, s);
+    if (!pick) continue;
+    reassign(ctx, actor, s, pick.id, `${firstName(from.name)} left. ${summary}`, s.version);
+    moved++;
+  }
+  return { moved, left: theirs.length - moved };
 }
 
 /** Scheduled messages wait for whoever helps the student next. Nothing goes out in a name that no longer applies. */

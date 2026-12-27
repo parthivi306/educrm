@@ -137,8 +137,8 @@ function Start({ data, now, onOpen }: { data: TodayData; now: number; onOpen: (i
   const parts = [count('offer') && `${plural(count('offer'), 'new student')} to accept`, count('waiting') && `${count('waiting')} waiting for a reply`, count('overdue') && `${count('overdue')} overdue`, count('today') && `${count('today')} due today`].filter(Boolean) as string[];
   const urgent = first && first.bucket !== 'later';
   return (
-    <div className="flex h-full flex-col justify-center px-[8%]">
-      <div className="max-w-xl">
+    <div className="scroll flex h-full flex-col px-[7%] py-8">
+      <div className="my-auto max-w-[740px]">
         <h1 className="text-2xl font-[620]">Good {hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}, {firstName(me.name)}</h1>
         <p className="mt-2 text-lg text-soft">{parts.length ? `You have ${listed(parts)}.` : 'Nobody is waiting for you.'}</p>
         {first && urgent && (
@@ -151,10 +151,38 @@ function Start({ data, now, onOpen }: { data: TodayData; now: number; onOpen: (i
             <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-leaf text-white transition-transform group-hover:translate-x-0.5"><ArrowRight size={20} aria-hidden /></span>
           </button>
         )}
-        <p className="mt-6 text-sm text-soft">Records open only when you choose one, and each opening is logged. Press <kbd className="rounded border border-edge bg-white px-1.5">j</kbd> and <kbd className="rounded border border-edge bg-white px-1.5">k</kbd> to move through the list.</p>
-        {guide && <p className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-4 text-sm text-soft">Reviewing EduCRM? The guide says what to try, and lets you be the student. <Button size="sm" icon={<Compass size={16} aria-hidden />} onClick={guide}>Open the guide</Button></p>}
+        <DayAhead people={data.people} now={now} onOpen={onOpen} />
+        <p className="mt-7 text-sm text-soft">Records open only when you choose one, and each opening is logged. Press <kbd className="rounded border border-edge bg-white px-1.5">j</kbd> and <kbd className="rounded border border-edge bg-white px-1.5">k</kbd> to move through the list.</p>
+        {guide && <p className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-4 text-sm text-soft">Reviewing EduCRM? The guide says what to try, and lets you be the student. <Button size="sm" icon={<Compass size={16} aria-hidden />} onClick={guide}>Open the guide</Button></p>}
       </div>
     </div>
+  );
+}
+
+const HOURS = [10, 11, 12, 13, 14, 15, 16, 17];
+/** The working day as one line, so a free hour for the next student is easy to see. */
+function DayAhead({ people, now, onOpen }: { people: TodayPerson[]; now: number; onOpen: (id: string) => void }) {
+  const planned = people.filter((p) => p.due !== null && dayName(p.due, now) === 'Today').sort((a, b) => a.due! - b.due!);
+  if (!planned.length) return null;
+  const clock = istParts(now);
+  const passed = (clock.hour * 60 + clock.minute - 600) / 480;
+  return (
+    <section aria-labelledby="day-ahead" className="mt-9 max-sm:hidden">
+      <h2 id="day-ahead" className="text-base">Planned for today</h2>
+      <div className="relative mt-2 grid grid-cols-8">
+        {HOURS.map((hour) => (
+          <div key={hour} className="flex min-h-20 min-w-0 flex-col justify-end gap-1 border-l border-line px-1 pb-1.5 last:border-r">
+            {planned.filter((p) => Math.min(17, Math.max(10, istParts(p.due!).hour)) === hour).map((p) => (
+              <button key={p.id} type="button" onClick={() => onOpen(p.id)} title={`${clockTime(p.due!)}, ${p.name}. ${p.step ? STEP_KINDS[p.step] : ''}${p.note ? `: ${p.note}` : ''}`} className={cx('truncate rounded-sm px-1.5 py-1 text-left text-sm font-[560] hover:text-white', p.due! < now ? 'bg-due-tint text-due hover:bg-due' : 'bg-leaf-tint text-leaf-dark hover:bg-leaf')}>
+                <span className="block text-xs font-normal">{clockTime(p.due!)}</span>{firstName(p.name)}
+              </button>
+            ))}
+          </div>
+        ))}
+        {passed > 0 && passed < 1 && <span className="pointer-events-none absolute inset-y-0 w-0.5 bg-marigold" style={{ left: `${passed * 100}%` }}><span className="absolute -top-1.5 -left-1 size-2.5 rounded-full bg-marigold" /><span className="sr-only">Now</span></span>}
+      </div>
+      <div className="grid grid-cols-8 border-t-2 border-leaf pt-1 text-xs text-soft" aria-hidden>{HOURS.map((h) => <span key={h}>{h > 12 ? h - 12 : h} {h < 12 ? 'am' : 'pm'}</span>)}</div>
+    </section>
   );
 }
 
