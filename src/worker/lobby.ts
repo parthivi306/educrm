@@ -2,8 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env.ts';
 
 const DAY = 86_400_000;
-const PER_NETWORK = 30;
-const PER_DAY = 40;
+const PER_NETWORK = 40;
+const PER_DAY = 50;
 
 /**
  * Keeps the public "open a test workspace" button inside the free plan, which stops at
