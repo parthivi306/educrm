@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { Office, openStudent, signInWithCode } from './office.ts';
+import { Office, inChrome, openStudent, signInWithCode } from './office.ts';
 
 test('only a registered browser, a known network and the right person open a record @live', async ({ browser }) => {
   const office = await Office.open(browser);
@@ -8,9 +8,13 @@ test('only a registered browser, a known network and the right person open a rec
   // Priya's own laptop: a second browser that shares nothing with the first.
   const laptop = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const priya = await laptop.newPage();
-  const cdp = await laptop.newCDPSession(priya);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  // A stand-in for a fingerprint reader. Only Chrome offers one to tests, so Firefox signs in with a one-time code.
+  const passkeys = inChrome(browser);
+  if (passkeys) {
+    const cdp = await laptop.newCDPSession(priya);
+    await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  }
 
   await test.step('a new browser waits for IT, who must type the number on its screen', async () => {
     await priya.goto(office.door);
@@ -35,6 +39,10 @@ test('only a registered browser, a known network and the right person open a rec
   });
 
   await test.step('a passkey is made once and used from then on', async () => {
+    if (!passkeys) {
+      await signInWithCode(priya, 'Priya Nair');
+      return openStudent(priya, 'Aarav Sharma');
+    }
     await priya.getByRole('button', { name: /Priya Nair/ }).click();
     await priya.getByRole('button', { name: /Create a passkey/ }).click();
     await priya.waitForURL(/\/w\/[^/]+\/[^/]+/);

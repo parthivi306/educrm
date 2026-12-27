@@ -14,12 +14,14 @@ export default defineConfig({
   outputDir: 'test-results',
   use: {
     baseURL: live ?? 'http://localhost:8787',
-    channel: 'chrome',
     actionTimeout: live ? 15_000 : 8_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
-    // A made-up camera and microphone, so calls carry real audio and video without a person.
-    launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
   },
+  // Both get a made-up camera and microphone, so calls carry real audio and video without a person.
+  projects: [
+    { name: 'chrome', use: { channel: 'chrome', launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } } },
+    { name: 'firefox', use: { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true } } } },
+  ],
   ...(live ? {} : { webServer: { command: 'npm start', url: 'http://localhost:8787', reuseExistingServer: true, timeout: 120_000 } }),
 });

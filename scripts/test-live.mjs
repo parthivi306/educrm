@@ -14,5 +14,5 @@ if (!staff) {
 }
 console.log(`Testing ${staff}`);
 const cli = path.join(root, 'node_modules', '@playwright', 'test', 'cli.js');
-const run = spawnSync(process.execPath, [cli, 'test', '--grep', '@live', '--workers', '2'], { cwd: root, stdio: 'inherit', env: { ...process.env, BASE_URL: staff } });
+const run = spawnSync(process.execPath, [cli, 'test', '--project', 'chrome', '--grep', '@live', '--workers', '2'], { cwd: root, stdio: 'inherit', env: { ...process.env, BASE_URL: staff } });
 process.exit(run.status ?? 1);

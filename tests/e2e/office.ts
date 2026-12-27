@@ -1,4 +1,8 @@
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
+
+export const inChrome = (browser: Browser) => browser.browserType().name() === 'chromium';
+/** Chrome is asked for the camera and microphone here. Firefox has them allowed in playwright.config.ts. */
+const media = (browser: Browser): BrowserContextOptions => (inChrome(browser) ? { permissions: ['microphone', 'camera'] } : {});
 
 /** Everything a page complained about. Each test ends by saying which complaints it expected. */
 function listen(page: Page, who: string, { noise, sent }: Office): void {
@@ -26,7 +30,7 @@ export class Office {
   }
 
   static async open(browser: Browser, size = { width: 1440, height: 900 }): Promise<Office> {
-    const context = await browser.newContext({ viewport: size, permissions: ['microphone', 'camera'] });
+    const context = await browser.newContext({ viewport: size, ...media(browser) });
     const page = await context.newPage();
     await page.goto('/');
     await page.getByRole('button', { name: 'Open a test workspace' }).click();
@@ -53,7 +57,7 @@ export class Office {
 
   /** A separate phone: nothing is shared with the office browser. */
   async phone(locale = 'en-IN'): Promise<Page> {
-    const context = await this.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, permissions: ['microphone', 'camera'] });
+    const context = await this.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale, ...media(this.browser), ...(inChrome(this.browser) ? { isMobile: true, hasTouch: true } : {}) });
     const page = await context.newPage();
     listen(page, 'phone', this);
     return page;

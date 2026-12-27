@@ -17,7 +17,8 @@
     "test": "node scripts/test.mjs",
     "test:unit": "node scripts/test.mjs --project unit",
     "test:api": "node scripts/test.mjs --project api",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project chrome",
+    "test:firefox": "playwright install firefox && playwright test --project firefox",
     "test:live": "node scripts/test-live.mjs",
     "deploy": "node scripts/deploy.mjs"
   },
