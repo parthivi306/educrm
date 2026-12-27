@@ -13,13 +13,12 @@
     "dev": "node scripts/dev.mjs",
     "start": "npm run setup && npm run build && npm run dev",
     "reset": "node scripts/reset.mjs",
-    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.tests.json",
     "test": "node scripts/test.mjs",
     "test:unit": "node scripts/test.mjs --project unit",
     "test:api": "node scripts/test.mjs --project api",
     "test:e2e": "playwright test",
-    "deploy:staff": "npm run build && wrangler deploy",
-    "deploy:student": "npm run build && wrangler deploy --env student"
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "6.0.0",

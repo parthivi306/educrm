@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { COURSES, type CourseId } from '../../shared/domain.ts';
 import { DAY } from '../../shared/time.ts';
-import { Bones, Button, Dialog, Field, Notice, Tag, cx, rupees } from '../../ui/kit.tsx';
+import { Bones, Button, Dialog, Field, Notice, Tag, Wide, cx, rupees } from '../../ui/kit.tsx';
 import { firstName, plural } from '../../ui/words.ts';
 import { newClientId } from '../lib/api.ts';
 import { useSession } from '../lib/session.tsx';
@@ -38,7 +38,7 @@ export function ProgrammesDialog({ record, onClose }: { record: StudentRecord; o
       {error && <Notice tone="stop">{error.message}</Notice>}
       <Field label="Course" className="max-w-56">{(id) => <select id={id} className="field" value={course} onChange={(e) => { setCourse(e.target.value); setChosen([]); }}>{(Object.keys(COURSES) as CourseId[]).filter((c) => c !== 'unsure').map((c) => <option key={c} value={c}>{COURSES[c].label}</option>)}</select>}</Field>
       {loadError ? <Notice tone="stop">{loadError.message}</Notice> : !data ? <Bones rows={3} className="p-0" /> : (
-        <div className="overflow-x-auto">
+        <Wide label="Programmes to compare">
           <table className="w-full min-w-[680px] border-collapse">
             <thead>
               <tr className="border-b border-edge text-left text-sm text-soft">
@@ -64,7 +64,7 @@ export function ProgrammesDialog({ record, onClose }: { record: StudentRecord; o
           </table>
           {data.programmes.length === 0 && <p className="py-8 text-center text-soft">No programmes are listed for this course yet.</p>}
           <p className="mt-3 text-sm text-soft">Universities and fees here are made up for testing.</p>
-        </div>
+        </Wide>
       )}
     </Dialog>
   );

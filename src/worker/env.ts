@@ -21,6 +21,8 @@ export interface Env {
   // Optional providers. Without them the channel is simulated and labelled so.
   TURN_KEY_ID?: string;
   TURN_KEY_TOKEN?: string;
+  /** "yes" lets test workspaces connect browsers directly when there is no relay. Both people are told. */
+  DIRECT_CALLS?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM?: string;
   RESEND_REPLY_TO?: string;

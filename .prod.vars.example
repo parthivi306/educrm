@@ -1,0 +1,26 @@
+# Settings for the deployed site. `npm run deploy` copies this to .prod.vars, fills in MASTER_KEY,
+# and uploads every line that has a value as a secret. .prod.vars is ignored by git.
+# Keep MASTER_KEY safe: a new one makes every saved contact unreadable.
+MASTER_KEY=
+
+# Voice and video. Free up to 1,000 GB a month: Cloudflare dashboard > Realtime > TURN > create a key.
+TURN_KEY_ID=
+TURN_KEY_TOKEN=
+# Without a relay key, "yes" lets TEST workspaces connect the two browsers directly.
+# Both people are told that each side can see the other's internet address. An office can't use it.
+DIRECT_CALLS=
+
+# Real email through Resend, only to the inboxes in TEST_DESTINATIONS.
+RESEND_API_KEY=
+RESEND_FROM=
+RESEND_REPLY_TO=
+RESEND_WEBHOOK_SECRET=
+
+# Real WhatsApp and SMS through a Twilio test account, only to the numbers in TEST_DESTINATIONS.
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_WHATSAPP_FROM=
+TWILIO_SMS_FROM=
+
+# Comma-separated, for example +919812345678,you@example.com. Everyone else stays simulated.
+TEST_DESTINATIONS=

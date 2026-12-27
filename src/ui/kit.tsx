@@ -61,12 +61,14 @@ export function Tag({ tone = 'plain', icon, children, className }: { tone?: Tone
 }
 
 /** Initials on a quiet square. The colour carries no meaning, so it never competes with a status. */
-export function Monogram({ name, size = 36, className }: { name: string; size?: number; className?: string }) {
+export function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
-  const text = ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
+}
+export function Monogram({ name, size = 36, className }: { name: string; size?: number; className?: string }) {
   return (
     <span aria-hidden className={cx('inline-flex shrink-0 items-center justify-center rounded-md bg-leaf-tint font-[600] text-leaf-dark', className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>
-      {text}
+      {initials(name)}
     </span>
   );
 }
@@ -92,12 +94,16 @@ export function Empty({ icon, title, children, action }: { icon?: ReactNode; tit
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center gap-1.5 px-6 py-12 text-center">
       {icon && <div className="mb-1 text-leaf">{icon}</div>}
-      <h3 className="text-lg">{title}</h3>
+      <h2 className="text-lg">{title}</h2>
       {children && <p className="text-soft">{children}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }
+/** A table wider than a small screen: it scrolls inside its own frame, by touch or with the arrow keys. */
+export const Wide = ({ label, className, children }: { label: string; className?: string | undefined; children: ReactNode }) => (
+  <div role="region" aria-label={label} tabIndex={0} className={cx('overflow-x-auto', className)}>{children}</div>
+);
 export function Bones({ rows = 4, className }: { rows?: number; className?: string }) {
   return (
     <div className={cx('animate-pulse-slow space-y-3 p-4', className)} role="status" aria-label="Loading">
@@ -184,7 +190,8 @@ export function Dialog({ title, onClose, children, footer, wide }: { title: Reac
 
 // ── Menu ──────────────────────────────────────────────────────────────────────
 
-export function Menu({ label, trigger, items, align = 'right', className }: { label: string; trigger: ReactNode; items: Array<{ label: ReactNode; icon?: ReactNode; note?: ReactNode; onPick: () => void; disabled?: boolean; danger?: boolean } | null>; align?: 'left' | 'right'; className?: string }) {
+/** `hint` is the tooltip, for a button whose name has to repeat what is written on it. */
+export function Menu({ label, hint = label, trigger, items, align = 'right', className }: { label: string; hint?: string; trigger: ReactNode; items: Array<{ label: ReactNode; icon?: ReactNode; note?: ReactNode; onPick: () => void; disabled?: boolean; danger?: boolean } | null>; align?: 'left' | 'right'; className?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -205,7 +212,7 @@ export function Menu({ label, trigger, items, align = 'right', className }: { la
   };
   return (
     <div ref={box} className="relative" onKeyDown={keys}>
-      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} className={className} onClick={() => setOpen(!open)}>{trigger}</button>
+      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={hint} className={className} onClick={() => setOpen(!open)}>{trigger}</button>
       {open && (
         <div role="menu" aria-label={label} className={cx('absolute z-30 mt-1 min-w-56 animate-arrive rounded-md border border-line bg-white p-1 shadow-lift', align === 'right' ? 'right-0' : 'left-0')}>
           {items.map((item, i) =>

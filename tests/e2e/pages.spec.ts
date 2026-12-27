@@ -1,0 +1,97 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { Office, openStudent, pageSlack } from './office.ts';
+
+const SIZES = { desk: { width: 1440, height: 900 }, 'small laptop': { width: 1093, height: 614 }, phone: { width: 390, height: 844 } };
+
+/** No accessibility rule broken, and nothing sticks out of the window, at every size. */
+async function inspect(page: Page, name: string, sizes: Array<keyof typeof SIZES> = ['desk', 'small laptop', 'phone']) {
+  await test.step(name, async () => {
+    for (const size of sizes) {
+      await page.setViewportSize(SIZES[size]);
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`), `${name}, ${size}`).toEqual([]);
+      const [wide] = await pageSlack(page);
+      expect.soft(wide, `${name}, ${size}: sticks out sideways`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize(SIZES.desk);
+  });
+}
+
+test('every staff page is accessible and fits every screen', async ({ browser, page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Open a test workspace' })).toBeVisible();
+  await inspect(page, 'start page');
+
+  const office = await Office.open(browser);
+  const door = await office.context.newPage();
+  await door.goto(office.door);
+  await expect(door.getByRole('button', { name: /Priya Nair/ })).toBeVisible();
+  await inspect(door, 'sign-in page');
+
+  const priya = await office.signIn('Priya Nair');
+  await expect(priya.getByText('Planned for today')).toBeVisible();
+  await inspect(priya, 'today');
+  await openStudent(priya, 'Aarav Sharma');
+  await inspect(priya, 'record');
+  await priya.getByRole('button', { name: 'Compare and add' }).click();
+  await inspect(priya, 'programmes dialog', ['desk', 'phone']);
+  await priya.keyboard.press('Escape');
+  await priya.getByRole('button', { name: 'Guide', exact: true }).click();
+  await inspect(priya, 'guide', ['desk', 'phone']);
+  await priya.getByRole('button', { name: 'Close the guide' }).click();
+  await priya.getByRole('link', { name: 'Students' }).click();
+  await inspect(priya, 'students');
+
+  const neha = await office.signIn('Neha Kapoor');
+  await expect(neha.getByRole('heading', { name: /students need you/ })).toBeVisible();
+  await inspect(neha, 'team');
+  const arjun = await office.signIn('Arjun Rao');
+  await expect(arjun.getByText('How far students get')).toBeVisible();
+  await inspect(arjun, 'business');
+  await arjun.getByRole('link', { name: 'Security' }).click();
+  await expect(arjun.getByRole('tab', { name: 'Activity log' })).toBeVisible();
+  await inspect(arjun, 'security');
+  const rahul = await office.signIn('Rahul Verma');
+  await expect(rahul.getByText('Registered browsers')).toBeVisible();
+  await inspect(rahul, 'access');
+  office.quiet();
+});
+
+test('every student page is accessible in both languages', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const priya = await office.signIn('Priya Nair');
+  for (const locale of ['en-IN', 'hi-IN']) {
+    const form = await office.phone(locale);
+    await form.goto(`${office.studentOrigin}/e/${office.id}`);
+    await expect(form.getByRole('textbox').first()).toBeVisible();
+    await inspect(form, `enquiry form ${locale}`, ['phone', 'desk']);
+  }
+  await openStudent(priya, 'Aarav Sharma');
+  const aarav = await office.privatePage(priya, 'hi-IN');
+  await inspect(aarav, 'chat', ['phone', 'desk']);
+  await aarav.getByRole('button', { name: 'मेरी पसंद' }).click();
+  await inspect(aarav, 'choices', ['phone', 'desk']);
+  await aarav.getByRole('button', { name: 'सैंपल फ़ोन' }).click();
+  await inspect(aarav, 'sample phone', ['phone']);
+  office.quiet();
+});
+
+test('a counsellor can find a student and answer without touching the mouse', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const priya = await office.signIn('Priya Nair');
+  await expect(priya.getByRole('heading', { name: /Good (morning|afternoon|evening), Priya/ })).toBeVisible();
+  await priya.keyboard.press('j');
+  await expect(priya.getByRole('heading', { level: 1, name: 'Meera Iyer' })).toBeVisible();
+  await priya.keyboard.press('/');
+  await priya.keyboard.type('aarav');
+  await priya.keyboard.press('Enter');
+  await expect(priya.getByRole('heading', { level: 1, name: /Aarav Sharma/ })).toBeVisible();
+  await priya.keyboard.press('r');
+  await priya.keyboard.type('Haan, instalment mein ho sakti hai.');
+  await priya.keyboard.press('Enter');
+  await expect(priya.getByRole('main').getByText('Haan, instalment mein ho sakti hai.', { exact: true })).toBeVisible();
+  await expect(priya.getByText('Delivered').last()).toBeVisible();
+  office.quiet();
+});

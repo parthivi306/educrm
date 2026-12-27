@@ -2,6 +2,7 @@ import { MINUTE } from '../../shared/time.ts';
 import { ensureAccepted } from '../domain/pipeline.ts';
 import { addEvent, firstName, markAnswered, patchEvent, permissionsOf, restage, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { SYSTEM, type Ctx, type Job, type StaffActor } from '../context.ts';
+import { callRoute } from './providers.ts';
 import { newId } from '../kit/crypto.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
 
@@ -30,12 +31,13 @@ const RING = 45_000;
 
 /**
  * Media goes through a relay, so neither side learns the other's address. There
- * is no silent fallback: without a relay, browser calls are off. The one
- * exception is a call between two windows on this same computer.
+ * is no silent fallback: without a relay, browser calls are off, unless a test
+ * workspace has direct calls switched on, which both screens then announce.
  */
 export async function icePlan(ctx: Ctx, localHost: boolean): Promise<IcePlan> {
   const { TURN_KEY_ID: id, TURN_KEY_TOKEN: token } = ctx.env;
-  if (id && token) {
+  const route = callRoute(ctx.env, ctx.isDemo, localHost);
+  if (route === 'relay') {
     const response = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${id}/credentials/generate-ice-servers`, {
       method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ ttl: 7200 }), signal: AbortSignal.timeout(8000),
     }).catch(() => null);
@@ -43,7 +45,8 @@ export async function icePlan(ctx: Ctx, localHost: boolean): Promise<IcePlan> {
     if (body) return { servers: body.iceServers, policy: 'relay' };
     throw new Refusal(503, 'relay_down', 'The call relay is not answering. Use chat for now, or try again in a minute.');
   }
-  if (localHost) return { servers: [], policy: 'all' };
+  if (route === 'local') return { servers: [], policy: 'all' };
+  if (route === 'direct') return { servers: [{ urls: 'stun:stun.cloudflare.com:3478' }], policy: 'all' };
   throw new Refusal(503, 'relay_missing', 'Browser calls are off because this deployment has no media relay. Use chat or a phone call.');
 }
 

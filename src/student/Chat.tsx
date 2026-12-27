@@ -83,7 +83,7 @@ function Bubble({ m, session, language, t, api, refresh, onChoices }: { m: Messa
       <div className="w-full max-w-[94%] self-start space-y-2">
         {(m.data['programmes'] as Array<{ id: string; university: string; title: string; fee: number; feeBasis: string; session: string; recognition: string; checkedAt: number | null; mode: string }>).map((p) => (
           <article key={p.id} className="rounded-lg border border-line bg-white px-4 py-3">
-            <h3 className="font-[600]">{p.university}</h3>
+            <h2 className="font-[600]">{p.university}</h2>
             <p className="text-sm text-soft">{p.title}, {p.session}</p>
             <p className="mt-2 text-lg font-[600]">{rupees(p.fee)}</p>
             <p className="text-sm text-soft">{t('fee')}. {p.feeBasis.replace('Full programme, ', '')}</p>

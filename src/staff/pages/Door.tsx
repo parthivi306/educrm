@@ -63,12 +63,12 @@ export function Door({ workspace }: { workspace: string }) {
     if (api) setAccess(await api.open<Access>('/open/browser'));
   }, [api]);
   const ready = access?.browser?.status === 'approved' && access.network.approved;
-  // Outside a test workspace a person in IT approves, so this page waits and looks again.
+  // Somebody in IT may be approving this browser from another desk, so this page looks again while it is in view.
   useEffect(() => {
-    if (!api || ready || info?.demo) return;
-    const timer = setInterval(() => void check().catch(() => undefined), 5_000);
+    if (!api || ready) return;
+    const timer = setInterval(() => { if (!document.hidden) void check().catch(() => undefined); }, 4_000);
     return () => clearInterval(timer);
-  }, [api, ready, info?.demo, check]);
+  }, [api, ready, check]);
 
   if (problem)
     return (
@@ -119,7 +119,7 @@ export function Door({ workspace }: { workspace: string }) {
 function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh px-5 py-7 sm:px-10">
-      <a href="/" className="inline-flex items-center gap-2.5 text-lg font-[600]"><Mark /> EduCRM</a>
+      <header><a href="/" className="inline-flex items-center gap-2.5 text-lg font-[600]"><Mark /> EduCRM</a></header>
       <main className="mx-auto mt-6 max-w-[620px] sm:mt-10">{children}</main>
     </div>
   );

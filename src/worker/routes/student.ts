@@ -11,7 +11,7 @@ import { openGuest, receiveEnquiry, saveContact } from '../domain/intake.ts';
 import { addEvent, firstName, permissionsOf, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { callById, endCall, icePlan, reportConnected, setAnswer, type CallRow } from '../gateway/calls.ts';
 import { handleCallback, receiveFromStudent } from '../gateway/gateway.ts';
-import { signSimulator } from '../gateway/providers.ts';
+import { callRoute, signSimulator } from '../gateway/providers.ts';
 import { newId, newToken, sameText } from '../kit/crypto.ts';
 import { isLocal } from '../kit/host.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
@@ -124,7 +124,7 @@ function post<S extends z.ZodType>(path: string, body: S, run: (ctx: Ctx, g: Gue
 }
 const none = z.object({});
 
-get('/session', (ctx, g, s) => {
+get('/session', (ctx, g, s, { incoming }) => {
   // Only what was said since this private session began. Earlier conversations stay closed.
   const rows = ctx.db.all<{ id: number; at: number; kind: string; direction: string | null; body: string | null; data: string; staff: string | null; action_id: string | null }>(
     `SELECT e.id, e.at, e.kind, e.direction, e.body, e.data, p.name AS staff, e.action_id FROM events e LEFT JOIN staff p ON p.id = e.actor_id AND e.actor_kind = 'staff'
@@ -146,7 +146,7 @@ get('/session', (ctx, g, s) => {
     permissions: PERMISSION_CHANNELS.map((c) => ({ channel: c, allowed: permissions[c]?.state === 'granted', at: permissions[c]?.changed_at ?? null })),
     contacts,
     sharing: applicationsOf(ctx, s.id).filter((a) => a.share_state !== 'not_asked').map((a) => ({ id: a.id, university: a.university, title: a.title, state: a.share_state, fields: JSON.parse(a.share_fields) as string[], version: a.share_version, sharedAt: a.shared_at })),
-    call: call && call.kind !== 'phone' ? { id: call.id, kind: call.kind, state: call.state, offer: call.state === 'ringing' ? call.offer : null, from: firstName(call.staff), connectedAt: call.connected_at } : null,
+    call: call && call.kind !== 'phone' ? { id: call.id, kind: call.kind, state: call.state, offer: call.state === 'ringing' ? call.offer : null, from: firstName(call.staff), connectedAt: call.connected_at, direct: callRoute(ctx.env, ctx.isDemo, isLocal(incoming.url)) === 'direct' } : null,
     phoneCall: ctx.isDemo && call?.kind === 'phone' ? { id: call.id, state: call.state, connectedAt: call.connected_at } : null,
   };
 });
@@ -205,10 +205,10 @@ function theirCall(ctx: Ctx, s: StudentRow, id: string): CallRow {
   return call;
 }
 STUDENT_ROUTES.push({ method: 'POST', path: '/calls/ice', body: none, run: () => null, slow: (ctx, { incoming }) => icePlan(ctx, isLocal(incoming.url)) });
-post('/calls/:id/answer', z.object({ sdp: z.string().max(60_000).nullable() }), (ctx, _g, s, { id, body }) => {
+post('/calls/:id/answer', z.object({ sdp: z.string().max(60_000).nullable() }), (ctx, _g, s, { id, body, incoming }) => {
   const call = theirCall(ctx, s, id);
   if ((body.sdp === null) !== (call.kind === 'phone')) throw badRequest('This call could not be answered.', 'sdp');
-  setAnswer(ctx, call, body.sdp, !!ctx.env.TURN_KEY_ID);
+  setAnswer(ctx, call, body.sdp, callRoute(ctx.env, ctx.isDemo, isLocal(incoming.url)) === 'relay');
   return { ok: true };
 });
 post('/calls/:id/connected', none, (ctx, _g, s, { id }) => {

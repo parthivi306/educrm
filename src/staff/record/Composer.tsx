@@ -66,6 +66,16 @@ export function Composer({ record }: { record: StudentRecord }) {
   const blocked = closedFor(channel);
   const status = me.channels[channel];
   const mustTemplate = channel === 'sms' || (channel === 'whatsapp' && !record.whatsappOpenUntil);
+  // "r" goes straight to the message box. Never while typing somewhere else.
+  useEffect(() => {
+    const reply = (e: KeyboardEvent) => {
+      if (e.key !== 'r' || e.ctrlKey || e.metaKey || e.altKey || !box.current || (e.target as HTMLElement).closest('input, textarea, select, dialog, [role=menu]')) return;
+      e.preventDefault();
+      box.current.focus();
+    };
+    addEventListener('keydown', reply);
+    return () => removeEventListener('keydown', reply);
+  }, []);
   const found = template ? [] : findContacts(draft.text);
   const canSend = !blocked && !busy && !found.length && (template ? true : !mustTemplate && !!draft.text.trim());
 

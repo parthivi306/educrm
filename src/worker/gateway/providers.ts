@@ -106,17 +106,30 @@ export function providerFor(env: Env, channel: Channel, destination: string): Pr
   return real && allowed(env, destination) ? real : simulator;
 }
 
+/**
+ * How browser calls travel. A relay hides each side's internet address from the other, so an office
+ * always uses one. "direct" has to be switched on, exists in test workspaces only, and says so.
+ */
+export type CallRoute = 'relay' | 'local' | 'direct' | 'off';
+export function callRoute(env: Env, demo: boolean, localHost: boolean): CallRoute {
+  if (env.TURN_KEY_ID && env.TURN_KEY_TOKEN) return 'relay';
+  if (localHost) return 'local';
+  return demo && env.DIRECT_CALLS === 'yes' ? 'direct' : 'off';
+}
+const MEDIA: Record<CallRoute, ChannelStatus> = {
+  relay: { transport: 'live', note: 'In the browser, through an encrypted relay' },
+  local: { transport: 'live', note: 'In the browser. Direct connection, on this computer only' },
+  direct: { transport: 'live', note: "Encrypted but direct: each side can see the other's internet address", direct: true },
+  off: { transport: 'unavailable', note: 'The media relay is not set up on this deployment' },
+};
+
 export interface ChannelStatus {
   transport: Transport;
   note: string;
+  direct?: boolean;
 }
-export function channelStatus(env: Env, localHost: boolean): Record<Channel, ChannelStatus> {
-  const relay = !!(env.TURN_KEY_ID && env.TURN_KEY_TOKEN);
-  const media: ChannelStatus = relay
-    ? { transport: 'live', note: 'In the browser, through an encrypted relay' }
-    : localHost
-      ? { transport: 'live', note: 'In the browser. Direct connection, on this computer only' }
-      : { transport: 'unavailable', note: 'The media relay is not set up on this deployment' };
+export function channelStatus(env: Env, demo: boolean, localHost: boolean): Record<Channel, ChannelStatus> {
+  const media = MEDIA[callRoute(env, demo, localHost)];
   const text = (channel: Channel, name: string): ChannelStatus => {
     const real = configured(env, channel);
     return real ? { transport: real.transport, note: `${name} for approved test contacts, simulated for everyone else` } : { transport: 'simulated', note: `No ${name} account connected` };

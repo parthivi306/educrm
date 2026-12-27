@@ -141,7 +141,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       {children}
       {current && (
         <CallCard
-          call={current} streams={streams} muted={muted} hidden={hidden} demo={me.demo}
+          call={current} streams={streams} muted={muted} hidden={hidden} demo={me.demo} direct={!!me.channels.call.direct}
           onMute={() => { flip('audio', !muted); setMuted(!muted); }}
           onHide={() => { flip('video', !hidden); setHidden(!hidden); }}
           onEnd={() => void end()}
@@ -158,8 +158,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function CallCard({ call, streams, muted, hidden, demo, onMute, onHide, onEnd, onAnswer, onClose, onOutcome }: {
-  call: Current; streams: { local: MediaStream; remote: MediaStream } | null; muted: boolean; hidden: boolean; demo: boolean;
+function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, onEnd, onAnswer, onClose, onOutcome }: {
+  call: Current; streams: { local: MediaStream; remote: MediaStream } | null; muted: boolean; hidden: boolean; demo: boolean; direct: boolean;
   onMute: () => void; onHide: () => void; onEnd: () => void; onAnswer: () => void; onClose: () => void; onOutcome: () => void;
 }) {
   const now = useTick(1000);
@@ -190,6 +190,7 @@ function CallCard({ call, streams, muted, hidden, demo, onMute, onHide, onEnd, o
           {phone && !over && <span className="rounded-sm border border-dashed border-rail-soft px-1.5 py-px text-xs">Simulated</span>}
           {over && <IconButton label="Close" className="text-white hover:bg-white/10 hover:text-white" onClick={onClose}><X size={18} /></IconButton>}
         </div>
+        {!phone && !over && direct && <p className="mt-2.5 text-sm text-rail-soft">Direct connection, no relay: each side can see the other's internet address.</p>}
         {phone && call.phase === 'ringing' && (
           <div className="mt-3 rounded-md bg-white/8 p-3 text-sm text-rail-soft">
             <p>No real number is dialled. Answer on the sample phone{demo ? ', or here.' : '.'}</p>

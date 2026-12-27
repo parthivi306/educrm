@@ -5,7 +5,7 @@ import { ALERTS, CHANNELS, type SendState } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
 import { clockTime, dayAndTime } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
-import { Bones, Button, Dialog, Empty, Field, Notice, Tag, cx, useDo, useToast } from '../../ui/kit.tsx';
+import { Bones, Button, Dialog, Empty, Field, Notice, Tag, Wide, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, plural } from '../../ui/words.ts';
 import { ACTION_GROUPS, actionName, reasonName } from '../lib/log.ts';
 import { useSession } from '../lib/session.tsx';
@@ -75,7 +75,7 @@ function AlertCard({ a, onEvidence }: { a: Alert; onEvidence?: ((id: string) => 
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
         {a.open ? <ShieldWarning size={22} weight="fill" className="mt-0.5 text-due" aria-hidden /> : <CheckCircle size={22} className="mt-0.5 text-soft" aria-hidden />}
         <div className="min-w-0 flex-1 basis-72">
-          <h3 className={cx(!a.open && 'text-soft')}>{ALERTS[a.kind] ?? a.kind}{a.count > 1 && <span className="font-normal text-soft">, {a.count} times</span>}</h3>
+          <h2 className={cx(!a.open && 'text-soft')}>{ALERTS[a.kind] ?? a.kind}{a.count > 1 && <span className="font-normal text-soft">, {a.count} times</span>}</h2>
           <p className="text-sm text-soft">{facts.join('. ')}</p>
           {a.resolution && <p className="mt-1 text-sm">Handled by {firstName(a.resolver ?? '')}: {a.resolution}</p>}
         </div>
@@ -139,7 +139,7 @@ function Log() {
         {data && <span className="ml-auto self-center text-sm text-soft">{data.total.toLocaleString('en-IN')} entries in all</span>}
       </div>
       {error && !data ? <Notice tone="stop">{error.message}</Notice> : !data ? <Bones rows={6} className="px-0" /> : rows.length === 0 ? <Empty title="Nothing matches">Try a wider filter.</Empty> : (
-        <div className={cx('overflow-x-auto transition-opacity', isPlaceholderData && 'opacity-60')}>
+        <Wide label="Activity log" className={cx('transition-opacity', isPlaceholderData && 'opacity-60')}>
           <table className="w-full min-w-[720px] text-sm">
             <thead><tr className="border-b border-edge text-left text-soft"><th className="py-2 pr-3 font-normal">When</th><th className="py-2 pr-3 font-normal">Who</th><th className="py-2 pr-3 font-normal">What</th><th className="py-2 pr-3 font-normal">About</th><th className="py-2 pr-3 font-normal">From</th><th className="py-2 font-normal">Result</th></tr></thead>
             <tbody>
@@ -159,7 +159,7 @@ function Log() {
             </tbody>
           </table>
           {(more ?? data.more) && <div className="py-3 text-center"><Button size="sm" busy={next.busy} onClick={() => void next.run(async () => { const page = await api.get<AuditView>(query(rows.at(-1)!.seq)); setOlder([...older, ...page.rows]); setMore(page.more); })}>Show older entries</Button></div>}
-        </div>
+        </Wide>
       )}
     </>
   );

@@ -13,7 +13,7 @@ import { usePrivateLink } from './link.ts';
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="border-b border-line px-5 py-4 last:border-0">
-      <div className="mb-2 flex min-h-8 items-center justify-between gap-2"><h3 className="text-base">{title}</h3>{action}</div>
+      <div className="mb-2 flex min-h-8 items-center justify-between gap-2"><h2 className="text-base">{title}</h2>{action}</div>
       {children}
     </section>
   );

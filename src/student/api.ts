@@ -39,7 +39,7 @@ export interface StudentSession {
   permissions: Array<{ channel: 'call' | 'whatsapp' | 'sms' | 'email'; allowed: boolean; at: number | null }>;
   contacts: Array<{ ref: string; kind: 'phone' | 'email'; masked: string; status: 'active' | 'offered' }>;
   sharing: Array<{ id: string; university: string; title: string; state: 'pending' | 'agreed' | 'declined' | 'withdrawn'; fields: string[]; version: number; sharedAt: number | null }>;
-  call: { id: string; kind: 'voice' | 'video'; state: string; offer: string | null; from: string; connectedAt: number | null } | null;
+  call: { id: string; kind: 'voice' | 'video'; state: string; offer: string | null; from: string; connectedAt: number | null; /** No relay here, so each side can see the other's internet address. */ direct: boolean } | null;
   phoneCall: { id: string; state: string; connectedAt: number | null } | null;
 }
 

@@ -58,6 +58,7 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
           <p className="text-xl font-[600]">{ringing ? t('calling', { name: call.from }) : call.from}</p>
           <p className="text-rail-soft" role="status">{since ? runningTime((now - since) / 1000) : ringing ? t(video ? 'videoCall' : 'voiceCall') : t('connecting')}</p>
         </div>
+        {ringing && call.direct && <p className="max-w-xs text-center text-sm text-rail-soft">{t('directCall')}</p>}
         {problem && <p className="max-w-xs rounded-md bg-stop-tint px-3.5 py-2.5 text-center text-stop" role="alert">{problem}</p>}
       </div>
       <div className="relative flex justify-center gap-4 px-6 pt-4 pb-12">

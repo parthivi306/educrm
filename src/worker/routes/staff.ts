@@ -16,7 +16,7 @@ import { addEvent, firstName, restage, studentById, studentFor, touchStudent } f
 import { coverStudents, passToTeam, reassign, setShift, shareOut, teamFloor } from '../domain/team.ts';
 import { callById, endCall, icePlan, reportConnected, setOffer, startCall, type CallRow } from '../gateway/calls.ts';
 import { cancelAction, queueMessage, receiveFromStudent, releaseAction, sendPrivateLink } from '../gateway/gateway.ts';
-import { channelStatus } from '../gateway/providers.ts';
+import { callRoute, channelStatus } from '../gateway/providers.ts';
 import { newToken } from '../kit/crypto.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
 import { isLocal } from '../kit/host.ts';
@@ -67,7 +67,7 @@ export function takeTicket(ctx: Ctx, ticket: string): SocketTag | null {
 get('/me', 'session.use', (ctx, a, { incoming }) => ({
   id: a.id, name: a.name, role: a.role, network: a.network, demo: ctx.isDemo, now: ctx.now(), clockOffset: ctx.clockOffset,
   team: a.teamId ? (ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', a.teamId)?.name ?? null) : null,
-  channels: channelStatus(ctx.env, isLocal(incoming.url)), studentOrigin: ctx.env.STUDENT_ORIGIN, workspace: ctx.id,
+  channels: channelStatus(ctx.env, ctx.isDemo, isLocal(incoming.url)), studentOrigin: ctx.env.STUDENT_ORIGIN, workspace: ctx.id,
 }));
 post('/live', 'session.use', none, (ctx, a) => {
   const ticket = newToken();
@@ -215,8 +215,8 @@ get('/calls/:id', 'student.contact', (ctx, a, { id }) => {
   const c = myCall(ctx, a, id);
   return { id: c.id, state: c.state, kind: c.kind, answer: c.answer, connectedAt: c.connected_at, endReason: c.end_reason, studentId: c.student_id, now: ctx.now() };
 });
-post('/calls/:id/offer', 'student.contact', z.object({ sdp: z.string().max(60_000) }), (ctx, a, { id, body }) => {
-  setOffer(ctx, myCall(ctx, a, id), body.sdp, !!ctx.env.TURN_KEY_ID);
+post('/calls/:id/offer', 'student.contact', z.object({ sdp: z.string().max(60_000) }), (ctx, a, { id, body, incoming }) => {
+  setOffer(ctx, myCall(ctx, a, id), body.sdp, callRoute(ctx.env, ctx.isDemo, isLocal(incoming.url)) === 'relay');
   return { ok: true };
 });
 post('/calls/:id/connected', 'student.contact', none, (ctx, a, { id }) => {

@@ -33,7 +33,7 @@ interface Props {
 export function TimelineItem({ event: e, student, now, last, tools }: Props) {
   const talk = talking(e, student, now, tools);
   const quiet = talk ? null : describe(e, student, now);
-  const ChannelIcon = e.channel ? CHANNEL_ICON[e.channel] : null;
+  const TalkIcon = e.channel ? CHANNEL_ICON[e.channel] : NotePencil;
   const fromStudent = e.direction === 'in' && e.by !== 'staff';
   return (
     <li className="group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3" data-kind={e.kind} data-channel={e.channel ?? undefined}>
@@ -41,7 +41,7 @@ export function TimelineItem({ event: e, student, now, last, tools }: Props) {
       {talk ? (
         <>
           <span className={cx('relative z-10 flex size-8 items-center justify-center rounded-full border', fromStudent ? 'border-leaf bg-leaf text-white' : 'border-edge bg-white text-leaf')}>
-            {ChannelIcon && <ChannelIcon size={17} weight={fromStudent ? 'fill' : 'regular'} aria-hidden />}
+            <TalkIcon size={17} weight={fromStudent ? 'fill' : 'regular'} aria-hidden />
           </span>
           <div className="min-w-0 pb-4">
             <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -101,7 +101,7 @@ function talking(e: TimelineEvent, student: string, now: number, tools?: Message
     return {
       title: who, channel: 'sent programmes to compare',
       body: (
-        <div className="w-fit max-w-full overflow-x-auto rounded-md bg-leaf-tint px-3.5 py-2">
+        <div className="w-fit max-w-full rounded-md bg-leaf-tint px-3.5 py-2">
           <table className="text-sm">
             <tbody>
               {(d.programmes as Array<{ id: string; university: string; title: string; fee: number; session: string }>).map((p) => (
@@ -203,7 +203,7 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
 
 /** Splits the line into days, newest at the bottom. */
 export const DayLine = ({ children }: { children: ReactNode }) => (
-  <li className="my-2 flex items-center gap-3 text-sm text-soft first:mt-0" role="separator"><span className="font-[560]">{children}</span><span className="h-px flex-1 bg-line" /></li>
+  <li className="my-2 flex items-center gap-3 text-sm text-soft first:mt-0"><span className="font-[560]">{children}</span><span className="h-px flex-1 bg-line" aria-hidden /></li>
 );
 export function dayLabel(at: number, now: number): string {
   const time = dayAndTime(at, now);

@@ -74,7 +74,7 @@ export function Today({ id }: { id?: string }) {
         </header>
         <div className="relative px-4 pb-2.5">
           <MagnifyingGlass size={16} className="pointer-events-none absolute top-[11px] left-7 text-soft" aria-hidden />
-          <input ref={search} type="search" aria-label="Find one of your students" placeholder="Find a student" className="field pl-9" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } if (e.key === 'Enter' && people[0]) open(people[0].id); }} />
+          <input ref={search} type="search" aria-label="Find one of your students" placeholder="Find a student" className="field pl-9" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setFind(''); e.currentTarget.blur(); } if (e.key === 'Enter' && people[0]) { open(people[0].id); setFind(''); e.currentTarget.blur(); } }} />
         </div>
         <div className="scroll min-h-0 flex-1 px-2 pb-4">
           {error && !data ? <div className="p-2"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div> : !data ? <Bones rows={6} className="px-2" /> : (
@@ -152,12 +152,14 @@ function Start({ data, now, onOpen }: { data: TodayData; now: number; onOpen: (i
           </button>
         )}
         <DayAhead people={data.people} now={now} onOpen={onOpen} />
-        <p className="mt-7 text-sm text-soft">Records open only when you choose one, and each opening is logged. Press <kbd className="rounded border border-edge bg-white px-1.5">j</kbd> and <kbd className="rounded border border-edge bg-white px-1.5">k</kbd> to move through the list.</p>
+        <p className="mt-7 text-sm text-soft">Records open only when you choose one, and each opening is logged. Keys: <Key>j</Key> <Key>k</Key> move through the list, <Key>r</Key> replies, <Key>/</Key> searches.</p>
         {guide && <p className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line pt-4 text-sm text-soft">Reviewing EduCRM? The guide says what to try, and lets you be the student. <Button size="sm" icon={<Compass size={16} aria-hidden />} onClick={guide}>Open the guide</Button></p>}
       </div>
     </div>
   );
 }
+
+const Key = ({ children }: { children: string }) => <kbd className="rounded border border-edge bg-white px-1.5">{children}</kbd>;
 
 const HOURS = [10, 11, 12, 13, 14, 15, 16, 17];
 /** The working day as one line, so a free hour for the next student is easy to see. */

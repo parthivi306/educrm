@@ -6,7 +6,7 @@ import { ROLE_LABEL, can, type Action } from '../shared/policy.ts';
 import { clockTime, isOpen, shortDay } from '../shared/time.ts';
 import { useOfficeNow } from '../ui/clock.ts';
 import { Mark } from '../ui/Mark.tsx';
-import { Bones, Empty, Menu, Monogram, cx } from '../ui/kit.tsx';
+import { Bones, Empty, Menu, Monogram, cx, initials } from '../ui/kit.tsx';
 import { clearDrafts } from './lib/drafts.ts';
 import { GuideContext } from './lib/guide.ts';
 import { CallProvider } from './lib/calls.tsx';
@@ -96,7 +96,7 @@ function Rail({ pages, path, guide, onGuide }: { pages: typeof PAGES; path: stri
       <div className="ml-auto flex items-center gap-1 lg:mt-auto lg:ml-0 lg:w-full lg:flex-col lg:gap-2">
         {me.demo && <button type="button" onClick={onGuide} aria-pressed={guide} className={cx(item, 'lg:w-full', guide ? 'bg-marigold text-rail' : 'text-marigold hover:bg-white/8')}><Compass size={22} weight={guide ? 'fill' : 'regular'} aria-hidden />Guide</button>}
         <div className="[&_[role=menu]]:bottom-full [&_[role=menu]]:mb-1 lg:[&_[role=menu]]:bottom-0 lg:[&_[role=menu]]:left-full lg:[&_[role=menu]]:mb-0 lg:[&_[role=menu]]:ml-2 [&_[role=menu]]:text-ink">
-          <Menu label={`${me.name}, ${ROLE_LABEL[me.role]}`} align="right" className="rounded-md" trigger={<Monogram name={me.name} className="bg-marigold text-rail" size={38} />}
+          <Menu label={`${initials(me.name)}, account of ${me.name}, ${ROLE_LABEL[me.role]}`} hint={`${me.name}, ${ROLE_LABEL[me.role]}`} align="right" className="rounded-md" trigger={<Monogram name={me.name} className="bg-marigold text-rail" size={38} />}
             items={[
               { label: <b>{me.name}</b>, note: `${ROLE_LABEL[me.role]}${me.team ? `, ${me.team}` : ''}`, disabled: true, onPick: () => undefined },
               null,
@@ -115,7 +115,7 @@ function Strip() {
   const now = useOfficeNow(5_000);
   const shifted = me.demo && Math.abs(me.clockOffset) > 60_000;
   return (
-    <div className="flex h-8 shrink-0 items-center gap-x-4 overflow-hidden border-b border-line bg-well px-4 text-sm whitespace-nowrap text-soft max-sm:gap-x-3 max-sm:text-xs sm:px-5">
+    <header className="flex h-8 shrink-0 items-center gap-x-4 overflow-hidden border-b border-line bg-well px-4 text-sm whitespace-nowrap text-soft max-sm:gap-x-3 max-sm:text-xs sm:px-5">
       <span className="flex items-center gap-1.5" title="This browser and this network are checked on every request"><ShieldCheck size={15} weight="fill" className="text-leaf" aria-hidden /> <span><span className="max-sm:hidden">Registered browser on </span>{me.network}</span></span>
       {me.demo && <span className="hidden items-center gap-1.5 md:flex"><ClipboardText size={15} aria-hidden /> Test workspace, made-up students</span>}
       <span className="ml-auto" title={shifted ? 'This test workspace runs on its own office clock, so it is open whenever you visit' : 'Office time, IST'}>{shifted && <span className="max-sm:hidden">Test clock </span>}{shortDay(now)}, {clockTime(now)}{!isOpen(now) && ', office shut'}</span>
@@ -123,6 +123,6 @@ function Strip() {
         <span className={cx('size-2 rounded-full', live === 'live' ? 'bg-leaf' : 'animate-pulse-slow bg-marigold')} aria-hidden />
         {live === 'live' ? 'Live' : live === 'connecting' ? 'Connecting' : 'Reconnecting. Checking every 15 s'}
       </span>
-    </div>
+    </header>
   );
 }

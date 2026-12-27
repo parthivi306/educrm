@@ -11,6 +11,8 @@ MASTER_KEY=
 # Voice and video between two networks (Cloudflare Realtime TURN)
 # TURN_KEY_ID=
 # TURN_KEY_TOKEN=
+# Or, in test workspaces only, let the two browsers connect directly. Both people are told.
+# DIRECT_CALLS=yes
 # Email (Resend)
 # RESEND_API_KEY=
 # RESEND_WEBHOOK_SECRET=

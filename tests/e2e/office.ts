@@ -1,0 +1,97 @@
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+/** Everything a page complained about. Each test ends by saying which complaints it expected. */
+function listen(page: Page, who: string, noise: string[]): void {
+  page.on('pageerror', (e) => noise.push(`${who}: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) noise.push(`${who}: ${m.text()}`);
+  });
+  page.on('response', (r) => {
+    if (r.status() >= 400) noise.push(`${who}: ${r.status()} ${new URL(r.url()).pathname}`);
+  });
+}
+
+/** A test workspace with one approved browser. People sign in to it, each in a tab of their own. */
+export class Office {
+  noise: string[] = [];
+  private spare: Page | null;
+  private constructor(private browser: Browser, readonly context: BrowserContext, first: Page, readonly door: string, readonly studentOrigin: string) {
+    this.spare = first;
+  }
+  get id(): string {
+    return this.door.split('/').at(-1)!;
+  }
+
+  static async open(browser: Browser, size = { width: 1440, height: 900 }): Promise<Office> {
+    const context = await browser.newContext({ viewport: size, permissions: ['microphone', 'camera'] });
+    const page = await context.newPage();
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Open a test workspace' }).click();
+    await page.waitForURL(/\/w\/[^/]+$/);
+    await page.getByRole('button', { name: 'Approve as the IT approver' }).click();
+    await page.getByRole('button', { name: 'Approve this connection' }).click();
+    await expect(page.getByRole('button', { name: /Priya Nair/ })).toBeVisible();
+    const { studentOrigin } = await (await page.request.get('/api/config')).json();
+    const office = new Office(browser, context, page, page.url(), studentOrigin);
+    listen(page, 'staff', office.noise);
+    return office;
+  }
+
+  async signIn(name: string): Promise<Page> {
+    const page = this.spare ?? (await this.context.newPage());
+    if (!this.spare) {
+      listen(page, name, this.noise);
+      await page.goto(this.door);
+    }
+    this.spare = null;
+    await signInWithCode(page, name);
+    return page;
+  }
+
+  /** A separate phone: nothing is shared with the office browser. */
+  async phone(locale = 'en-IN'): Promise<Page> {
+    const context = await this.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, permissions: ['microphone', 'camera'] });
+    const page = await context.newPage();
+    listen(page, 'phone', this.noise);
+    return page;
+  }
+
+  /** The private page of whoever is open on this screen, on a phone. */
+  async privatePage(staff: Page, locale?: string): Promise<Page> {
+    const phone = await this.phone(locale);
+    await staff.evaluate(() => { window.open = () => null; });
+    await staff.getByRole('button', { name: 'Guide', exact: true }).click();
+    const [answer] = await Promise.all([staff.waitForResponse(/\/api\/demo\/student$/), staff.getByRole('button', { name: /^Open .+'s page$/ }).click()]);
+    await phone.goto((await answer.json()).link);
+    await phone.waitForURL(/\/c\//);
+    await staff.getByRole('button', { name: 'Close the guide' }).click();
+    return phone;
+  }
+
+  async moveClock(staff: Page, button: string): Promise<void> {
+    await staff.getByRole('button', { name: 'Guide', exact: true }).click();
+    await staff.getByText('Move the office clock').click();
+    await Promise.all([staff.waitForResponse(/\/api\/demo\/clock$/), staff.getByRole('button', { name: button }).click()]);
+    await staff.getByRole('button', { name: 'Close the guide' }).click();
+  }
+
+  quiet(...expected: RegExp[]): void {
+    expect(this.noise.filter((line) => !expected.some((e) => e.test(line)))).toEqual([]);
+  }
+}
+
+export async function signInWithCode(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+  await page.getByRole('button', { name: /One-time code/ }).click();
+  await expect(page.getByLabel('One-time code')).toHaveValue(/^\d{3} ?\d{3}$/);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(/\/w\/[^/]+\/[^/]+/);
+}
+
+export async function openStudent(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: new RegExp(name) }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: new RegExp(name) })).toBeVisible();
+}
+
+/** Only lists inside the app may scroll, never the app as a whole. */
+export const pageSlack = (page: Page) => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);

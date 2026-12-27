@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { callRoute } from '../../src/worker/gateway/providers.ts';
 import { Phone } from './client.ts';
 import { find, hero, kabir, later, manager, neha, office, priya, record, say, settle, sql, w } from './office.ts';
 
@@ -119,5 +120,12 @@ describe('calls', () => {
   });
   it('browser calls are off without a relay, with no direct fallback', async () => {
     expect((await priya.post('/calls/ice')).body.error.code).toBe('relay_missing');
+    // Direct calls have to be switched on, and an office can never switch them on.
+    const env = (more: object) => more as Parameters<typeof callRoute>[0];
+    expect(callRoute(env({}), true, false)).toBe('off');
+    expect(callRoute(env({ TURN_KEY_ID: 'id' }), true, false)).toBe('off');
+    expect(callRoute(env({ DIRECT_CALLS: 'yes' }), true, false)).toBe('direct');
+    expect(callRoute(env({ DIRECT_CALLS: 'yes' }), false, false)).toBe('off');
+    expect(callRoute(env({ DIRECT_CALLS: 'yes', TURN_KEY_ID: 'id', TURN_KEY_TOKEN: 'token' }), true, false)).toBe('relay');
   });
 });

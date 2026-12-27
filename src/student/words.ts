@@ -99,6 +99,7 @@ const TEXT = {
   office: ['EduCRM office', 'EduCRM ऑफ़िस'],
   simulatedCall: ['Simulated phone call', 'टेस्ट के लिए नकली कॉल'],
   videoCall: ['Video call', 'वीडियो कॉल'],
+  directCall: ['This test call connects the two browsers directly, so the office can see your internet address.', 'यह टेस्ट कॉल दोनों ब्राउज़र को सीधे जोड़ती है, इसलिए ऑफ़िस आपका इंटरनेट पता देख सकता है।'],
   voiceCall: ['Voice call', 'वॉइस कॉल'],
   answer: ['Answer', 'उठाएँ'],
   reject: ['Decline', 'काटें'],

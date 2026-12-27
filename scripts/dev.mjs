@@ -15,6 +15,6 @@ need('dist/client/staff.html', 'npm run build');
 const port = process.env.PORT ?? '8787';
 console.log(`\n  Staff      http://localhost:${port}\n  Students   http://student.localhost:${port}   (opened from the staff app)\n  Use Chrome or Edge. Press Ctrl+C to stop.\n`);
 const cli = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
-const child = spawn(process.execPath, [cli, 'dev', '--port', port, '--show-interactive-dev-session=false', ...process.argv.slice(2)], { cwd: root, stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+const child = spawn(process.execPath, [cli, 'dev', '--port', port, '--show-interactive-dev-session=false', ...process.argv.slice(2)], { cwd: root, stdio: 'inherit', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' } });
 child.on('exit', (code) => process.exit(code ?? 0));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
