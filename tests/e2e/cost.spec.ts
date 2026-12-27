@@ -115,7 +115,8 @@ test('everyday work stays inside its budget of database rows and requests', asyn
   });
   await measure('Twenty seconds with the screen open and nothing happening', { rowsWritten: 0, requests: 0 }, () => priya.waitForTimeout(20_000));
 
-  writeFileSync('test-results/cost.json', JSON.stringify(costs, null, 2));
+  // The figures behind docs/cost-per-user.xlsx. SAVE_COSTS=1 replaces them.
+  if (process.env['SAVE_COSTS']) writeFileSync('docs/measured-cost.json', `${JSON.stringify(costs, null, 2)}\n`);
   console.table(costs);
   office.quiet();
 });
