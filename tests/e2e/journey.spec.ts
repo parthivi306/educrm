@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { Office } from './office.ts';
+import { Office, openStudent } from './office.ts';
 
 test('one student, from the enquiry form to enrolled @live', async ({ browser }) => {
   const office = await Office.open(browser);
@@ -24,6 +24,8 @@ test('one student, from the enquiry form to enrolled @live', async ({ browser })
   await test.step('a Hindi speaker with room is offered the student, and accepts', async () => {
     await priya.getByRole('region', { name: 'New for you' }).getByRole('button', { name: /Nitin Verma/ }).click();
     await expect(priya.getByText(/Hindi · 6 of 12 places in use/).first()).toBeVisible();
+    await priya.getByText('Why Priya?').click();
+    await expect(priya.getByText("Sana: doesn't speak Hindi")).toBeVisible();
     await priya.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(student.getByText(/Priya is helping you|काउंसलर: Priya/)).toBeVisible();
   });
@@ -95,6 +97,29 @@ test('one student, from the enquiry form to enrolled @live', async ({ browser })
     const arjun = await office.signIn('Arjun Rao');
     await expect(arjun.getByRole('row', { name: /Enrolled 7/ }).first()).toBeVisible();
     await expect(arjun.locator('main')).not.toContainText('Nitin');
+    // Screens with students carry the name of whoever is looking. Screens without students stay clean.
+    await expect(priya.getByTestId('watermark')).toContainText('Priya Nair');
+    await expect(arjun.getByTestId('watermark')).toHaveCount(0);
+  });
+
+  await test.step('enrolling asks what happens to the other application', async () => {
+    await priya.getByRole('link', { name: 'Today' }).click();
+    await openStudent(priya, 'Aarav Sharma');
+    await priya.getByRole('button', { name: 'Update progress' }).first().click();
+    const dialog = priya.getByRole('dialog');
+    const enrolled = dialog.getByRole('radio', { name: 'Enrolled', exact: true });
+    await dialog.evaluate((d) => Promise.all(d.getAnimations().map((a) => a.finished)));
+    const before = await enrolled.boundingBox();
+    await enrolled.check({ force: true });
+    await expect(dialog.getByRole('group', { name: 'What about Sahyadri Digital University, Online MBA?' })).toBeVisible();
+    // The new question is added below. What is under the pointer stays where it was.
+    expect((await enrolled.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+    await dialog.getByRole('radio', { name: 'University confirmed' }).check({ force: true });
+    await expect(dialog.getByRole('button', { name: 'Save progress' })).toBeDisabled();
+    await dialog.getByRole('radio', { name: /Not pursuing.*Enrolled at Aravali/ }).check({ force: true });
+    await dialog.getByRole('button', { name: 'Save progress' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(priya.getByText('Not pursuing. Enrolled at Aravali Online University').first()).toBeVisible();
   });
   office.quiet();
 });

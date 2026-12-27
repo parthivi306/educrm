@@ -91,6 +91,14 @@ describe('joining two records with one phone number', () => {
     expect((await priya.get('/today')).body.people.filter((p: any) => p.id === older)).toHaveLength(1);
     expect((await record(priya, older)).step.note).toBe('Sooner call');
   });
+  it('a "no calls" on the older record also ends a call planned on the newer one, and keeps the other step', async () => {
+    const { now } = await record(priya, older);
+    await first.post('/permissions', { channel: 'call', allow: false });
+    await priya.post(`/students/${older}/steps`, { kind: 'documents', note: 'Marksheets', dueAt: now + 7_200_000 });
+    await priya.post(`/students/${newer}/steps`, { kind: 'callback', note: 'Sooner call', dueAt: now + 3_600_000 });
+    await same();
+    expect((await record(priya, older)).step).toMatchObject({ kind: 'documents', note: 'Marksheets' });
+  });
   it('a message scheduled on the newer record still goes out, once, to the shared number', async () => {
     const { now } = await record(priya, newer);
     const { body } = await priya.post(`/students/${newer}/messages`, say('', 'whatsapp', { template: 'fee_reminder', sendAt: now + 600_000 }));

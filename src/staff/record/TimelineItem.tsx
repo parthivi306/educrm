@@ -176,7 +176,7 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
       const kind = STEP_KINDS[d.step as StepKind] ?? 'Next step';
       if (d.state === 'done') return { icon: CalendarCheck, tone: 'good', text: <>{who} finished: {strong(kind)}</> };
       if (d.state === 'missed') return { icon: CalendarX, text: <>{strong(`${kind} missed`)}{d.missed > 1 ? ` ${d.missed} times` : ''}. Trying again {dayAndTimeIn(d.dueAt, now)}</> };
-      if (d.state === 'cancelled') return { icon: CalendarX, text: <>{who} cancelled: {kind}</> };
+      if (d.state === 'cancelled') return { icon: CalendarX, text: d.why === 'no_calls' ? <>{strong('The planned call was cancelled')}, because {student} stopped calls</> : <>{who} cancelled: {kind}</> };
       return { icon: CalendarCheck, text: <>Next step: {strong(kind)}, {dayAndTimeIn(d.dueAt, now)}{e.body ? `. ${e.body}` : ''}</> };
     }
     case 'permission': {

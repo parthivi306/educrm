@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS,
+  APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS, isUndecided,
   type ApplicationStage, type Budget, type CloseReason, type CourseId, type Evidence, type Language, type ShareField, type StepKind,
 } from '../../shared/domain.ts';
 import { findContacts } from '../../shared/contacts.ts';
@@ -37,6 +37,11 @@ export function useChange(studentId: string, onDone?: () => void) {
 /** Checked while typing as well as on the server. */
 export const contactWarning = (text: string) => (findContacts(text).length ? 'Remove the phone number, email or payment ID. Contact details are never kept in notes.' : null);
 
+const saidNoCalls = (record: StudentRecord) => record.permissions.call?.allowed === false;
+/** What a new next step starts with. */
+const usualStep = (record: StudentRecord): StepKind => (saidNoCalls(record) ? 'message' : 'callback');
+const stepHint = (record: StudentRecord, kind: StepKind) => (kind === 'callback' && saidNoCalls(record) ? `${firstName(record.student.name)} stopped calls, so the Call button is off. Plan something else, or ask first.` : undefined);
+
 interface DialogProps {
   record: StudentRecord;
   onClose: () => void;
@@ -53,7 +58,7 @@ export function OutcomeDialog({ record, onClose }: DialogProps) {
   const [budget, setBudget] = useState<Budget>((outcome?.budget as Budget) ?? 'unknown');
   const [session, setSession] = useState(outcome?.session ?? SESSIONS[0]!);
   const [summary, setSummary] = useState('');
-  const [kind, setKind] = useState<StepKind>((step?.kind as StepKind) ?? 'callback');
+  const [kind, setKind] = useState<StepKind>(step?.kind ?? usualStep(record));
   const [due, setDue] = useState<number | null>(step && step.due_at > record.now ? step.due_at : (quickTimes(record.now)[1] ?? null));
   const [note, setNote] = useState(step?.note ?? '');
   const { busy, error, change } = useChange(student.id, onClose);
@@ -77,7 +82,7 @@ export function OutcomeDialog({ record, onClose }: DialogProps) {
         </section>
         <section className="space-y-3" aria-label="Next step">
           <h3>What happens next</h3>
-          <Field label="Next step">{(id) => <select id={id} className="field" value={kind} onChange={(e) => setKind(e.target.value as StepKind)}>{entries(STEP_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
+          <Field label="Next step" hint={stepHint(record, kind)}>{(id, by) => <select id={id} aria-describedby={by} className="field" value={kind} onChange={(e) => setKind(e.target.value as StepKind)}>{entries(STEP_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
           <When label="When" value={due} onChange={setDue} now={record.now} />
           <Field label="Note" hint="Optional" error={contactWarning(note)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
         </section>
@@ -90,7 +95,7 @@ export function OutcomeDialog({ record, onClose }: DialogProps) {
 
 export function StepDialog({ record, onClose, again }: DialogProps & { again?: boolean }) {
   const { student, step } = record;
-  const [kind, setKind] = useState<StepKind>(step?.kind ?? 'callback');
+  const [kind, setKind] = useState<StepKind>(step?.kind ?? usualStep(record));
   const [note, setNote] = useState(step?.note ?? '');
   const [due, setDue] = useState<number | null>(!again && step && step.due_at > record.now ? step.due_at : (quickTimes(record.now)[0] ?? null));
   const { busy, error, change } = useChange(student.id, onClose);
@@ -102,7 +107,7 @@ export function StepDialog({ record, onClose, again }: DialogProps & { again?: b
     <Dialog title={again ? `No answer from ${firstName(student.name)}. When will you try again?` : step ? 'Change the next step' : 'Set the next step'} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!due || !!contactWarning(note)} onClick={save}>{again ? 'Save new time' : 'Save next step'}</Button></>}>
       {error && <Notice tone="stop">{error.message}</Notice>}
-      {!again && <Field label="What will happen?">{(id) => <select id={id} className="field" value={kind} onChange={(e) => setKind(e.target.value as StepKind)}>{entries(STEP_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>}
+      {!again && <Field label="What will happen?" hint={stepHint(record, kind)}>{(id, by) => <select id={id} aria-describedby={by} className="field" value={kind} onChange={(e) => setKind(e.target.value as StepKind)}>{entries(STEP_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>}
       <When label="When" value={due} onChange={setDue} now={record.now} />
       {!again && <Field label="Note" hint="Optional" error={contactWarning(note)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
       {again && step && step.missed >= 2 && <Notice tone="due">This will be attempt {step.missed + 2}. Your team lead sees students after three missed attempts, so someone can help.</Notice>}
@@ -201,16 +206,23 @@ export function MoveDialog({ record, application: a, onClose }: DialogProps & { 
   const [stage, setStage] = useState<ApplicationStage>(next ?? a.stage);
   const [evidence, setEvidence] = useState<Evidence | null>(null);
   const [reason, setReason] = useState('');
+  const [rest, setRest] = useState<'keep' | 'drop' | null>(null);
   const { busy, error, change } = useChange(record.student.id, onClose);
   const proof = NEEDS_PROOF.has(stage);
-  const ready = stage !== a.stage && (!proof || evidence) && (stage !== 'dropped' || (reason.trim() && !contactWarning(reason)));
+  // Enrolling somewhere usually settles the rest, but that is for the student and the counsellor to say.
+  const others = stage === 'enrolled' && stage !== a.stage ? record.applications.filter((o) => o.id !== a.id && isUndecided(o.stage)) : [];
+  const ready = stage !== a.stage && (!proof || evidence) && (!others.length || rest) && (stage !== 'dropped' || (reason.trim() && !contactWarning(reason)));
   return (
     <Dialog title={`${a.university}, ${a.title}`} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind={stage === 'dropped' ? 'danger' : 'primary'} busy={busy} disabled={!ready} onClick={() => void change(`/applications/${a.id}/move`, { version: a.version, stage, evidence, reason: stage === 'dropped' ? reason : null }, `${a.university}: ${APPLICATION_STAGE_LABEL[stage]}`)}>Save progress</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind={stage === 'dropped' ? 'danger' : 'primary'} busy={busy} disabled={!ready} onClick={() => void change(`/applications/${a.id}/move`, { version: a.version, stage, evidence, reason: stage === 'dropped' ? reason : null, others: rest ?? 'keep' }, `${a.university}: ${APPLICATION_STAGE_LABEL[stage]}`)}>Save progress</Button></>}>
       {error && <Notice tone="stop">{error.message}</Notice>}
       <Choice label="Where is this application now?" value={stage} onChange={setStage} columns={2}
         options={[...APPLICATION_STAGES, 'dropped' as const].map((s) => ({ value: s, label: APPLICATION_STAGE_LABEL[s], note: s === a.stage ? 'Now' : undefined, disabled: s === 'classes' && a.stage !== 'enrolled' && a.stage !== 'classes' }))} />
       {proof && stage !== a.stage && <Choice label="How do you know?" value={evidence} onChange={setEvidence} options={entries(EVIDENCE).map(([value, label]) => ({ value, label }))} />}
+      {others.length > 0 && (
+        <Choice label={`What about ${others.length === 1 ? `${others[0]!.university}, ${others[0]!.title}` : `the other ${others.length} applications`}?`} value={rest} onChange={setRest} columns={2}
+          options={[{ value: 'keep', label: 'Keep open', note: `${firstName(record.student.name)} has not decided` }, { value: 'drop', label: 'Not pursuing', note: `Enrolled at ${a.university}` }]} />
+      )}
       {stage === 'dropped' && <Field label="Why not?" error={contactWarning(reason)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>}
     </Dialog>
   );

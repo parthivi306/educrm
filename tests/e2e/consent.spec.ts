@@ -8,6 +8,17 @@ test('a student can say no at any time, and it takes effect at once @live', asyn
   const aarav = await office.privatePage(priya, 'hi-IN');
   const words = 'Kal 5 baje baat karte hain.';
 
+  await test.step('a call that was planned ends when the student stops calls', async () => {
+    await priya.getByRole('button', { name: /^Add 5:00/ }).click();
+    await expect(priya.getByRole('complementary', { name: 'About Aarav Sharma' }).getByText('Call back')).toBeVisible();
+    await aarav.getByRole('button', { name: 'मेरी पसंद' }).click();
+    await aarav.getByRole('switch', { name: 'कॉल' }).click();
+    await expect(priya.getByText('The planned call was cancelled, because Aarav stopped calls')).toBeVisible();
+    await priya.getByRole('button', { name: 'Set a next step' }).click();
+    await expect(priya.getByRole('dialog').getByLabel('What will happen?')).toHaveValue('message');
+    await priya.keyboard.press('Escape');
+  });
+
   await test.step('a message already scheduled is stopped when permission is withdrawn', async () => {
     await priya.getByRole('radio', { name: 'WhatsApp' }).click();
     await priya.getByPlaceholder(/Write to Aarav/).fill(words);

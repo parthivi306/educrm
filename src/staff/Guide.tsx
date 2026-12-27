@@ -50,12 +50,12 @@ function Part({ icon, title, open, children }: { icon: ReactNode; title: string;
 
 const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
   counsellor: [
-    { text: 'Open Aarav. All seven channels sit on one line.', to: '/today/HERO', go: 'Open Aarav' },
+    { text: 'Open Aarav. All seven channels sit on one line. Your name and the time lie faintly across the screen, so a photo would show whose screen it was.', to: '/today/HERO', go: 'Open Aarav' },
     { text: 'He asked for a call “kal shaam 5 baje”. Press Add 5:00 pm and it becomes the next step.' },
     { text: 'Press Call, Phone call, then Pick up. Afterwards, record what you agreed.' },
     { text: 'Press Compare and add, tick two programmes and send them. On Aarav’s page, tap “I want this one”. It joins his applications at once.' },
     { text: 'Schedule a WhatsApp message for later. As Aarav, stop WhatsApp under My choices. Move the clock on: the message is blocked and the number is never read.' },
-    { text: 'Bring in somebody new, below. A counsellor has five minutes to accept, or the student moves on.' },
+    { text: 'Bring in somebody new, below. The bar at the top says why you were chosen and who else was considered. After five minutes without Accept, the student moves on.' },
     { text: 'Send the enquiry form twice with one phone number and two names. You decide: same person, or a family sharing a phone.' },
     { text: 'On the page of somebody new, open My choices and press Delete my details. The record closes here at once, and the log keeps only that it happened.' },
   ],

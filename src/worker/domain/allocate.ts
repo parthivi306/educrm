@@ -49,7 +49,7 @@ export function choose(ctx: Ctx, student: StudentRow, options: Preference = {}) 
   }));
   const preferred = options.prefer ? candidates.find((c) => c.id === options.prefer && c.onShift && c.languages.includes(student.language) && c.inUse < c.capacity && !offered.has(c.id)) : undefined;
   const choice = offered.size >= 2 ? { pick: null, summary: 'Offered to two people and not accepted in time', considered: [] } : chooseCounsellor(candidates, student.language, offered);
-  return { pick: preferred ?? choice.pick, summary: preferred ? (options.preferWhy ?? 'Already helps this student') : choice.summary, considered: choice.considered };
+  return { pick: preferred ?? choice.pick, summary: preferred ? (options.preferWhy ?? 'Already helps this student') : choice.summary, considered: preferred ? [] : choice.considered };
 }
 
 /**

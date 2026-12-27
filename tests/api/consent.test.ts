@@ -46,6 +46,46 @@ describe('08 · sharing with one university at a time', () => {
   });
 });
 
+describe('08 · enrolling at one university', () => {
+  beforeAll(office);
+  const enrol = async (id: string, extra = {}) => {
+    const [first] = (await record(priya, id)).applications;
+    return priya.post(`/students/${id}/applications/${first.id}/move`, { version: first.version, stage: 'enrolled', evidence: 'student_said', ...extra });
+  };
+  it('leaves the other applications alone unless the counsellor ends them', async () => {
+    const { id } = await find(priya, 'Aarav Sharma');
+    expect((await enrol(id)).status).toBe(200);
+    expect((await record(priya, id)).applications.map((a: any) => a.stage)).toEqual(['enrolled', 'shortlisted']);
+  });
+  it('ends them with the reason, and takes back a question the student has not answered', async () => {
+    const { id } = await find(priya, 'Aarav Sharma');
+    const [first, second] = (await record(priya, id)).applications;
+    await priya.post(`/students/${id}/applications/${first.id}/move`, { version: first.version, stage: 'submitted', evidence: 'student_said' });
+    await priya.post(`/students/${id}/applications/${second.id}/ask`, { fields: ['name'] });
+    const phone = await hero(id);
+    const [ask] = (await phone.get('/session')).body.sharing;
+    expect(ask).toMatchObject({ university: second.university, state: 'pending' });
+    expect((await enrol(id, { others: 'drop' })).status).toBe(200);
+    const now = await record(priya, id);
+    expect(now.student.stage).toBe('enrolled');
+    expect(now.applications[1]).toMatchObject({ stage: 'dropped', dropReason: `Enrolled at ${first.university}`, share: 'not_asked' });
+    expect((await phone.get('/session')).body.sharing).toEqual([]);
+    expect((await phone.post(`/sharing/${ask.id}`, { agree: true, version: ask.version })).status).toBe(409);
+  });
+  it('shares nothing with a university the student gave up, even after a yes', async () => {
+    const { id } = await find(priya, 'Karan Bedi');
+    const [app] = (await record(priya, id)).applications;
+    await priya.post(`/students/${id}/applications/${app.id}/ask`, { fields: ['name'] });
+    const phone = await hero(id);
+    const [ask] = (await phone.get('/session')).body.sharing;
+    await phone.post(`/sharing/${ask.id}`, { agree: true, version: ask.version });
+    const agreed = (await record(priya, id)).applications[0];
+    expect(agreed.share).toBe('agreed');
+    await priya.post(`/students/${id}/applications/${app.id}/move`, { version: agreed.version, stage: 'dropped', reason: 'Too far away' });
+    expect((await priya.post(`/students/${id}/applications/${app.id}/share`)).body.error.code).toBe('closed');
+  });
+});
+
 describe('08 · the student picks from the programmes that were sent', () => {
   beforeAll(office);
   const sent = (id: string, programmes: string[]) => priya.post(`/students/${id}/programmes`, { clientId: crypto.randomUUID(), programmes });
@@ -74,6 +114,43 @@ describe('08 · the student picks from the programmes that were sent', () => {
     await sent(id, [a.programmeId]);
     await phone.post(`/programmes/${a.programmeId}/pick`);
     expect((await record(priya, id)).applications[0]).toMatchObject({ id: a.id, stage: 'shortlisted', picked: true, dropReason: null });
+  });
+});
+
+describe('09 · a student who stops calls is not called', () => {
+  beforeAll(office);
+  const plan = async (id: string, kind: string) => priya.post(`/students/${id}/steps`, { kind, dueAt: (await record(priya, id)).now + 3_600_000 });
+  it('the planned call ends, the timeline says why, and the counsellor plans something else', async () => {
+    const { id } = await find(priya, 'Rohan Das');
+    await plan(id, 'callback');
+    const phone = await hero(id);
+    await phone.post('/permissions', { channel: 'call', allow: false });
+    const now = await record(priya, id);
+    expect(now.step).toBeNull();
+    expect(now.timeline.slice(-2)).toMatchObject([{ kind: 'permission' }, { kind: 'step', by: 'system', data: { step: 'callback', state: 'cancelled', why: 'no_calls' } }]);
+    expect((await find(priya, 'Rohan Das')).bucket).toBe('none');
+    // A new yes doesn't bring an old promise back.
+    await phone.post('/permissions', { channel: 'call', allow: true });
+    expect((await record(priya, id)).step).toBeNull();
+  });
+  it('another kind of step stays, and so does a call when only WhatsApp is stopped', async () => {
+    const { id } = await find(priya, 'Fatima Sheikh');
+    const phone = await hero(id);
+    await plan(id, 'callback');
+    await phone.post('/permissions', { channel: 'whatsapp', allow: false });
+    expect((await record(priya, id)).step.kind).toBe('callback');
+    await plan(id, 'documents');
+    await phone.post('/permissions', { channel: 'call', allow: false });
+    expect((await record(priya, id)).step.kind).toBe('documents');
+  });
+  it('"call mat karna" does the same once the counsellor confirms it', async () => {
+    const { id } = await find(priya, 'Ishita Roy');
+    await plan(id, 'callback');
+    await (await hero(id)).post('/messages', { clientId: crypto.randomUUID(), text: 'Please call mat karna, chat theek hai' });
+    const { suggestion, step } = await record(priya, id);
+    expect([suggestion.kind, step.kind]).toEqual(['no_calls', 'callback']);
+    await priya.post(`/students/${id}/suggestions/${suggestion.id}`, { accept: true });
+    expect((await record(priya, id)).step).toBeNull();
   });
 });
 

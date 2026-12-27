@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Office, openStudent } from './office.ts';
 
+// Now and then Chrome's own camera process crashes with its made-up camera, also on a page without this app, and
+// Chrome then finds no camera until it is started again. A second try starts it again, and the report says "flaky".
+test.describe.configure({ retries: 1 });
+
 /** Answers the way a browser does while a meeting app holds the camera, or when the microphone is blocked. 'none' ends it. */
 const withhold = (page: Page, what: 'camera' | 'microphone' | 'none') =>
   page.evaluate((held) => {

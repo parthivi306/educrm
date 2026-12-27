@@ -103,6 +103,9 @@ export const APPLICATION_STAGE_LABEL: Record<ApplicationStage, string> = {
   dropped: 'Not pursuing',
 };
 
+/** Neither decided nor given up. */
+export const isUndecided = (stage: ApplicationStage): boolean => stage === 'shortlisted' || stage === 'started' || stage === 'submitted';
+
 /** How we know. A reported outcome always names its source. */
 export const EVIDENCE = {
   student_said: 'Student told us',

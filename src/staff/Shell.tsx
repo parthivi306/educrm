@@ -13,6 +13,7 @@ import { CallProvider } from './lib/calls.tsx';
 import { useSession } from './lib/session.tsx';
 import { Today } from './pages/Today.tsx';
 import { Unattended } from './Unattended.tsx';
+import { Watermark } from './Watermark.tsx';
 
 const Students = lazy(() => import('./pages/Students.tsx'));
 const Team = lazy(() => import('./pages/Team.tsx'));
@@ -23,10 +24,10 @@ const Access = lazy(() => import('./pages/Access.tsx'));
 const Guide = lazy(() => import('./Guide.tsx'));
 
 /** Each role sees only the pages it can use. The server refuses the rest whatever the menu shows. */
-const PAGES: Array<{ path: string; label: string; icon: Icon; action: Action }> = [
-  { path: '/today', label: 'Today', icon: ListChecks, action: 'today.read' },
-  { path: '/team', label: 'Team', icon: UsersThree, action: 'team.read' },
-  { path: '/students', label: 'Students', icon: Student, action: 'student.list' },
+const PAGES: Array<{ path: string; label: string; icon: Icon; action: Action; /** Shows students by name. */ names?: true }> = [
+  { path: '/today', label: 'Today', icon: ListChecks, action: 'today.read', names: true },
+  { path: '/team', label: 'Team', icon: UsersThree, action: 'team.read', names: true },
+  { path: '/students', label: 'Students', icon: Student, action: 'student.list', names: true },
   { path: '/business', label: 'Business', icon: ChartBar, action: 'business.read' },
   { path: '/programmes', label: 'Programmes', icon: GraduationCap, action: 'programme.write' },
   { path: '/access', label: 'Access', icon: IdentificationCard, action: 'device.approve' },
@@ -41,8 +42,9 @@ export function Shell() {
   const [guide, setGuide] = useState(false);
   const openGuide = useCallback(() => setGuide(true), []);
   // Names never go into a page title: titles stay in the browser history. Today sets its own, with the number waiting.
-  const here = pages.find((p) => path.startsWith(`${base}${p.path}`))?.label;
-  useEffect(() => { if (here && here !== 'Today') document.title = `${here} · EduCRM`; }, [here]);
+  const here = pages.find((p) => path.startsWith(`${base}${p.path}`));
+  const title = here?.label;
+  useEffect(() => { if (title && title !== 'Today') document.title = `${title} · EduCRM`; }, [title]);
   const page = (action: Action, node: ReactNode) => (can(me.role, action) ? node : <Empty title="This page belongs to another role">Your role is {ROLE_LABEL[me.role].toLowerCase()}. The server would refuse this too.</Empty>);
   return (
     <CallProvider>
@@ -75,6 +77,7 @@ export function Shell() {
           </div>
         </div>
       </div>
+      {here?.names && <Watermark />}
     </CallProvider>
   );
 }

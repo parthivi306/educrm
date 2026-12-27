@@ -1,7 +1,7 @@
 import type { ApplicationStage, Channel, Language, PermissionChannel, Stage } from '../../shared/domain.ts';
 import { APPLICATION_STAGES, PERMISSION_CHANNELS, STAGES } from '../../shared/domain.ts';
 import { scopeFor, type Action } from '../../shared/policy.ts';
-import type { Actor, Ctx, StaffActor } from '../context.ts';
+import { SYSTEM, type Actor, type Ctx, type StaffActor } from '../context.ts';
 import { Refusal, notAvailable } from '../kit/refusal.ts';
 
 export interface StudentRow {
@@ -162,6 +162,11 @@ export function permissionsOf(ctx: Ctx, studentId: string): Record<PermissionCha
   const rows = ctx.db.all<PermissionRow>('SELECT channel, state, version, changed_at FROM permissions WHERE student_id = ?', studentId);
   return Object.fromEntries(PERMISSION_CHANNELS.map((c) => [c, rows.find((r) => r.channel === c) ?? null])) as Record<PermissionChannel, PermissionRow | null>;
 }
+/** Nobody is reminded to ring a student who said no to calls. The counsellor sees "no next step" and plans something else. */
+export function dropPlannedCall(ctx: Ctx, studentId: string): void {
+  if (ctx.db.run(`UPDATE next_steps SET state = 'cancelled', closed_at = ? WHERE student_id = ? AND state = 'open' AND kind = 'callback'`, ctx.now(), studentId))
+    addEvent(ctx, studentId, { kind: 'step', actor: SYSTEM, data: { step: 'callback', state: 'cancelled', why: 'no_calls' } });
+}
 export function setPermission(ctx: Ctx, actor: Actor, student: StudentRow, channel: PermissionChannel, allow: boolean, source: string, wording: number): void {
   const before = permissionsOf(ctx, student.id)[channel];
   const state = allow ? 'granted' : 'withdrawn';
@@ -173,6 +178,7 @@ export function setPermission(ctx: Ctx, actor: Actor, student: StudentRow, chann
     student.id, channel, state, version, wording, source, ctx.now(),
   );
   addEvent(ctx, student.id, { kind: 'permission', actor, data: { channel, state, version, source } });
+  if (channel === 'call' && !allow) dropPlannedCall(ctx, student.id);
   ctx.audit(actor, 'permission.change', 'done', { target: student.id, detail: { channel, state, version, source } });
   touchStudent(ctx, student);
 }

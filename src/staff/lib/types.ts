@@ -1,3 +1,4 @@
+import type { Considered } from '../../shared/allocation.ts';
 import type { AlertKind, ApplicationStage, Channel, CourseId, Evidence, Language, PermissionChannel, ShareField, SharePermission, Stage, StepKind, Transport } from '../../shared/domain.ts';
 import type { Role } from '../../shared/policy.ts';
 
@@ -35,7 +36,8 @@ export interface StudentRecord {
     source: string; createdAt: number; waitingSince: number | null; version: number; teamId: string; teamLevel: string;
     owner: { id: string; name: string } | null; cover: { id: string; name: string; until: number } | null; accepted: boolean; queueReason: string | null; own: boolean;
   };
-  offer: { state: string; summary: string; expiresAt: number | null } | null;
+  /** The latest offer, and how everybody in the team compared at that moment. */
+  offer: { state: string; summary: string; expiresAt: number | null; considered: Considered[] } | null;
   contacts: { phone: string | null; email: string | null; offered: Array<{ kind: string; masked: string }> };
   permissions: Record<PermissionChannel, { allowed: boolean; at: number } | null>;
   /** The sentence behind the tick box, as it stood that day. Null when somebody only wrote to us. */

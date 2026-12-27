@@ -21,6 +21,7 @@ import { ProgrammesDialog } from './ProgrammesDialog.tsx';
 import { ReassignDialog } from './ReassignDialog.tsx';
 import { DayLine, TimelineItem, channelsIn, dayLabel } from './TimelineItem.tsx';
 import { When } from './When.tsx';
+import { WhyThem } from './WhyThem.tsx';
 
 type Open = 'outcome' | 'programmes' | 'details' | 'note' | 'visit' | 'close' | 'reopen' | 'step' | 'reassign' | null;
 
@@ -175,7 +176,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
 
       {offered && (
         <div className="mb-3 flex flex-wrap items-center gap-3 rounded-md bg-due-tint px-3.5 py-2.5">
-          <div className="min-w-0 flex-1"><b>New for you.</b> <span className="text-ink/85">{record.offer!.summary}.</span> <span className="text-sm text-due">{left > 0 ? `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')} left, then it goes to someone else` : 'Moving to someone else'}</span></div>
+          <div className="min-w-0 flex-1"><b>New for you.</b> <span className="text-ink/85">{record.offer!.summary}.</span> <span className="text-sm text-due">{left > 0 ? `${Math.floor(left / 60_000)}:${String(Math.floor((left % 60_000) / 1000)).padStart(2, '0')} left, then it goes to someone else` : 'Moving to someone else'}</span><WhyThem offer={record.offer!} /></div>
           <Button kind="primary" busy={busy} onClick={() => void change('/accept', {}, `${name} is yours`)}>Accept</Button>
         </div>
       )}

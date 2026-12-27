@@ -9,6 +9,7 @@ import { useSession } from '../lib/session.tsx';
 import type { Application, StudentRecord } from '../lib/types.ts';
 import { AskDialog, MoveDialog, StepDialog, useChange } from './dialogs.tsx';
 import { usePrivateLink } from './link.ts';
+import { WhyThem } from './WhyThem.tsx';
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -68,7 +69,7 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
           <dt className="text-soft">Came from</dt><dd>{sourceName(student.source)}, {fullDate(student.createdAt)}</dd>
           <dt className="text-soft">Interested in</dt><dd>{courseName(student.course)}{student.universityPref ? `. ${student.universityPref}` : ''}</dd>
           <dt className="text-soft">Enquiry by</dt><dd className={student.ledBy === 'unknown' ? 'text-due' : undefined}>{student.ledBy === 'guardian' ? 'A parent or guardian' : student.ledBy === 'self' ? 'The student, 18 or older' : 'Not asked yet. Check they are 18 or older'}</dd>
-          <dt className="text-soft">Counsellor</dt><dd>{student.owner?.name ?? 'Nobody yet'}{student.cover ? `. ${firstName(student.cover.name)} covers until ${dayAndTimeIn(student.cover.until, record.now)}` : ''}</dd>
+          <dt className="text-soft">Counsellor</dt><dd>{student.owner?.name ?? 'Nobody yet'}{student.cover ? `. ${firstName(student.cover.name)} covers until ${dayAndTimeIn(student.cover.until, record.now)}` : ''}{record.offer?.state === 'accepted' && <WhyThem offer={record.offer} />}</dd>
         </dl>
         {record.contacts.offered.length > 0 && <p className="mt-2 rounded-md bg-due-tint px-2.5 py-1.5 text-sm text-due">{firstName(student.name)} typed a new {listed(record.contacts.offered.map((c) => (c.kind === 'phone' ? 'number' : 'email')))} in a message. It is hidden, and unused until they confirm it on the private page.</p>}
       </Section>

@@ -164,9 +164,22 @@ export function Dialog({ title, onClose, children, footer, wide }: { title: Reac
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
-    const node = ref.current;
-    if (node && !node.open) node.showModal();
-    return () => node?.close();
+    const node = ref.current!;
+    if (!node.open) node.showModal();
+    // An answer can add a question below it. The dialog then grows downwards while there is
+    // room, so nothing slides away from under the pointer.
+    let top: number | null = null;
+    const hold = () => { top = node.getBoundingClientRect().top; };
+    const place = () => {
+      const room = innerHeight - node.offsetHeight;
+      node.style.marginTop = top === null ? '' : `${Math.max(0, Math.min(top, Math.max(room / 2, room - innerHeight * 0.04)))}px`;
+    };
+    const centre = () => { top = null; place(); };
+    const size = new ResizeObserver(place);
+    size.observe(node);
+    node.addEventListener('click', hold, true);
+    addEventListener('resize', centre);
+    return () => { size.disconnect(); node.removeEventListener('click', hold, true); removeEventListener('resize', centre); node.close(); };
   }, []);
   return (
     <dialog

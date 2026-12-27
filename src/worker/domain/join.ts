@@ -4,7 +4,7 @@ import { badRequest } from '../kit/refusal.ts';
 import { acceptOffer, allocate } from './allocate.ts';
 import { isGuestName } from './intake.ts';
 import { reopenStudent } from './pipeline.ts';
-import { addEvent, permissionsOf, restage, setPermission, studentById, touchStudent, type StudentRow } from './students.ts';
+import { addEvent, dropPlannedCall, permissionsOf, restage, setPermission, studentById, touchStudent, type StudentRow } from './students.ts';
 
 export interface HeldMessage {
   channel: Extract<Channel, 'whatsapp' | 'sms' | 'email'>;
@@ -46,6 +46,7 @@ function join(ctx: Ctx, actor: StaffActor, from: StudentRow, into: StudentRow): 
   joinPermissions(ctx, actor, from, into);
   joinApplications(ctx, from.id, into.id);
   for (const table of ['events', 'enquiries', 'suggestions', 'next_steps', 'outcomes', 'actions', 'calls', 'alerts']) ctx.db.run(`UPDATE ${table} SET student_id = ? WHERE student_id = ?`, into.id, from.id);
+  if (permissionsOf(ctx, into.id).call?.state === 'withdrawn') dropPlannedCall(ctx, into.id);
   // Still one open next step and one suggestion: the earliest promise, and the latest request.
   ctx.db.run(`UPDATE next_steps SET state = 'replaced', closed_at = ?1 WHERE student_id = ?2 AND state = 'open' AND id <> (SELECT id FROM next_steps WHERE student_id = ?2 AND state = 'open' ORDER BY due_at, id LIMIT 1)`, now, into.id);
   ctx.db.run(`UPDATE suggestions SET state = 'replaced' WHERE student_id = ?1 AND state = 'open' AND id <> (SELECT id FROM suggestions WHERE student_id = ?1 AND state = 'open' ORDER BY event_id DESC LIMIT 1)`, into.id);

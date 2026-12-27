@@ -73,7 +73,10 @@ describe('06 · fair, explained allocation', () => {
     await new Phone(w.id).enquire();
     const s = await find(priya, 'Nitin Verma');
     expect(s.bucket).toBe('offer');
-    expect((await record(priya, s.id)).offer.summary).toBe('Hindi · 6 of 12 places in use · most room');
+    const { offer } = await record(priya, s.id);
+    expect(offer.summary).toBe('Hindi · 6 of 12 places in use · most room');
+    // And why not the others.
+    expect(offer.considered.map((c: any) => [c.id, c.verdict])).toEqual([['kabir', 'busier'], ['priya', 'chosen'], ['sana', 'language']]);
   });
   it('never fills a place twice when enquiries arrive together', async () => {
     await sql(`UPDATE staff SET capacity = 7 WHERE id = 'priya'`);

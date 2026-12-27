@@ -181,7 +181,7 @@ post('/reviews/:id', 'student.identity', z.object({ choice: z.string().max(40) }
 
 post('/students/:id/applications', 'application.write', z.object({ programmeId: z.string().max(40) }), (ctx, a, { id, body }) => ({ id: addApplication(ctx, a, studentFor(ctx, a, 'application.write', id), body.programmeId) }));
 post('/students/:id/applications/:other/move', 'application.write',
-  z.object({ version: z.number().int(), stage: z.enum([...APPLICATION_STAGES, 'dropped']), evidence: oneOf(EVIDENCE).nullable().default(null), reason: z.string().trim().max(200).nullable().default(null) }),
+  z.object({ version: z.number().int(), stage: z.enum([...APPLICATION_STAGES, 'dropped']), evidence: oneOf(EVIDENCE).nullable().default(null), reason: z.string().trim().max(200).nullable().default(null), others: z.enum(['keep', 'drop']).default('keep') }),
   (ctx, a, { id, other, body }) => {
     moveApplication(ctx, a, studentFor(ctx, a, 'application.write', id), other, { ...body, reason: body.reason ? cleanText(ctx, a, body.reason, 200) : null });
     return { ok: true };

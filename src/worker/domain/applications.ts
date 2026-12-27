@@ -1,4 +1,4 @@
-import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, EVIDENCE, SHARE_FIELDS, type ApplicationStage, type Evidence, type ShareField, type SharePermission } from '../../shared/domain.ts';
+import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, EVIDENCE, SHARE_FIELDS, isUndecided, type ApplicationStage, type Evidence, type ShareField, type SharePermission } from '../../shared/domain.ts';
 import type { Actor, Ctx, GuestActor, StaffActor } from '../context.ts';
 import { newId } from '../kit/crypto.ts';
 import { Refusal, badRequest, conflict } from '../kit/refusal.ts';
@@ -77,11 +77,24 @@ export function pickProgramme(ctx: Ctx, actor: GuestActor, student: StudentRow, 
   touchStudent(ctx, student);
 }
 
+interface Progress {
+  stage: ApplicationStage;
+  evidence: Evidence | null;
+  reason: string | null;
+}
+function saveProgress(ctx: Ctx, actor: StaffActor, app: ApplicationRow, { stage, evidence, reason }: Progress): void {
+  // Nobody needs an answer about sharing any more, so the student's page stops asking.
+  const unasked = stage === 'dropped' && app.share_state === 'pending';
+  ctx.db.run('UPDATE applications SET stage = ?, evidence = ?, drop_reason = ?, updated_at = ?, share_state = ?, share_version = ?, version = version + 1 WHERE id = ?',
+    stage, evidence, stage === 'dropped' ? reason : null, ctx.now(), unasked ? 'not_asked' : app.share_state, app.share_version + (unasked ? 1 : 0), app.id);
+  addEvent(ctx, app.student_id, { kind: 'application', actor, data: { applicationId: app.id, university: app.university, title: app.title, from: app.stage, to: stage, evidence: evidence ? EVIDENCE[evidence] : null, reason } });
+}
+
 /**
  * Progress on the university's own portal. It is separate from sharing: a student
  * may apply directly without letting us send anything.
  */
-export function moveApplication(ctx: Ctx, actor: StaffActor, student: StudentRow, id: string, input: { version: number; stage: ApplicationStage; evidence: Evidence | null; reason: string | null }): void {
+export function moveApplication(ctx: Ctx, actor: StaffActor, student: StudentRow, id: string, input: Progress & { version: number; others: 'keep' | 'drop' }): void {
   const app = find(ctx, student, id);
   if (app.version !== input.version) throw conflict('Someone updated this application. Check the latest status, then try again.', 'changed');
   if (app.stage === input.stage) return;
@@ -89,8 +102,11 @@ export function moveApplication(ctx: Ctx, actor: StaffActor, student: StudentRow
   if (needsProof && !input.evidence) throw badRequest('Say how you know, so the figure can be trusted.', 'evidence');
   if (input.stage === 'dropped' && !input.reason?.trim()) throw badRequest('Add a short reason.', 'reason');
   if (input.stage === 'classes' && app.stage !== 'enrolled') throw badRequest('Mark the enrolment first.', 'order');
-  ctx.db.run('UPDATE applications SET stage = ?, evidence = ?, drop_reason = ?, updated_at = ?, version = version + 1 WHERE id = ?', input.stage, input.evidence, input.stage === 'dropped' ? input.reason : null, ctx.now(), id);
-  addEvent(ctx, student.id, { kind: 'application', actor, data: { applicationId: id, university: app.university, title: app.title, from: app.stage, to: input.stage, evidence: input.evidence ? EVIDENCE[input.evidence] : null, reason: input.reason } });
+  saveProgress(ctx, actor, app, input);
+  // The counsellor was just asked about these. Nothing closes by itself.
+  if (input.stage === 'enrolled' && input.others === 'drop')
+    for (const other of applicationsOf(ctx, student.id))
+      if (other.id !== id && isUndecided(other.stage)) saveProgress(ctx, actor, other, { stage: 'dropped', evidence: null, reason: `Enrolled at ${app.university}` });
   restage(ctx, student.id, `${app.university}: ${APPLICATION_STAGE_LABEL[input.stage]}`);
   ctx.audit(actor, 'application.move', 'done', { target: student.id, detail: { applicationId: id, to: input.stage } });
   touchStudent(ctx, student);
@@ -131,6 +147,7 @@ export function decideShare(ctx: Ctx, actor: Actor, student: StudentRow, id: str
 /** The permission is read here, at the moment of sharing, not when the button was drawn. */
 export function shareApplication(ctx: Ctx, actor: StaffActor, student: StudentRow, id: string): { fields: ShareField[] } {
   const app = find(ctx, student, id);
+  if (app.stage === 'dropped') throw conflict('This application is no longer active.', 'closed');
   if (app.share_state !== 'agreed') {
     const refusal = new Refusal(403, 'share_not_agreed', `Not shared. ${firstName(student.name)} has not agreed to share details with ${app.university}.`, { applicationId: id, target: student.id, alert: 'share_block' });
     throw refusal;
