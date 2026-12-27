@@ -136,7 +136,7 @@ CREATE TABLE applications (
 CREATE TABLE actions (
   id TEXT PRIMARY KEY, client_id TEXT UNIQUE, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, channel TEXT NOT NULL, contact_ref TEXT,
   template TEXT, body TEXT NOT NULL, state TEXT NOT NULL, reason TEXT, due_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
-  permission_version INTEGER, transport TEXT, provider_ref TEXT, lookups INTEGER NOT NULL DEFAULT 0, provider_calls INTEGER NOT NULL DEFAULT 0,
+  permission_version INTEGER, log_from INTEGER NOT NULL DEFAULT 0, transport TEXT, provider_ref TEXT, lookups INTEGER NOT NULL DEFAULT 0, provider_calls INTEGER NOT NULL DEFAULT 0,
   sent_at INTEGER, settled_at INTEGER, event_id INTEGER
 ) WITHOUT ROWID;
 CREATE INDEX actions_student ON actions (student_id);
@@ -148,7 +148,6 @@ CREATE TABLE jobs (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, due_at INTEGER NOT NULL, real_time INTEGER NOT NULL DEFAULT 0,
   attempts INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}'
 ) WITHOUT ROWID;
-CREATE INDEX jobs_due ON jobs (due_at);
 CREATE TABLE calls (
   id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, kind TEXT NOT NULL, transport TEXT NOT NULL, state TEXT NOT NULL,
   offer TEXT, answer TEXT, started_at INTEGER NOT NULL, staff_connected INTEGER NOT NULL DEFAULT 0, student_connected INTEGER NOT NULL DEFAULT 0,
@@ -171,14 +170,12 @@ CREATE INDEX guests_student ON guests (student_id);
 CREATE TABLE sim_messages (
   id TEXT PRIMARY KEY, channel TEXT NOT NULL, fingerprint TEXT NOT NULL, direction TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL
 ) WITHOUT ROWID;
-CREATE INDEX sim_fingerprint ON sim_messages (fingerprint, at);
 
 -- Accountability ------------------------------------------------------------
 CREATE TABLE audit (
   seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT, sid TEXT, device_id TEXT, network TEXT,
   action TEXT NOT NULL, target TEXT, decision TEXT NOT NULL, reason TEXT, detail TEXT NOT NULL DEFAULT '{}', chain TEXT NOT NULL
 );
-CREATE INDEX audit_target ON audit (target, seq);
 CREATE TABLE alerts (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, staff_id TEXT, student_id TEXT, device_id TEXT, network TEXT, action_id TEXT, count INTEGER NOT NULL DEFAULT 1,
   first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'open', resolved_by TEXT, resolution TEXT, resolved_at INTEGER

@@ -18,8 +18,8 @@ test('everyday work stays inside its budget of database rows and requests', asyn
     await priya.waitForTimeout(2_300); // Screens settle, and the guide's own figures go stale.
     const requests = office.sent.length;
     const lists = office.sent.filter((r) => r.endsWith('/api/staff/today')).length;
-    await priya.getByRole('button', { name: 'Guide', exact: true }).click();
-    const tools = await (await priya.waitForResponse(/\/api\/demo\/tools$/)).json();
+    const [answer] = await Promise.all([priya.waitForResponse(/\/api\/demo\/tools$/), priya.getByRole('button', { name: 'Guide', exact: true }).click()]);
+    const tools = await answer.json();
     await priya.getByRole('button', { name: 'Close the guide' }).click();
     return { rowsWritten: tools.rowsWritten, rowsRead: tools.rowsRead, requests, lists };
   };
@@ -49,18 +49,18 @@ test('everyday work stays inside its budget of database rows and requests', asyn
     await expect(page.getByRole('region', { name: /timeline/ }).getByText(text)).toBeVisible();
   };
 
-  await measure('Sign in', { rowsWritten: 45, requests: 18 }, async () => {
+  await measure('Sign in', { rowsWritten: 22, requests: 11 }, async () => {
     const neha = await office.signIn('Neha Kapoor');
     await expect(neha.getByRole('heading', { level: 1 })).toBeVisible();
     await neha.close(); // Or her screen would add its own refreshes to everything below.
   });
-  await measure('Open a student', { rowsWritten: 4, requests: 2 }, () => openStudent(priya, 'Aarav Sharma'));
-  await measure('Send a WhatsApp message', { rowsWritten: 52, requests: 6 }, async () => {
+  await measure('Open a student', { rowsWritten: 3, requests: 2 }, () => openStudent(priya, 'Aarav Sharma'));
+  await measure('Send a WhatsApp message', { rowsWritten: 38, requests: 6 }, async () => {
     await priya.getByRole('radio', { name: 'WhatsApp' }).click();
     await write(priya, 'Haan Aarav, fees do hisson mein de sakte hain.');
     await expect(priya.getByText('Delivered').last()).toBeVisible();
   });
-  await measure('A phone call, with what was agreed', { rowsWritten: 62, requests: 18 }, async () => {
+  await measure('A phone call, with what was agreed', { rowsWritten: 56, requests: 18 }, async () => {
     await priya.getByRole('button', { name: 'Call Aarav' }).click();
     await priya.getByRole('menuitem', { name: /Phone call/ }).click();
     const card = priya.getByRole('region', { name: 'Call with Aarav Sharma' });
@@ -76,13 +76,13 @@ test('everyday work stays inside its budget of database rows and requests', asyn
   });
   const aarav = await office.privatePage(priya);
   before = await read();
-  await measure('Receive a message', { rowsWritten: 16, requests: 7 }, async () => {
+  await measure('Receive a message', { rowsWritten: 14, requests: 7 }, async () => {
     await aarav.getByRole('textbox').fill('Theek hai, kal baat karte hain.');
     await aarav.getByRole('textbox').press('Control+Enter');
     await aarav.locator('form button[type=submit]').click().catch(() => undefined);
     await expect(priya.getByRole('region', { name: /timeline/ }).getByText('Theek hai, kal baat karte hain.')).toBeVisible();
   });
-  await measure('Compare programmes, and the student picks one', { rowsWritten: 24, requests: 11 }, async () => {
+  await measure('Compare programmes, and the student picks one', { rowsWritten: 21, requests: 11 }, async () => {
     await priya.getByRole('button', { name: 'Compare and add' }).click();
     const dialog = priya.getByRole('dialog');
     const boxes = dialog.getByRole('checkbox');
@@ -93,14 +93,14 @@ test('everyday work stays inside its budget of database rows and requests', asyn
     await aarav.getByRole('article').last().getByRole('button').click();
     await expect(priya.getByText("Aarav's choice")).toBeVisible();
   });
-  await measure('Ask, agree and share with a university', { rowsWritten: 32, requests: 15 }, async () => {
+  await measure('Ask, agree and share with a university', { rowsWritten: 28, requests: 15 }, async () => {
     await priya.getByRole('button', { name: 'Ask to share' }).last().click();
     await priya.getByRole('button', { name: 'Ask Aarav' }).click();
     await aarav.getByRole('button', { name: /Yes, share|हाँ, भेजें/ }).click();
     await priya.getByRole('button', { name: 'Share now' }).click();
     await expect(priya.getByText(/Received by a test inbox/)).toBeVisible();
   });
-  await measure('A new enquiry, offered and accepted', { rowsWritten: 58, requests: 13 }, async () => {
+  await measure('A new enquiry, offered and accepted', { rowsWritten: 52, requests: 13 }, async () => {
     const form = await office.phone();
     await form.goto(`${office.studentOrigin}/e/${office.id}`);
     await form.getByRole('button', { name: 'Fill it in for me' }).click();
@@ -113,8 +113,7 @@ test('everyday work stays inside its budget of database rows and requests', asyn
     await priya.getByRole('button', { name: 'Accept', exact: true }).click();
     await expect(priya.getByPlaceholder(/Write to/)).toBeVisible();
   });
-  // Not a single request. The one row is the alarm being set again when the workspace wakes for the next reading.
-  await measure('Twenty seconds with the screen open and nothing happening', { rowsWritten: 1, requests: 0 }, () => priya.waitForTimeout(20_000));
+  await measure('Twenty seconds with the screen open and nothing happening', { rowsWritten: 0, requests: 0 }, () => priya.waitForTimeout(20_000));
 
   writeFileSync('test-results/cost.json', JSON.stringify(costs, null, 2));
   console.table(costs);

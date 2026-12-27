@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useLocation } from 'wouter';
 import { LANGUAGES } from '../../shared/domain.ts';
-import { dayAndTimeIn, duration } from '../../shared/time.ts';
+import { clockTime, dayAndTimeIn, duration } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, Field, Menu, Monogram, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { courseName, firstName, plural } from '../../ui/words.ts';
@@ -33,7 +33,7 @@ export default function Team({ id }: { id?: string }) {
   const { api, base, live } = useSession();
   const [, go] = useLocation();
   const now = useOfficeNow();
-  const { data, error, refetch } = useQuery({ queryKey: ['team'], queryFn: () => api.get<TeamView>('/team'), refetchInterval: live === 'live' ? 60_000 : 15_000 });
+  const { data, error, refetch } = useQuery({ queryKey: ['team'], queryFn: () => api.get<TeamView>('/team'), refetchInterval: (query) => (live === 'live' ? Math.max(60_000, query.state.data?.rest ?? 0) : 15_000) });
   const [moving, setMoving] = useState<StuckStudent | null>(null);
   const [away, setAway] = useState<TeamPerson | null>(null);
   const queries = useQueryClient();
@@ -55,7 +55,7 @@ export default function Team({ id }: { id?: string }) {
       <div className="mx-auto grid max-w-[1180px] gap-x-10 gap-y-8 min-[1000px]:grid-cols-[minmax(0,1fr)_380px]">
         <section aria-labelledby="stuck">
           <h1 id="stuck" className="text-xl">{data.stuck.length ? `${plural(data.stuck.length, 'student')} ${data.stuck.length === 1 ? 'needs' : 'need'} you` : 'Nobody is stuck'}</h1>
-          <p className="text-soft">{data.team} team, {plural(data.open, 'open student')}. The most urgent come first.</p>
+          <p className="text-soft">{data.team} team, {plural(data.open, 'open student')}. The most urgent come first.{data.rest > 0 && ` As of ${clockTime(data.now)}.`}</p>
           {data.reviews.length > 0 && <div className="mt-4 max-w-md">{data.reviews.map((r) => <ReviewRow key={r.id} review={r} onAnswered={(student, helps) => helps && go(`${base}/team/${student}`)} />)}</div>}
           {[...orphans].map(([from, theirs]) => (
             <div key={from} className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3">

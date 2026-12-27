@@ -10,9 +10,9 @@ const staffNames = (ctx: Ctx) => new Map(ctx.db.all<{ id: string; name: string }
 
 /**
  * An overview that reads many rows may rest this long before live messages make it read them again.
- * Left open for eight hours it then costs half a million rows at most. A small office never notices.
+ * Left open for eight hours it then costs about a quarter of a million rows at most. A small office never notices.
  */
-export const restAfter = (rows: number) => (rows < 300 ? 0 : Math.min(5 * MINUTE, rows * 60));
+export const restAfter = (rows: number) => (rows < 300 ? 0 : Math.min(15 * MINUTE, rows * 120));
 
 // ── Every view is logged ──────────────────────────────────────────────────────
 

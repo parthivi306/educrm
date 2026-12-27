@@ -58,6 +58,7 @@ export class Ctx {
   private later: Array<() => void | Promise<void>> = [];
   private depth = 0;
   private alarmAt: number | null = null;
+  private jobsChanged = false;
 
   constructor(state: DurableObjectState, env: Env, id: string) {
     this.state = state;
@@ -178,15 +179,22 @@ export class Ctx {
 
   // ── Jobs. A Durable Object has one alarm, so it always points at the earliest job ──
   schedule(kind: string, ref: string, dueAt: number, options: { real?: boolean; data?: Record<string, unknown> } = {}): void {
+    this.jobsChanged = true;
     this.db.insert('jobs', { id: newId('jb'), kind, ref, due_at: Math.ceil(dueAt), real_time: options.real ? 1 : 0, data: JSON.stringify(options.data ?? {}) });
   }
   unschedule(kind: string, ref: string): void {
-    this.db.run('DELETE FROM jobs WHERE kind = ? AND ref = ?', kind, ref);
+    if (this.db.run('DELETE FROM jobs WHERE kind = ? AND ref = ?', kind, ref)) this.jobsChanged = true;
+  }
+  /** Every entry has a number. This is the newest one. */
+  lastEntry(): number {
+    return this.db.one<{ n: number | null }>('SELECT MAX(seq) AS n FROM audit')!.n ?? 0;
   }
   nextJobAt(): number | null {
     return this.db.one<{ at: number | null }>('SELECT MIN(CASE WHEN real_time = 1 THEN due_at ELSE due_at - ? END) AS at FROM jobs', this.clockOffset)?.at ?? null;
   }
   rearm(force = false): void {
+    if (!this.jobsChanged && !force) return;
+    this.jobsChanged = false;
     const next = this.nextJobAt();
     if (next === null || (!force && next === this.alarmAt)) return;
     this.alarmAt = next;
@@ -195,6 +203,10 @@ export class Ctx {
   }
   forgetAlarm(): void {
     this.alarmAt = null;
+  }
+  /** After a restart. The platform keeps the alarm, so it is only set again if it has gone missing. */
+  async checkAlarm(): Promise<void> {
+    if ((await this.state.storage.getAlarm()) === null) this.rearm(true);
   }
 
   // ── Live screens. Sockets carry "something changed", never student data ───

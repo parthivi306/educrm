@@ -69,7 +69,9 @@ export class Workspace extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    const woke = !this.context;
     const ctx = this.open();
+    if (ctx && woke) this.ctx.waitUntil(ctx.checkAlarm());
     if (!ctx) return new Response(JSON.stringify({ error: { code: 'no_workspace', message: 'This workspace has ended or never existed.' } }), { status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     const expires = Number(ctx.meta('expires_at') ?? 0);
     if (ctx.isDemo && expires && Date.now() > expires) {

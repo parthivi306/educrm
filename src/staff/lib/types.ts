@@ -56,9 +56,10 @@ export interface StuckStudent {
   id: string; name: string; course: string; language: Language; stage: Stage; ownerId: string | null; owner: string | null; trouble: Trouble; why: string | null; wait: number; due: number | null; missed: number; version: number; since: number;
 }
 export interface TeamPerson { id: string; name: string; languages: Language[]; capacity: number; inUse: number; onShift: boolean; awayUntil: number | null; waiting: number; overdue: number }
-export interface TeamView { now: number; team: string; stuck: StuckStudent[]; people: TeamPerson[]; reviews: Review[]; open: number }
+/** `rest` is how long a large overview waits before it is read again. Nothing for a small office. */
+export interface TeamView { now: number; rest: number; team: string; stuck: StuckStudent[]; people: TeamPerson[]; reviews: Review[]; open: number }
 export interface BusinessView {
-  now: number; days: number; since: number; enquiries: number; funnel: Array<{ stage: Stage; count: number; left: number }>; sources: Array<{ source: string; line: number[] }>; closes: Array<{ reason: string; count: number }>;
+  now: number; rest: number; days: number; since: number; enquiries: number; funnel: Array<{ stage: Stage; count: number; left: number }>; sources: Array<{ source: string; line: number[] }>; closes: Array<{ reason: string; count: number }>;
   firstReply: { median: number | null; answered: number; unanswered: number }; missed: { overdueNow: number; open: number }; stopped: { consent: number; sharing: number }; teams: Array<{ name: string; open: number; places: number }>;
 }
 export interface Alert {

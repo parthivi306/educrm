@@ -32,7 +32,7 @@ export interface AuditFilter {
 const WALK = 20_000;
 export function auditList(ctx: Ctx, f: AuditFilter) {
   // Entries are numbered without gaps, so the last number is also the count.
-  const total = ctx.db.one<{ n: number | null }>('SELECT MAX(seq) AS n FROM audit')!.n ?? 0;
+  const total = ctx.lastEntry();
   const before = Math.min(f.before ?? total + 1, total + 1);
   const floor = Math.max(0, before - 1 - WALK);
   const rows = ctx.db.all<{ seq: number; at: number; actor_kind: string; actor_id: string | null; name: string | null; network: string | null; action: string; target: string | null; target_name: string | null; decision: string; reason: string | null; detail: string }>(
@@ -69,12 +69,12 @@ export function verifyLog(ctx: Ctx): { ok: boolean; checked: number; brokenAt: n
 
 /** What really happened to one outgoing message, from the server's own counters. */
 export function actionEvidence(ctx: Ctx, id: string) {
-  const a = ctx.db.one<{ id: string; channel: string; state: string; reason: string | null; created_at: number; due_at: number; sent_at: number | null; settled_at: number | null; lookups: number; provider_calls: number; transport: string | null; student_id: string; name: string }>(
+  const a = ctx.db.one<{ id: string; channel: string; state: string; reason: string | null; created_at: number; due_at: number; sent_at: number | null; settled_at: number | null; lookups: number; provider_calls: number; transport: string | null; student_id: string; log_from: number; name: string }>(
     'SELECT a.*, p.name FROM actions a JOIN staff p ON p.id = a.staff_id WHERE a.id = ?', id);
   if (!a) return null;
   return {
     id: a.id, channel: a.channel, state: a.state, reason: a.reason, createdAt: a.created_at, dueAt: a.due_at, sentAt: a.sent_at, settledAt: a.settled_at, contactLookups: a.lookups, providerCalls: a.provider_calls, transport: a.transport, by: a.name, student: studentRef(a.student_id),
-    log: ctx.db.all<{ seq: number; at: number; action: string; decision: string; reason: string | null }>(`SELECT seq, at, action, decision, reason FROM audit WHERE target = ? AND (INSTR(detail, ?) > 0 OR (action = 'permission.change' AND at >= ?)) ORDER BY seq`, a.student_id, a.id, a.created_at),
+    log: ctx.db.all<{ seq: number; at: number; action: string; decision: string; reason: string | null }>(`SELECT seq, at, action, decision, reason FROM audit WHERE seq > ? AND seq <= ? AND target = ? AND (INSTR(detail, ?) > 0 OR action = 'permission.change') ORDER BY seq`, a.log_from, a.log_from + WALK, a.student_id, a.id),
   };
 }
 export const recentStops = (ctx: Ctx) =>

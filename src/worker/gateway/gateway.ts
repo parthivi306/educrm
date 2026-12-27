@@ -97,11 +97,11 @@ export function queueMessage(ctx: Ctx, actor: StaffActor, student: StudentRow, i
   const state: SendState = chat ? 'saved' : 'queued';
   const eventId = addEvent(ctx, student.id, {
     kind: 'message', channel: input.channel, direction: 'out', actor, body, actionId: id, forStudent: chat,
-    data: { state, dueAt: due > now ? due : null, template: input.template },
+    data: { state: chat || due > now ? state : 'sending', dueAt: due > now ? due : null, template: input.template },
   });
   ctx.db.insert('actions', {
     id, client_id: input.clientId, student_id: student.id, staff_id: actor.id, channel: input.channel, contact_ref: contact?.ref ?? null, template: input.template,
-    body, state, due_at: due, created_at: now, permission_version: version, transport: chat ? 'live' : null, event_id: eventId, ...(chat ? { sent_at: now } : {}),
+    body, state, due_at: due, created_at: now, permission_version: version, log_from: ctx.lastEntry(), transport: chat ? 'live' : null, event_id: eventId, ...(chat ? { sent_at: now } : {}),
   });
   if (!chat) ctx.schedule('dispatch', id, due);
   // A link to the private page is no answer to what the student asked.
@@ -113,8 +113,9 @@ export function queueMessage(ctx: Ctx, actor: StaffActor, student: StudentRow, i
 
 // ── The moment of sending ─────────────────────────────────────────────────────
 
-function settle(ctx: Ctx, action: Pick<ActionRow, 'id' | 'event_id' | 'student_id'>, state: SendState, reason: string | null, extra: Record<string, unknown> = {}): void {
-  ctx.db.run('UPDATE actions SET state = ?, reason = ?, settled_at = ? WHERE id = ?', state, reason, ctx.now(), action.id);
+function settle(ctx: Ctx, action: Pick<ActionRow, 'id' | 'event_id' | 'student_id'>, state: SendState, reason: string | null, extra: Record<string, unknown> = {}, ref: string | null = null): void {
+  if (ref) ctx.db.run('UPDATE actions SET state = ?, reason = ?, settled_at = ?, provider_ref = ? WHERE id = ?', state, reason, ctx.now(), ref, action.id);
+  else ctx.db.run('UPDATE actions SET state = ?, reason = ?, settled_at = ? WHERE id = ?', state, reason, ctx.now(), action.id);
   patchEvent(ctx, action.event_id, { state, reason, ...extra });
   // Only the open timeline shows this. The queues stay as they are.
   ctx.touch(`student:${action.student_id}`);
@@ -144,38 +145,48 @@ export function onDispatch(ctx: Ctx, job: Job): void | (() => Promise<void>) {
     if (verdict.code === 'permission_withdrawn') ctx.alert('consent_block', { staffId: action.staff_id, studentId: student.id, actionId: action.id });
     return;
   }
-  ctx.db.run(`UPDATE actions SET state = 'sending', sent_at = ? WHERE id = ?`, ctx.now(), action.id);
-  patchEvent(ctx, action.event_id, { state: 'sending' });
+  let out: Outgoing;
+  try {
+    out = prepare(ctx, action);
+  } catch (error) {
+    console.error('message not prepared', error instanceof Error ? error.message : 'unknown');
+    return settle(ctx, action, 'failed', 'This contact could not be read');
+  }
+  ctx.db.run(`UPDATE actions SET state = 'sending', sent_at = ?, lookups = lookups + 1, provider_calls = provider_calls + 1, transport = ? WHERE id = ?`, ctx.now(), out.provider.transport, action.id);
   ctx.audit(SYSTEM, 'message.dispatch', 'allowed', { target: student.id, detail: { actionId: action.id, channel: action.channel, permissionVersion: permissionsOf(ctx, student.id)[action.channel as PermissionChannel]!.version } });
   // If this object stops mid-send, the job below marks the message unknown. It is never sent twice.
   ctx.schedule('send_lost', action.id, ctx.real() + MINUTE, { real: true });
-  ctx.touch(`student:${student.id}`);
-  return () => handOver(ctx, action);
+  return () => handOver(ctx, action, out);
 }
 
-/** The only place where a phone number or email is decrypted for sending. */
-function destination(ctx: Ctx, action: ActionRow): string {
-  const row = ctx.db.one<{ sealed: string }>('SELECT sealed FROM contacts WHERE ref = ?', action.contact_ref)!;
-  ctx.db.run('UPDATE actions SET lookups = lookups + 1 WHERE id = ?', action.id);
-  return ctx.keys.open(row.sealed, action.contact_ref!);
+interface Outgoing {
+  to: string;
+  text: string;
+  provider: ReturnType<typeof providerFor>;
+}
+/**
+ * The only place where a phone number or email is decrypted for sending. It runs in the
+ * same transaction as the permission check, so nothing can change between the two.
+ */
+function prepare(ctx: Ctx, action: ActionRow): Outgoing {
+  const { sealed } = ctx.db.one<{ sealed: string }>('SELECT sealed FROM contacts WHERE ref = ?', action.contact_ref)!;
+  const to = ctx.keys.open(sealed, action.contact_ref!);
+  // A private link is created here, so it exists only in the message to the student.
+  const text = action.body.includes('{link}') ? action.body.replace('{link}', invite(ctx, action.student_id, action.staff_id)) : action.body;
+  return { to, text, provider: providerFor(ctx.env, action.channel, to) };
 }
 
-async function handOver(ctx: Ctx, action: ActionRow): Promise<void> {
-  const { to, provider, text } = ctx.commit(() => {
-    const to = destination(ctx, action);
-    const provider = providerFor(ctx.env, action.channel, to);
-    ctx.db.run('UPDATE actions SET provider_calls = provider_calls + 1, transport = ? WHERE id = ?', provider.transport, action.id);
-    // A private link is created here, so it exists only in the message to the student.
-    const text = action.body.includes('{link}') ? action.body.replace('{link}', invite(ctx, action.student_id, action.staff_id)) : action.body;
-    return { to, provider, text };
-  });
+async function handOver(ctx: Ctx, action: ActionRow, { to, text, provider }: Outgoing): Promise<void> {
   const result: SendResult = await provider.send(ctx, { actionId: action.id, channel: action.channel, to, subject: 'Your enquiry with EduCRM', text });
   ctx.commit(() => {
     ctx.unschedule('send_lost', action.id);
-    if ('ref' in result && result.ref) ctx.db.run('UPDATE actions SET provider_ref = ? WHERE id = ?', result.ref, action.id);
+    const ref = 'ref' in result ? (result.ref ?? null) : null;
     // A fast callback may already have confirmed delivery.
-    if (ctx.db.one<{ state: string }>('SELECT state FROM actions WHERE id = ?', action.id)?.state !== 'sending') return;
-    settle(ctx, action, result.state, result.state === 'accepted' ? null : result.reason, { transport: provider.transport });
+    if (ctx.db.one<{ state: string }>('SELECT state FROM actions WHERE id = ?', action.id)?.state !== 'sending') {
+      if (ref) ctx.db.run('UPDATE actions SET provider_ref = ? WHERE id = ?', ref, action.id);
+      return;
+    }
+    settle(ctx, action, result.state, result.state === 'accepted' ? null : result.reason, { transport: provider.transport }, ref);
     ctx.audit({ kind: 'provider', id: provider.name }, 'message.handover', 'done', { target: action.student_id, detail: { actionId: action.id, result: result.state } });
   });
 }
