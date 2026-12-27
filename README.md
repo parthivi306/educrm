@@ -4,7 +4,7 @@
 
 Built for TAWG Creatology's problem in the NOVA '26 AI Hackathon, IIM Bangalore.
 
-![A counsellor's screen: today's students on the left, one student's timeline in the middle, next step and applications on the right](docs/images/record.jpg)
+![A counsellor's screen: today's students on the left, one student's timeline with all seven channels in the middle, and "Aarav at a glance" with the next step on the right](docs/images/record.jpg)
 
 [Security note](docs/SECURITY.md) ([PDF](docs/security-note.pdf)) · [Cost per seat](docs/COST.md) ([Excel](docs/cost-per-user.xlsx)) · [Architecture](#architecture) · [Why these technologies](#why-these-technologies)
 
@@ -25,15 +25,18 @@ Open http://localhost:8787 and choose a role, or press **Open a test workspace**
 
 You play everybody. The strip at the top switches between counsellor, team lead, manager, IT approver and student, each in a tab of its own. Every role also has its own list under **Guide**. The shortest tour:
 
-1. Choose **Counsellor**. You are Priya. Open Aarav: calls, WhatsApp, SMS, email, chat, video and a walk-in sit on one line.
-2. He wrote "Kal shaam 5 baje call karna". Press **Add 5:00 pm** and it becomes the next step.
-3. Press **Call**, **Voice call in the browser**. Aarav's page opens in a second window and rings. Answer it, then chat, and send him a comparison. He taps "I want this one" and it joins his applications.
-4. Switch to **Team lead**. **Enquiries** says who got each new student and why, **Pipeline** shows the whole team by stage.
-5. Switch to **Manager**. Under **People**, a new counsellor's account waits for your yes. Approve or refuse it. Stop Priya's access, and her screen closes at once. Give it back before you go on.
-6. Back as Priya, schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
-7. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. The manager sees the alerts under **Security**.
-8. Open the same workspace in another browser. The right password gets you nothing until IT has approved that browser by its number. The button under the number exists only in test workspaces.
-9. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
+1. Choose **Counsellor**. Access is denied, because IT doesn't know this browser yet. Press **Open the IT approver's page**, press **Approve** and paste the number. The first tab opens by itself, and you are Priya.
+2. Open Aarav: calls, WhatsApp, SMS, email, chat, video and a walk-in sit on one line. **Aarav at a glance** sums up what was recorded, and each underlined fact leads to where it came from.
+3. He wrote "Kal shaam 5 baje call karna". Press **Add 5:00 pm**. Another step is planned already, so you see both and decide.
+4. Press **Call**, **Voice call in the browser**. Aarav's page opens in a second window and rings. Answer it, then chat, and send him a comparison. He taps "I want this one" and it joins his applications.
+5. Switch to **Team lead**. **Enquiries** says who got each new student and why, **Pipeline** shows the whole team by stage.
+6. Switch to **Manager**. Under **People**, a new counsellor's account waits for your yes. Approve or refuse it. Stop Priya's access, and her screen closes at once. Give it back before you go on.
+7. Back as Priya, schedule a WhatsApp message. As Aarav, switch WhatsApp off. Move the office clock on: the message is stopped and his number is never read.
+8. **Guide**, **Try to break in**: eight real attacks on the real server, all refused. The manager sees the alerts under **Security**.
+9. Open the same workspace in another browser. The right password gets you nothing: that browser is refused too, until IT approves it by its number.
+10. To finish, open **My choices** on Aarav's page and press **Delete my details**. His record closes on Priya's screen at once, and the log keeps only that it happened.
+
+The computer that opens a test workspace also gets the IT approver's own key, so that one person can play both sides. No other browser gets it, and a real office has nothing like it.
 
 <p>
   <a href="docs/images/pipeline.jpg"><img src="docs/images/pipeline.jpg" height="150" alt="The team lead's pipeline: five columns from New to Enrolled, with whoever waits longest on top"></a>
@@ -51,9 +54,9 @@ You play everybody. The strip at the top switches between counsellor, team lead,
 
 | The brief | In the product |
 |---|---|
-| Only office devices on the office network | Each browser signs every request with a key that can't be copied out, and must be on an approved network. IT approves browsers under Access. |
+| Only office devices on the office network | Each browser signs every request with a key that can't be copied out, and must be on an approved network. Anything else sees an access-denied page, and IT and the manager get an alert. Only IT approves a browser. |
 | Contacts masked, export blocked, every view logged | No role can see a number or export a list. Security shows every view, in a log that can't be changed unnoticed. Screens with students faintly show who is signed in and when. |
-| One CRM for calls, WhatsApp, SMS, email, chat, video and walk-ins | One timeline per student, and one gateway for everything that goes out or comes in. |
+| One CRM for calls, WhatsApp, SMS, email, chat, video and walk-ins | One timeline per student, and one gateway for everything that goes out or comes in. "At a glance" sums up the student from recorded facts only, so that a colleague can take over. |
 | Lead capture and allocation | Our enquiry form, the form already on the office's own website, a front-desk form, and first messages from unknown numbers. Each lead is offered to one counsellor by language, course and room, and moves on after five minutes. Under Enquiries the team lead reads who got each one, why, and how fast. |
 | Counselling pipeline | A board from New, Contacted, Counselled and Applying to Enrolled. Nobody drags a card: a stage changes only on evidence, such as a real reply. |
 | Role-based views | Counsellors see their own students, leads their team, managers only counts and references, IT only browsers and accounts. One table decides on the server, and People shows it. |
