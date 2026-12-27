@@ -8,9 +8,9 @@ const live = process.env['BASE_URL'];
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  // Each test opens a workspace of its own, so they run side by side.
+  // Each test opens a workspace of its own, so they run side by side. Three also fit on a laptop that has other things open.
   fullyParallel: true,
-  workers: 4,
+  workers: 3,
   // The longest one looks at every page in three sizes and takes over a minute in Firefox.
   timeout: 240_000,
   expect: { timeout: live ? 15_000 : 8_000 },
