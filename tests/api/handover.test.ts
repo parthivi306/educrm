@@ -87,13 +87,24 @@ describe('11 · scheduling and unknown results', () => {
     const cold = await find(priya, 'Karan Bedi');
     expect((await priya.post(`/students/${cold.id}/messages`, say('free text', 'whatsapp'))).body.error.code).toBe('template_needed');
   });
-  it('turns "kal shaam 5 baje" into a next step only after Priya accepts', async () => {
+  it('turns "kal shaam 5 baje" into a next step only after Priya accepts, and names what gives way', async () => {
     const { id } = await find(priya, 'Aarav Sharma');
     const r = await record(priya, id);
     expect(r.suggestion).toMatchObject({ kind: 'callback', withWhom: 'father', phrase: 'Kal shaam 5 baje call karna, papa bhi honge' });
     expect(r.step.note).toBe('Finish the Aravali form together');
-    await priya.post(`/students/${id}/suggestions/${r.suggestion.id}`, { accept: true });
-    expect((await record(priya, id)).step).toMatchObject({ kind: 'callback', note: 'With father', due_at: r.suggestion.at });
+    const add = (more: object) => priya.post(`/students/${id}/suggestions/${r.suggestion.id}`, { accept: true, ...more });
+    // One click must not push out a promise, and neither may an answer about a step that is gone.
+    expect((await add({})).body.error.code).toBe('step_planned');
+    expect((await add({ replaces: 'ns_another' })).body.error.code).toBe('step_changed');
+    expect((await record(priya, id)).step).toEqual(r.step);
+    await add({ replaces: r.step.id });
+    const after = await record(priya, id);
+    expect(after.step).toMatchObject({ kind: 'callback', note: 'With father', due_at: r.suggestion.at });
+    // Both stay on the timeline.
+    expect(after.timeline.at(-1).data.was).toEqual({ step: r.step.kind, dueAt: r.step.due_at, note: r.step.note });
+    // The same holds for a step set by hand from a screen that is out of date.
+    const late = await priya.post(`/students/${id}/steps`, { kind: 'message', dueAt: after.now + 3_600_000, replaces: r.step.id });
+    expect([late.status, late.body.error.code]).toEqual([409, 'step_changed']);
   });
 });
 

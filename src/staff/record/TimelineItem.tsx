@@ -36,7 +36,7 @@ export function TimelineItem({ event: e, student, now, last, tools }: Props) {
   const TalkIcon = e.channel ? CHANNEL_ICON[e.channel] : NotePencil;
   const fromStudent = e.direction === 'in' && e.by !== 'staff';
   return (
-    <li className="group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3" data-kind={e.kind} data-channel={e.channel ?? undefined}>
+    <li id={`event-${e.id}`} tabIndex={-1} className="group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 rounded-md" data-kind={e.kind} data-channel={e.channel ?? undefined}>
       {!last && <span className="absolute top-3 -bottom-2 left-[15.5px] w-px bg-edge" aria-hidden />}
       {talk ? (
         <>
@@ -66,6 +66,42 @@ export function TimelineItem({ event: e, student, now, last, tools }: Props) {
           </>
         )
       )}
+    </li>
+  );
+}
+
+/** Choices made one after the other on the same day read as one entry. */
+export function rowsOf(events: TimelineEvent[], now: number): TimelineEvent[][] {
+  const rows: TimelineEvent[][] = [];
+  for (const e of events) {
+    const last = rows.at(-1)?.[0];
+    if (last?.kind === 'permission' && e.kind === 'permission' && dayLabel(last.at, now) === dayLabel(e.at, now)) rows.at(-1)!.push(e);
+    else rows.push([e]);
+  }
+  return rows;
+}
+/** What holds after the last choice, in one row. Every single choice stays inside it, with its time and how it was made. */
+export function ChoicesItem({ events, student, now, last }: Omit<Props, 'event' | 'tools'> & { events: TimelineEvent[] }) {
+  const after = new Map(events.map((e) => [e.data.channel as PermissionChannel, e.data.state as string]));
+  const channels = (stopped: boolean) => listed([...after].filter(([, state]) => (state === 'withdrawn') === stopped).map(([c]) => channelWord(c) ?? c));
+  const [allowed, stopped] = [channels(false), channels(true)];
+  const Shield = stopped ? ShieldSlash : ShieldCheck;
+  return (
+    <li className="group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3" data-kind="choices">
+      {!last && <span className="absolute top-3 -bottom-2 left-[15.5px] w-px bg-edge" aria-hidden />}
+      <span className="relative z-10 flex h-6 items-center justify-center" aria-hidden><span className={cx('flex size-6 items-center justify-center rounded-full bg-paper', stopped ? 'text-stop' : 'text-leaf')}><Shield size={15} weight="fill" /></span></span>
+      <div className="min-w-0 pb-3 text-sm leading-6 text-soft">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0">{student} {allowed && <span className="font-[560] text-ink">allowed {allowed}</span>}{allowed && stopped && ' and '}{stopped && <span className="font-[560] text-ink">stopped {stopped}</span>}</div>
+          <time className="ml-auto whitespace-nowrap" dateTime={new Date(events.at(-1)!.at).toISOString()}>{clockTime(events.at(-1)!.at)}</time>
+        </div>
+        <details>
+          <summary className="w-fit text-leaf">{events.length === 2 ? 'Both' : `All ${events.length}`} choices, one by one</summary>
+          <ol className="mt-1 space-y-0.5 border-l-2 border-line pl-3">
+            {events.map((e) => <li key={e.id} className="flex items-start gap-2"><div className="min-w-0">{describe(e, student, now).text}</div><time className="ml-auto whitespace-nowrap" dateTime={new Date(e.at).toISOString()}>{clockTime(e.at)}</time></li>)}
+          </ol>
+        </details>
+      </div>
     </li>
   );
 }
@@ -177,7 +213,10 @@ function describe(e: TimelineEvent, student: string, now: number): { icon: Icon;
       if (d.state === 'done') return { icon: CalendarCheck, tone: 'good', text: <>{who} finished: {strong(kind)}</> };
       if (d.state === 'missed') return { icon: CalendarX, text: <>{strong(`${kind} missed`)}{d.missed > 1 ? ` ${d.missed} times` : ''}. Trying again {dayAndTimeIn(d.dueAt, now)}</> };
       if (d.state === 'cancelled') return { icon: CalendarX, text: d.why === 'no_calls' ? <>{strong('The planned call was cancelled')}, because {student} stopped calls</> : <>{who} cancelled: {kind}</> };
-      return { icon: CalendarCheck, text: <>Next step: {strong(kind)}, {dayAndTimeIn(d.dueAt, now)}{e.body ? `. ${e.body}` : ''}</> };
+      return {
+        icon: CalendarCheck, text: <>Next step: {strong(kind)}, {dayAndTimeIn(d.dueAt, now)}{e.body ? `. ${e.body}` : ''}</>,
+        ...(d.was ? { more: <span className="text-soft">Replaced {STEP_KINDS[d.was.step as StepKind] ?? 'the next step'}, {dayAndTimeIn(d.was.dueAt, now)}{d.was.note ? `. ${d.was.note}` : ''}</span> } : {}),
+      };
     }
     case 'permission': {
       const channel = channelWord(d.channel as PermissionChannel) ?? d.channel;

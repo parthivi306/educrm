@@ -70,15 +70,39 @@ describe('01 · office gate', () => {
     expect(out.text).not.toContain('Aarav');
     expect(await alerts()).toContain('network_mismatch');
   });
-  it('lets the reviewer of a test workspace approve the second address of a line, and only that one', async () => {
+  it('shows IT the address that was refused, and opens it only when IT says yes', async () => {
     // Providers move a connection between its IPv4 and its IPv6 address, sometimes in the middle of a page.
     const second = '2001:db8:1:2::7';
     const from = async (ip: string) => (await priya.send('GET', '/api/staff/today', undefined, { ip })).status;
+    const asked = async () => (await w.it.get('/access')).body.networks.filter((n: any) => n.status === 'asked').map((n: any) => n.cidr);
+    expect(await from(second)).toBe(403);
     expect(await from(second)).toBe(403);
     expect((await w.office.send('GET', '/api/demo/tools', undefined, { ip: second })).body.error.code).toBe('network');
-    expect((await w.office.send('POST', '/api/demo/approve', { what: 'network' }, { ip: second })).body.network).toMatchObject({ approved: true });
+    expect(await asked()).toContain('2001:db8:1:2::/64');
+    expect(new Set(await asked()).size).toBe((await asked()).length);
+    // The counsellor's computer can't open the way for itself.
+    expect((await w.office.send('POST', '/api/demo/setup', { opener: 'a guess' }, { ip: second })).body.error.code).toBe('only_it');
+    expect(await from(second)).toBe(403);
+    expect((await w.it.post('/networks', { officeId: 'gurugram', label: 'Second address', cidr: '2001:db8:1:2::/64', checked: true })).status).toBe(200);
     expect([await from(second), await from('2001:db8:1:2:aaaa::1'), await from(priya.ip)]).toEqual([200, 200, 200]);
     expect([await from('2001:db8:1:3::7'), await from('198.51.100.99')]).toEqual([403, 403]);
+    expect(await asked()).not.toContain('2001:db8:1:2::/64');
+    // Turned down by IT, it does not come back a second later.
+    const no = (await w.it.get('/access')).body.networks.find((n: any) => n.cidr === '198.51.100.99/32' && n.status === 'asked');
+    expect((await w.it.post(`/networks/${no.id}/remove`)).status).toBe(200);
+    expect(await from('198.51.100.99')).toBe(403);
+    expect(await asked()).not.toContain('198.51.100.99/32');
+  });
+  it('gives IT’s own computer in a test workspace its second address too, and nobody else', async () => {
+    const other = await newWorkspace();
+    const second = '2001:db8:7:7::1';
+    const today = async () => (await other.it.send('GET', '/api/staff/access', undefined, { ip: second })).status;
+    expect(await today()).toBe(403);
+    const stranger = await new Browser(other.id).register();
+    expect((await stranger.send('POST', '/api/demo/setup', { opener: '' }, { ip: second })).status).toBe(403);
+    expect(await today()).toBe(403);
+    expect((await other.it.as().send('POST', '/api/demo/setup', { opener: other.opener }, { ip: second })).body.network.approved).toBe(true);
+    expect(await today()).toBe(200);
   });
   it('refuses a missing network address instead of guessing', async () => {
     const out = await priya.send('GET', '/api/staff/today', undefined, { headers: { 'cf-connecting-ip': 'garbage' } });
@@ -231,6 +255,11 @@ describe('03 · privacy', () => {
     for (let i = 0; i < 44; i++) if ((await p.get(`/students/${i % 2 ? a : b}`)).status === 429) refused++;
     // The 41st and 43rd are new records. The 42nd and 44th refresh the one already on screen.
     expect(refused).toBe(2);
+    // It is the person who is counted. Signing in again does not start a new count, and the manager is told.
+    const again = await other.office.as().signIn('priya', other.password);
+    expect((await again.get(`/students/${a}`)).body.error.code).toBe('slow_down');
+    const boss = await other.office.as().signIn('arjun', other.password);
+    expect((await boss.get('/alerts')).body.alerts.find((x: any) => x.kind === 'rapid_viewing')).toMatchObject({ staff: 'Priya Nair', open: true });
   });
 });
 
@@ -240,13 +269,14 @@ describe('10 · revoking access', () => {
     const p = await other.office.as().signIn('priya', other.password);
     // The manager works from a second approved browser.
     const desk = await new Browser(other.id).register();
-    await desk.approve();
+    await desk.approvedBy(other.it);
     const boss = await desk.as().signIn('arjun', other.password);
     expect((await p.get('/today')).status).toBe(200);
     expect((await boss.post(`/devices/${p.device}/revoke`, { why: 'Laptop reported lost' })).status).toBe(200);
     expect((await p.get('/today')).body.error.code).toBe('browser_revoked');
     expect((await other.office.send('POST', '/api/open/signin', { login: 'priya', password: other.password })).body.error.code).toBe('browser_revoked');
-    expect((await other.office.send('POST', '/api/demo/approve', { what: 'browser' })).status).toBe(403);
+    // Not even the key that sets up a test workspace brings it back.
+    expect((await other.office.send('POST', '/api/demo/setup', { opener: other.opener })).body.error.code).toBe('browser_revoked');
   });
   it('ends a session when the account is switched off', async () => {
     const other = await newWorkspace();
@@ -254,6 +284,54 @@ describe('10 · revoking access', () => {
     const it = await other.office.as().signIn('rahul', other.password);
     expect((await it.post('/people/kabir/stop', { why: 'Left the company' })).status).toBe(200);
     expect((await p.get('/today')).status).toBeGreaterThanOrEqual(401);
+  });
+});
+
+describe('a computer nobody has registered', () => {
+  const story = async () => ({ alerts: (await manager.get('/alerts')).body.alerts, log: (await manager.get('/audit')).body.rows });
+  it('gets a number and nothing else, and the manager sees who knocked', async () => {
+    const b = await new Browser(w.id).register();
+    const seen = await b.send('GET', '/api/open/browser');
+    expect(seen.body.browser).toMatchObject({ status: 'pending', confirm: expect.stringMatching(/^\d{6}$/) });
+    expect(seen.body.network.approved).toBe(false);
+    for (const path of ['/api/demo/tools', '/api/staff/today']) expect((await b.send('GET', path)).status).toBeGreaterThanOrEqual(401);
+    const { alerts, log } = await story();
+    expect(alerts.find((a: any) => a.deviceId === b.device)).toMatchObject({ kind: 'unknown_browser', open: true, count: 1 });
+    expect(log.find((r: any) => r.action === 'browser.register')).toMatchObject({ decision: 'refused', reason: 'browser_not_registered' });
+  });
+  it('can’t approve itself, whatever it sends', async () => {
+    const b = await new Browser(w.id).register();
+    expect((await b.send('POST', '/api/demo/approve', { what: 'browser' })).status).toBe(404);
+    for (const opener of ['', 'a guess', w.password]) expect((await b.send('POST', '/api/demo/setup', { opener })).body.error.code).toBe('only_it');
+    expect((await b.send('GET', '/api/open/browser')).body.browser.status).toBe('pending');
+    expect((await story()).log.find((r: any) => r.action === 'browser.approve')).toMatchObject({ decision: 'refused', reason: 'only_it' });
+  });
+  it('is settled in the alert once IT has decided, either way', async () => {
+    const yes = await (await new Browser(w.id).register()).approvedBy(w.it);
+    const no = await new Browser(w.id).register();
+    await w.it.post(`/devices/${no.device}/revoke`, { why: 'Not one of ours' });
+    const { alerts } = await story();
+    expect(alerts.find((a: any) => a.deviceId === yes.device)).toMatchObject({ open: false, resolution: 'Registered as TEST-01', resolver: 'Rahul Verma' });
+    expect(alerts.find((a: any) => a.deviceId === no.device)).toMatchObject({ open: false, resolution: 'Refused: Not one of ours' });
+  });
+  it('is IT’s own only for IT. Nobody else signs in there', async () => {
+    const { body } = await w.it.as().send('POST', '/api/open/signin', { login: 'priya', password: w.password });
+    expect(body.error.code).toBe('browser_not_yours');
+  });
+});
+
+describe('a page of another role', () => {
+  it('is refused by the server, written down, and reported to the manager', async () => {
+    const neha = await w.office.as().signIn('neha', w.password);
+    for (const [who, path, action] of [[priya, '/business', 'business.read'], [neha, '/audit', 'audit.read'], [w.it, '/people', 'people.read']] as const) {
+      const out = await who.get(path);
+      expect([out.status, out.body.error.code]).toEqual([403, 'not_allowed']);
+      expect((await manager.get('/audit')).body.rows.find((r: any) => r.action === action && r.decision === 'refused')).toBeTruthy();
+    }
+    const mine = (await manager.get('/alerts')).body.alerts.filter((a: any) => a.kind === 'wrong_role');
+    expect(mine.map((a: any) => a.staff).sort()).toEqual(expect.arrayContaining(['Neha Kapoor', 'Priya Nair', 'Rahul Verma']));
+    await priya.get(`/students/${aarav}/contact`);
+    expect((await manager.get('/alerts')).body.alerts.find((a: any) => a.kind === 'contact_reveal')).toMatchObject({ staff: 'Priya Nair', open: true });
   });
 });
 

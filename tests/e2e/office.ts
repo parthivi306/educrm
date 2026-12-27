@@ -22,12 +22,24 @@ export function listen(page: Page, who: string, { noise, sent }: { noise: string
 /** The address of somebody who is signed in. */
 export const INSIDE = /\/w\/[^/]+\/[^/?]+/;
 
-/** A test workspace with one approved browser. People sign in to it, each in a tab of their own. */
+/** IT reads the number off the refused screen and approves it under Access, with the number typed in. */
+export async function approveAsIt(it: Page, number: string): Promise<void> {
+  await it.getByRole('button', { name: 'Approve', exact: true }).first().click();
+  const dialog = it.getByRole('dialog');
+  await dialog.getByLabel('Number on their screen').fill(number);
+  await dialog.getByRole('button', { name: 'Approve browser' }).click();
+  await expect(dialog).toBeHidden();
+}
+export const numberOn = async (page: Page) => (await page.getByLabel(/^Number( \d){6}$/).innerText()).trim();
+
+/** A test workspace where IT has approved the computer that everybody else sits at. People sign in to it, each in a tab of their own. */
 export class Office {
   noise: string[] = [];
   /** Every call to the server, from staff and students together. */
   sent: string[] = [];
   private spare: Page | null;
+  /** The tab in which Rahul from IT approved this computer. */
+  it!: Page;
   private constructor(private browser: Browser, readonly context: BrowserContext, first: Page, readonly door: string, readonly studentOrigin: string) {
     this.spare = first;
   }
@@ -56,15 +68,24 @@ export class Office {
     await page.getByRole('button', { name: button }).click();
     await page.waitForURL(/\/w\/[^/]+$/);
     const door = page.url().replace(/\?.*/, '');
-    await page.getByRole('button', { name: 'Approve as the IT approver' }).click();
-    await page.getByRole('button', { name: 'Approve this connection' }).click();
     const { studentOrigin } = await (await page.request.get('/api/config')).json();
     const office = new Office(browser, context, page, door, studentOrigin);
     listen(page, 'staff', office);
+    // Rahul's own computer was set up together with the workspace, so his card opens at once.
+    if (String(button).includes('IT')) return { office, page: (office.it = page) };
+    await expect(page.getByRole('heading', { name: 'This browser isn’t registered with the office' })).toBeVisible();
+    const number = await numberOn(page);
+    const [it] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Open the IT approver’s page' }).click()]);
+    listen(it, 'Rahul Verma', office);
+    await approveAsIt(it, number);
+    office.it = it;
+    await page.bringToFront();
     return { office, page };
   }
 
   async signIn(name: string): Promise<Page> {
+    // Rahul is at his own computer already.
+    if (name === 'Rahul Verma') return this.it.reload().then(() => this.it);
     const page = this.spare ?? (await this.context.newPage());
     if (!this.spare) {
       listen(page, name, this);

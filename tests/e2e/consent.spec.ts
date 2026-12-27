@@ -9,14 +9,33 @@ test('a student can say no at any time, and it takes effect at once @live', asyn
   const words = 'Kal 5 baje baat karte hain.';
 
   await test.step('a call that was planned ends when the student stops calls', async () => {
+    const about = priya.getByRole('complementary', { name: 'About Aarav Sharma' });
+    const asked = priya.getByRole('dialog', { name: 'Replace what is already planned?' });
+    // Something is planned already, so one click never pushes it out.
     await priya.getByRole('button', { name: /^Add 5:00/ }).click();
-    await expect(priya.getByRole('complementary', { name: 'About Aarav Sharma' }).getByText('Call back')).toBeVisible();
+    await expect(asked).toContainText('Finish the Aravali form together');
+    await asked.getByRole('button', { name: 'Keep the planned one' }).click();
+    await expect(about.getByText('Finish the Aravali form together')).toBeVisible();
+    await priya.getByRole('button', { name: /^Add 5:00/ }).click();
+    await asked.getByRole('button', { name: 'Replace it' }).click();
+    await expect(about.getByText('Call back')).toBeVisible();
+    await expect(priya.getByRole('region', { name: "Aarav Sharma's timeline" }).getByText(/^Replaced .*Finish the Aravali form together/)).toBeVisible();
     await aarav.getByRole('button', { name: 'मेरी पसंद' }).click();
     await aarav.getByRole('switch', { name: 'कॉल' }).click();
     await expect(priya.getByText('The planned call was cancelled, because Aarav stopped calls')).toBeVisible();
     await priya.getByRole('button', { name: 'Set a next step' }).click();
     await expect(priya.getByRole('dialog').getByLabel('What will happen?')).toHaveValue('message');
     await priya.keyboard.press('Escape');
+  });
+
+  await test.step('choices made one after the other read as one entry, and none is lost', async () => {
+    const line = priya.getByRole('region', { name: "Aarav Sharma's timeline" });
+    for (const said of ['Aarav stopped SMS', 'Aarav stopped email', 'Aarav allowed SMS and stopped email']) {
+      await aarav.getByRole('switch', { name: said.includes('SMS and') || said.endsWith('SMS') ? 'SMS' : 'ईमेल' }).click();
+      await expect(line.locator('li[data-kind]').last()).toContainText(said.endsWith('email') && !said.includes('SMS') ? 'stopped SMS and email' : said);
+    }
+    await line.getByText('All 3 choices, one by one').click();
+    await expect(line.locator('[data-kind=choices] li')).toHaveText([/stopped SMS on the private page/, /stopped email on the private page/, /allowed SMS on the private page/]);
   });
 
   await test.step('a message already scheduled is stopped when permission is withdrawn', async () => {

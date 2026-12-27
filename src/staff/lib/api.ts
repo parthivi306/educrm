@@ -80,6 +80,11 @@ export class StaffApi {
   post = <T = { ok: true }>(path: string, data?: unknown) => this.send<T>('POST', `/api/staff${path}`, data);
 }
 
+/** What the office knows about this browser and its connection. */
+export interface Access {
+  browser: { id: string; status: 'pending' | 'approved' | 'revoked'; confirm: string; label: string; askedAt: number } | null;
+  network: { address: string; approved: boolean };
+}
 export interface Config {
   surface: 'staff' | 'student';
   demo: boolean;
@@ -110,7 +115,7 @@ export async function askSetup<T>(body?: unknown): Promise<T> {
   if (!response.ok || !out) throw new ApiError(response.status, out?.error?.code ?? 'fault', out?.error?.message ?? 'The office could not be reached. Please try again.', out?.error ?? {});
   return out as T;
 }
-export async function openWorkspace(): Promise<string> {
+export async function openWorkspace(): Promise<{ workspace: string; opener: string }> {
   let response: Response;
   for (let attempt = 1; ; attempt++) {
     try {
@@ -124,6 +129,6 @@ export async function openWorkspace(): Promise<string> {
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'fault', body?.error?.message ?? 'The test workspace could not be opened. Please try again.');
-  return body.workspace;
+  return body;
 }
 export const newClientId = () => crypto.randomUUID();

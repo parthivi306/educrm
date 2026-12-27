@@ -15,6 +15,8 @@ import { ReassignDialog } from '../record/ReassignDialog.tsx';
 import { When, quickTimes } from '../record/When.tsx';
 import { ReviewRow } from './Today.tsx';
 
+/** The most urgent ones. The rest is one click away. */
+const FEW = 6;
 /** Nobody is looking after these students right now. */
 const URGENT = new Set<Trouble>(['unassigned', 'left', 'waiting']);
 
@@ -37,6 +39,7 @@ export default function Team({ id }: { id?: string }) {
   const { data, error, refetch } = useQuery({ queryKey: ['team'], queryFn: () => api.get<TeamView>('/team'), refetchInterval: (query) => (live === 'live' ? Math.max(60_000, query.state.data?.rest ?? 0) : 15_000) });
   const [moving, setMoving] = useState<StuckStudent | null>(null);
   const [away, setAway] = useState<TeamPerson | null>(null);
+  const [all, setAll] = useState(false);
   const queries = useQueryClient();
   const toast = useToast();
   const sharing = useDo();
@@ -67,26 +70,26 @@ export default function Team({ id }: { id?: string }) {
             </div>
           ))}
           {data.stuck.length === 0 ? <Empty icon={<CheckCircle size={34} weight="fill" />} title="Everyone has been answered in time">Students appear here after 15 minutes without a reply, after three missed follow-ups, or when nobody has accepted them.</Empty> : (
-            <ul className="mt-4 divide-y divide-line border-y border-line">
-              {data.stuck.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-                  <span className={cx('w-1 self-stretch rounded-full', URGENT.has(s.trouble) ? 'bg-due' : 'bg-marigold')} aria-hidden />
-                  <div className="min-w-0 flex-1 basis-60">
-                    <button type="button" className="text-left text-base font-[600] hover:underline" onClick={() => go(`${base}/team/${s.id}`)}>{s.name}</button>
-                    <div className={URGENT.has(s.trouble) ? 'text-due' : ''}>{trouble(s, now)}</div>
-                    <div className="text-sm text-soft">{courseName(s.course)}, {LANGUAGES[s.language]}</div>
-                  </div>
-                  <div className="flex gap-2"><Button size="sm" kind="quiet" onClick={() => go(`${base}/team/${s.id}`)}>Open</Button><Button size="sm" kind={s.trouble === 'unassigned' || s.trouble === 'left' ? 'primary' : 'plain'} onClick={() => setMoving(s)}>{s.ownerId ? 'Move' : 'Give to someone'}</Button></div>
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="mt-4 divide-y divide-line border-y border-line">
+                {data.stuck.slice(0, all ? undefined : FEW).map((s) => (
+                  <li key={s.id} className="flex items-center gap-4 py-3">
+                    <div className="min-w-0 flex-1">
+                      <button type="button" className="text-left text-base font-[600] hover:underline" onClick={() => go(`${base}/team/${s.id}`)}>{s.name}</button> <span className="text-sm text-soft">{courseName(s.course)}, {LANGUAGES[s.language]}</span>
+                      <div className={URGENT.has(s.trouble) ? 'text-due' : 'text-soft'}>{trouble(s, now)}</div>
+                    </div>
+                    <Button size="sm" kind={s.trouble === 'unassigned' || s.trouble === 'left' ? 'primary' : 'plain'} aria-label={s.ownerId ? `Move ${s.name}` : `Give to someone: ${s.name}`} onClick={() => setMoving(s)}>{s.ownerId ? 'Move' : 'Give to someone'}</Button>
+                  </li>
+                ))}
+              </ul>
+              {data.stuck.length > FEW && <Button size="sm" className="mt-3" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${data.stuck.length}`}</Button>}
+            </>
           )}
         </section>
         <section aria-labelledby="people">
           <h2 id="people" className="text-lg">On the floor</h2>
           <p className="text-soft">{plural(free, 'free place')} on shift now</p>
-          <ul className="mt-4 space-y-2.5">{data.people.map((p) => <Person key={p.id} p={p} now={now} onAway={() => setAway(p)} />)}</ul>
-          <p className="mt-4 text-sm text-soft">New students go to someone on shift who speaks their language and has the most room. The reason is written on each timeline.</p>
+          <ul className="mt-4 divide-y divide-line rounded-lg border border-line bg-white px-4">{data.people.map((p) => <Person key={p.id} p={p} now={now} onAway={() => setAway(p)} />)}</ul>
         </section>
       </div>
       {moving && <ReassignDialog student={moving} onClose={() => setMoving(null)} />}
@@ -104,21 +107,17 @@ function Person({ p, now, onAway }: { p: TeamPerson; now: number; onAway: () => 
   const shift = (onShift: boolean, said: string) => void run(() => api.post(`/people/${p.id}/shift`, { onShift, awayUntil: null })).then((ok) => { void queries.invalidateQueries({ queryKey: ['team'] }); if (ok) toast(said); });
   const full = p.inUse >= p.capacity;
   return (
-    <li className={cx('rounded-md border px-3.5 py-3', here ? 'border-line bg-white' : 'border-dashed border-edge')}>
+    <li className="py-3">
       <div className="flex items-center gap-3">
         <Monogram name={p.name} off={!here} />
         <div className="min-w-0 flex-1">
-          <b>{p.name}</b>
-          <div className="text-sm text-soft">{here ? p.languages.map((l) => LANGUAGES[l]).join(', ') : p.awayUntil ? `Away until ${dayAndTimeIn(p.awayUntil, now)}` : 'Off shift'}</div>
+          <div className="flex items-baseline justify-between gap-2"><b className={cx(!here && 'text-soft')}>{p.name}</b><span className={cx('text-sm whitespace-nowrap', full ? 'text-due' : 'text-soft')}>{full ? 'Full, ' : ''}{p.inUse} of {p.capacity} places</span></div>
+          <span className="my-1 block h-1.5 overflow-hidden rounded-full bg-leaf-tint" role="img" aria-label={`${p.inUse} of ${p.capacity} places in use`}><span className={cx('block h-full rounded-full', full ? 'bg-due' : here ? 'bg-leaf' : 'bg-edge')} style={{ width: `${Math.min(100, (p.inUse / p.capacity) * 100)}%` }} /></span>
+          <div className="text-sm text-soft">{here ? p.languages.map((l) => LANGUAGES[l]).join(', ') : p.awayUntil ? `Away until ${dayAndTimeIn(p.awayUntil, now)}` : 'Off shift'}{(p.waiting > 0 || p.overdue > 0) && <span className="text-due">. {[p.waiting && `${p.waiting} waiting`, p.overdue && `${p.overdue} overdue`].filter(Boolean).join(', ')}</span>}</div>
         </div>
         <Menu label={`Shift for ${p.name}`} className="inline-flex size-9 items-center justify-center rounded-md text-soft hover:bg-well" trigger={<DotsThree size={20} weight="bold" aria-hidden />}
           items={here ? [{ label: 'Away for a while', note: 'Someone else covers, then students return', onPick: onAway }, { label: 'End shift now', note: 'No new students until back on shift', disabled: busy, onPick: () => shift(false, `${p.name} is off shift`) }] : [{ label: 'Back on shift', note: 'Takes back covered students', disabled: busy, onPick: () => shift(true, `${p.name} is back on shift`) }]} />
       </div>
-      <div className="mt-2.5 flex items-center gap-3 text-sm">
-        <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-leaf-tint" role="img" aria-label={`${p.inUse} of ${p.capacity} places in use`}><span className={cx('block h-full rounded-full', full ? 'bg-due' : 'bg-leaf')} style={{ width: `${Math.min(100, (p.inUse / p.capacity) * 100)}%` }} /></span>
-        <span className="whitespace-nowrap">{p.inUse} of {p.capacity} places{full ? ', full' : ''}</span>
-      </div>
-      {(p.waiting > 0 || p.overdue > 0) && <div className="mt-1 text-sm text-due">{[p.waiting && `${p.waiting} waiting for a reply`, p.overdue && `${p.overdue} overdue`].filter(Boolean).join(', ')}</div>}
       {error && <p className="mt-1 text-sm text-stop" role="alert">{error.message}</p>}
     </li>
   );

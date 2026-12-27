@@ -34,8 +34,8 @@ export function PersonDialog({ view, person, onClose, onAdded, onChanged }: { vi
   const [languages, setLanguages] = useState<Language[]>(person?.teamId ? person.languages : ['hi', 'en']);
   const [places, setPlaces] = useState(String(person?.capacity || 10));
   const browsers = view.devices.filter((d) => d.status === 'approved');
-  // A reviewer tries the new account in the same browser. In an office IT chooses.
-  const [devices, setDevices] = useState<string[]>(me.demo && api.identity.device ? [api.identity.device] : []);
+  // A reviewer tries the new account at the computer the counsellors share, never at IT's own. In an office IT chooses.
+  const [devices, setDevices] = useState<string[]>(me.demo ? browsers.filter((d) => d.id !== api.identity.device).map((d) => d.id) : []);
   const { busy, error, run } = useDo();
   const login = typedLogin ?? suggestLogin(name, new Set(view.staff.map((p) => p.login)));
   const helps = role === 'counsellor' || role === 'lead';

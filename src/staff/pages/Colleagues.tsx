@@ -10,6 +10,7 @@ import { Bones, Button, Menu, Monogram, Notice, Wide, cx, useDo, useToast } from
 import { firstName, listed, plural } from '../../ui/words.ts';
 import { usePeople } from '../Asks.tsx';
 import { useSession } from '../lib/session.tsx';
+import { Tabs } from '../Tabs.tsx';
 import type { PersonAsk, PersonRow } from '../lib/types.ts';
 import { WhyDialog } from './Security.tsx';
 import { SEES } from './people.tsx';
@@ -23,6 +24,7 @@ export default function Colleagues() {
   const { data, error, refetch } = usePeople(live === 'live' ? 60_000 : 15_000);
   const opened = useQuery({ queryKey: ['people', 'opened'], queryFn: () => api.get<{ opened: { [person: string]: number } }>('/people/opened') }).data?.opened;
   const [asking, setAsking] = useState<{ person: PersonRow; what: 'stop' | 'out' } | null>(null);
+  const [view, setView] = useState<'people' | 'rights'>('people');
   const act = useDo();
   if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
   if (!data) return <Bones rows={7} className="p-8" />;
@@ -41,8 +43,8 @@ export default function Colleagues() {
           </ul>
         )}
 
-        <h2 className="mt-8 text-lg">{team ? `Counsellors of the ${me.team} team` : 'Everybody with an account'}</h2>
-        <table className="mt-2 w-full border-collapse">
+        <div className="mt-6"><Tabs label="People" now={view} onPick={setView} tabs={[['people', team ? `Counsellors of the ${me.team} team` : 'Everybody with an account'], ['rights', 'What each role may do']]} /></div>
+        {view === 'rights' ? <Rights /> : <table className="mt-2 w-full border-collapse">
           <thead><tr className="border-b border-edge text-left text-sm text-soft"><th className="py-2 pr-3 font-normal">Name</th><th className="py-2 pr-3 font-normal max-sm:hidden">Access</th><th className="py-2 pr-3 text-right font-normal max-md:hidden">Students</th><th className="py-2 pr-6 text-right font-normal max-md:hidden">Records opened today</th><th className="py-2"><span className="sr-only">Change access</span></th></tr></thead>
           {groups.map((group) => (
             <tbody key={group ?? ''}>
@@ -55,7 +57,7 @@ export default function Colleagues() {
                   <td className="py-2.5 pr-6 text-right max-md:hidden">{p.role !== 'counsellor' && p.role !== 'lead' ? '' : !opened ? '' : can(me.role, 'audit.read') && opened[p.id] ? <button type="button" className="text-leaf underline" aria-label={`${opened[p.id]} records opened by ${p.name} today. Show them in the log`} onClick={() => go(`${base}/security?person=${p.id}`)}>{opened[p.id]}</button> : (opened[p.id] ?? 0)}</td>
                   <td className="py-2.5">
                     <div className="flex items-center justify-end gap-1">
-                      {p.id === me.id ? <span className="px-2.5 text-sm text-soft">You</span> : p.on ? <Button size="sm" aria-label={`Stop access for ${p.name}`} onClick={() => setAsking({ person: p, what: 'stop' })}>Stop access</Button> : <Button size="sm" aria-label={`Give access back to ${p.name}`} disabled={act.busy} onClick={() => send(`/people/${p.id}/reopen`, {}, p.started ? `${p.name} can sign in again` : `${p.name} can sign in once IT has given out a new start code`)}>Give access back</Button>}
+                      {p.id === me.id ? <span className="px-2.5 text-sm text-soft">You</span> : p.on ? <Button size="sm" kind="quiet" aria-label={`Stop access for ${p.name}`} onClick={() => setAsking({ person: p, what: 'stop' })}>Stop access</Button> : <Button size="sm" aria-label={`Give access back to ${p.name}`} disabled={act.busy} onClick={() => send(`/people/${p.id}/reopen`, {}, p.started ? `${p.name} can sign in again` : `${p.name} can sign in once IT has given out a new start code`)}>Give access back</Button>}
                       {can(me.role, 'access.revoke') && p.id !== me.id && <Menu label={`More about ${p.name}`} className="inline-flex size-9 items-center justify-center rounded-md text-soft hover:bg-well" trigger={<DotsThree size={20} weight="bold" aria-hidden />} items={[
                         { label: 'Sign out everywhere', note: 'They can sign in again', disabled: !p.here, onPick: () => setAsking({ person: p, what: 'out' }) },
                         ...(can(me.role, 'audit.read') ? [{ label: 'See the activity', note: 'Everything by and about this account', onPick: () => go(`${base}/security?person=${p.id}`) }] : []),
@@ -66,8 +68,7 @@ export default function Colleagues() {
               ))}
             </tbody>
           ))}
-        </table>
-        <Rights />
+        </table>}
       </div>
       {asking && <WhyDialog onClose={() => setAsking(null)} field="why" danger
         title={asking.what === 'stop' ? `Stop access for ${asking.person.name}?` : `Sign ${asking.person.name} out everywhere?`}
@@ -117,9 +118,9 @@ const REACH = { own: 'Their own', team: 'Their team', all: 'Yes' } as const;
 function Rights() {
   const { me } = useSession();
   return (
-    <div className="mt-10">
-      <h2 className="flex items-center gap-2 text-lg"><SealCheck size={20} className="text-leaf" aria-hidden /> What each role may do</h2>
-      <p className="text-soft">The server decides by this table on every request, whatever a screen shows.</p>
+    <div className="mt-4">
+      <h2 className="sr-only">What each role may do</h2>
+      <p className="flex items-center gap-2 text-soft"><SealCheck size={20} className="text-leaf" aria-hidden /> The server decides by this table on every request, whatever a screen shows.</p>
       <Wide label="What each role may do" className="mt-2">
         <table className="w-full min-w-[680px] border-collapse">
           <thead><tr className="border-b border-edge text-left text-sm text-soft"><th className="py-2 pr-3 font-normal">Action</th>{ROLES.map((r) => <th key={r} className={cx('w-[15%] py-2 pr-3', r === me.role ? 'font-[600] text-ink' : 'font-normal')}>{ROLE_LABEL[r]}</th>)}</tr></thead>

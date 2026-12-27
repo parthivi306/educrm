@@ -128,7 +128,7 @@ post('/students/:id/visits', 'student.record', z.object({ body: z.string() }), (
   touchStudent(ctx, s);
   return { ok: true };
 });
-const step = z.object({ kind: oneOf(STEP_KINDS), note: z.string().trim().max(200).default(''), dueAt: time });
+const step = z.object({ kind: oneOf(STEP_KINDS), note: z.string().trim().max(200).default(''), dueAt: time, /** The open step that gives way, as the person saw it. */ replaces: z.string().max(40).optional() });
 post('/students/:id/steps', 'student.record', step, (ctx, a, { id, body }) => {
   const s = studentFor(ctx, a, 'student.record', id);
   ensureAccepted(ctx, a, s);
@@ -152,7 +152,7 @@ post('/students/:id/reopen', 'student.record', z.object({ why: short(200, 'Add a
   reopenStudent(ctx, a, studentFor(ctx, a, 'student.record', id), cleanText(ctx, a, body.why, 200));
   return { ok: true };
 });
-post('/students/:id/suggestions/:other', 'student.record', z.object({ accept: z.boolean(), at: time.optional() }), (ctx, a, { id, other, body }) => {
+post('/students/:id/suggestions/:other', 'student.record', z.object({ accept: z.boolean(), at: time.optional(), replaces: z.string().max(40).optional() }), (ctx, a, { id, other, body }) => {
   settleSuggestion(ctx, a, studentFor(ctx, a, 'student.record', id), other, body);
   return { ok: true };
 });

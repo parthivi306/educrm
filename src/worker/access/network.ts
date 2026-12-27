@@ -1,5 +1,7 @@
 import ipaddr from 'ipaddr.js';
+import { HOUR } from '../../shared/time.ts';
 import type { Ctx } from '../context.ts';
+import { newId } from '../kit/crypto.ts';
 
 export interface Seen {
   /** Address as the Cloudflare edge saw it, or null when it could not be read. */
@@ -48,6 +50,29 @@ export function validRange(cidr: string): string | null {
     const single = rangeFor(cidr.trim());
     return single?.family === 'IPv4' ? single.cidr : null;
   }
+}
+
+/** Turned down by IT. The same connection may ask again after this long. */
+const REFUSED_FOR = 12 * HOUR;
+/**
+ * A registered computer came in over a connection nobody has approved. It stays refused. IT sees the
+ * address once under Access and decides, so that nobody has to look up and type an office's address.
+ */
+export function askForNetwork(ctx: Ctx, seen: Seen, deviceId: string): void {
+  const range = seen.ip ? rangeFor(seen.ip) : null;
+  const device = ctx.db.one<{ office_id: string | null; label: string; asset_tag: string | null }>('SELECT office_id, label, asset_tag FROM devices WHERE id = ?', deviceId);
+  if (!range || !device?.office_id) return;
+  if (ctx.db.one(`SELECT 1 AS y FROM networks WHERE cidr = ? AND office_id = ? AND (status = 'asked' OR (status = 'refused' AND created_at > ?))`, range.cidr, device.office_id, ctx.now() - REFUSED_FOR)) return;
+  const network = maskIp(seen.ip);
+  ctx.commit(() => {
+    ctx.db.run(`DELETE FROM networks WHERE cidr = ? AND office_id = ? AND status = 'refused'`, range.cidr, device.office_id);
+    // A laptop that travels asks from every hotel. The newest ten are enough to decide about.
+    ctx.db.run(`DELETE FROM networks WHERE status = 'asked' AND id NOT IN (SELECT id FROM networks WHERE status = 'asked' ORDER BY created_at DESC LIMIT 9)`);
+    ctx.db.insert('networks', { id: newId('nw'), office_id: device.office_id, cidr: range.cidr, label: [device.label, device.asset_tag].filter(Boolean).join(', '), status: 'asked', created_at: ctx.now() });
+    ctx.audit({ kind: 'visitor', id: null, deviceId, network }, 'network.ask', 'refused', { target: deviceId, reason: 'network_not_approved' });
+    ctx.alert('network_mismatch', { deviceId, network });
+    ctx.touch('devices');
+  });
 }
 
 /** Finds an approved network of this office that contains the address. No match means no access. */

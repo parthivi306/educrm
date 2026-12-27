@@ -10,7 +10,7 @@ export const PARTS: Array<{ login: string; name: string; role: Role; label: stri
 ];
 
 const nameOf = (workspace: string, login: string) => `educrm-${workspace}-${login}`;
-/** So that the tab somebody signed in to by hand is found again too. */
+/** So that the tab somebody signed in to by hand, or that waits at the door, is found again too. */
 export const nameThisTab = (workspace: string, login: string): void => { window.name = nameOf(workspace, login); };
 
 /** The title of a tab whose access has ended. */

@@ -6,6 +6,7 @@ import { StaffApi } from './api.ts';
 import { clearDrafts } from './drafts.ts';
 import { identityFor } from './identity.ts';
 import { connectLive, type LiveState } from './live.ts';
+import { seatOf } from './seat.ts';
 import type { Me } from './types.ts';
 
 interface Session {
@@ -44,7 +45,7 @@ export function SessionProvider({ workspace, sid, children }: { workspace: strin
 
   useEffect(() => {
     let current = true;
-    void identityFor(workspace).then((identity) => {
+    void identityFor(workspace, seatOf(sid)).then((identity) => {
       if (!current) return;
       const made = new StaffApi(workspace, identity);
       made.sid = sid;
@@ -62,7 +63,7 @@ export function SessionProvider({ workspace, sid, children }: { workspace: strin
   }, [workspace, sid, queries]);
 
   if (lost) {
-    return <Lost {...lost} workspace={workspace} onRetry={() => { setLost(null); setApi(null); setRound(round + 1); }} />;
+    return <Lost {...lost} workspace={workspace} seat={seatOf(sid)} onRetry={() => { setLost(null); setApi(null); setRound(round + 1); }} />;
   }
   if (!api) return <Bones className="mx-auto max-w-lg pt-24" />;
   return (
@@ -84,7 +85,7 @@ function Ready({ api, queries, base, children }: { api: StaffApi; queries: Query
     return () => clearInterval(timer);
   }, [live, queries]);
   const session = useMemo(() => (me ? { api, me, live, base } : null), [api, me, live, base]);
-  if (error && !me) return <Lost code={(error as ApiError).code} message={error.message} workspace={api.workspace} onRetry={() => void refetch()} />;
+  if (error && !me) return <Lost code={(error as ApiError).code} message={error.message} workspace={api.workspace} seat={seatOf(api.sid)} onRetry={() => void refetch()} />;
   if (!session) return <Bones className="mx-auto max-w-lg pt-24" />;
   return <SessionContext value={session}>{children}</SessionContext>;
 }

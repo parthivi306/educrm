@@ -2,16 +2,18 @@ import { ChartBar, Compass, GraduationCap, IdentificationCard, Kanban, ListCheck
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
-import { ROLE_LABEL, can, type Action } from '../shared/policy.ts';
+import { ROLES, ROLE_LABEL, can, type Action } from '../shared/policy.ts';
 import { clockTime, isOpen, shortDay } from '../shared/time.ts';
 import { useOfficeNow } from '../ui/clock.ts';
 import { Mark } from '../ui/Mark.tsx';
-import { ApiError, Bones, Empty, LoadAgain, Menu, Monogram, Safe, cx, initials, useToast } from '../ui/kit.tsx';
-import { plural } from '../ui/words.ts';
+import { ApiError, Bones, Button, LoadAgain, Menu, Monogram, Safe, cx, initials, useToast } from '../ui/kit.tsx';
+import { listed, plural } from '../ui/words.ts';
 import { usePeople } from './Asks.tsx';
+import { Denied } from './Denied.tsx';
 import { clearDrafts } from './lib/drafts.ts';
 import { GuideContext } from './lib/guide.ts';
 import { CallProvider } from './lib/calls.tsx';
+import { doorOf, seatOf } from './lib/seat.ts';
 import { useSession } from './lib/session.tsx';
 import { PARTS, nameThisTab, openAs, openStudentPage } from './lib/windows.ts';
 import { Today } from './pages/Today.tsx';
@@ -53,7 +55,7 @@ export function Shell() {
   const title = here?.label;
   useEffect(() => { if (title && title !== 'Today') document.title = `${title} · EduCRM`; }, [title]);
   useEffect(() => { if (me.demo) nameThisTab(me.workspace, me.id); }, [me]);
-  const page = (action: Action, node: ReactNode) => (can(me.role, action) ? node : <Empty title="This page belongs to another role">Your role is {ROLE_LABEL[me.role].toLowerCase()}. The server would refuse this too.</Empty>);
+  const page = (action: Action, node: ReactNode) => (can(me.role, action) ? node : <OtherRole key={path} action={action} home={home} />);
   return (
     <CallProvider>
       <Unattended />
@@ -96,6 +98,34 @@ export function Shell() {
   );
 }
 
+/** What each page asks the server for. */
+const READS: Partial<Record<Action, string>> = { 'today.read': '/today', 'student.list': '/students', 'team.read': '/team', 'people.read': '/people', 'business.read': '/business', 'programme.write': '/programmes/all', 'alert.read': '/alerts', 'device.read': '/access' };
+/**
+ * Somebody typed the address of a page that isn't theirs, or was sent it. The page still asks the server,
+ * so the refusal, the log entry and the alert are the server's own and not a drawing of them.
+ */
+function OtherRole({ action, home }: { action: Action; home: string }) {
+  const { api, me } = useSession();
+  const [, go] = useLocation();
+  const [path] = useLocation();
+  const [status, setStatus] = useState<number | null>(null);
+  const read = action === 'student.read' ? `/students/${path.split('/').at(-1)}` : READS[action]!;
+  useEffect(() => { void api.raw('GET', `/api/staff${read}`).then((answer) => setStatus(answer.status)).catch(() => setStatus(0)); }, [api, read]);
+  const now = useOfficeNow();
+  const whose = ROLES.filter((r) => can(r, action)).map((r) => ROLE_LABEL[r].replace(/^[MTC]/, (c) => c.toLowerCase()));
+  return (
+    <div className="scroll h-full px-5 py-8 sm:px-8">
+      <div className="mx-auto max-w-[680px]">
+        <Denied title={`This page is for the ${listed(whose).replace(' and ', ' and the ')}`} action={<Button kind="primary" onClick={() => go(home)}>Back to my work</Button>}
+          facts={[['Signed in as', me.name], ['Role', ROLE_LABEL[me.role]], ['Time', clockTime(now)], ['Server’s answer', status === null ? 'Asking' : status === 403 ? '403, refused' : status || 'Not reached']]}
+          recorded="This attempt is in the activity log, and the manager has an alert about it.">
+          <p>Your role does not include it, and nothing from it was loaded. If your work has changed, ask your manager for the right role.</p>
+        </Denied>
+      </div>
+    </div>
+  );
+}
+
 function Rail({ pages, path, guide, onGuide }: { pages: typeof PAGES; path: string; guide: boolean; onGuide: () => void }) {
   const { me, base, api } = useSession();
   const queries = useQueryClient();
@@ -105,7 +135,7 @@ function Rail({ pages, path, guide, onGuide }: { pages: typeof PAGES; path: stri
     await api.post('/signout').catch(() => undefined);
     queries.clear();
     clearDrafts();
-    go(`/w/${api.workspace}`);
+    go(doorOf(api.workspace, seatOf(api.sid)));
   };
   const item = 'relative flex min-w-14 shrink-0 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs transition-colors';
   return (

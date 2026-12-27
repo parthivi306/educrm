@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import { FRESH } from './tests/e2e/office.ts';
 
-const chrome = { channel: 'chrome', launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] } };
+const chrome = { channel: 'chrome', launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream=device-count=3'] } };
 
 /** BASE_URL points these at a deployed site. Without it they start and use the app on this computer. */
 const live = process.env['BASE_URL'];

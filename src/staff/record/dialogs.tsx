@@ -63,7 +63,7 @@ export function OutcomeDialog({ record, onClose }: DialogProps) {
   const [note, setNote] = useState(step?.note ?? '');
   const { busy, error, change } = useChange(student.id, onClose);
   const warn = contactWarning(summary) ?? contactWarning(note);
-  const save = () => void change('/outcome', { version: student.version, course, budget, session, summary, next: { kind, note, dueAt: due } }, 'Outcome and next step saved');
+  const save = () => void change('/outcome', { version: student.version, course, budget, session, summary, next: { kind, note, dueAt: due, replaces: step?.id } }, 'Outcome and next step saved');
   return (
     <Dialog wide title={`What did you and ${name} agree?`} onClose={onClose}
       footer={<><span className="mr-auto text-sm text-soft">Both parts are saved together.</span><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!summary.trim() || !due || !!warn} onClick={save}>Save outcome</Button></>}>
@@ -85,6 +85,7 @@ export function OutcomeDialog({ record, onClose }: DialogProps) {
           <Field label="Next step" hint={stepHint(record, kind)}>{(id, by) => <select id={id} aria-describedby={by} className="field" value={kind} onChange={(e) => setKind(e.target.value as StepKind)}>{entries(STEP_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>
           <When label="When" value={due} onChange={setDue} now={record.now} />
           <Field label="Note" hint="Optional" error={contactWarning(note)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+          {step && (kind !== step.kind || due !== step.due_at) && <Replaces step={step} now={record.now} />}
         </section>
       </div>
     </Dialog>
@@ -92,6 +93,27 @@ export function OutcomeDialog({ record, onClose }: DialogProps) {
 }
 
 // ── Next steps ────────────────────────────────────────────────────────────────
+
+/** Names the promise that gives way. */
+function Replaces({ step, now }: { step: NonNullable<StudentRecord['step']>; now: number }) {
+  return <Notice tone="due" title={`Replaces: ${STEP_KINDS[step.kind]}, ${dayAndTimeIn(step.due_at, now)}`}>{step.note ? `${step.note.replace(/\.$/, '')}. ` : ''}It stays on the timeline.</Notice>;
+}
+
+/** Shown before a suggestion takes the place of something already promised. */
+export function ReplaceDialog({ record, at, note, busy, onClose, onReplace }: DialogProps & { at: number; note: string; busy: boolean; onReplace: () => void }) {
+  const { step, now } = record;
+  if (!step) return null;
+  const line = (kind: StepKind, due: number, said: string) => <dd><b>{STEP_KINDS[kind]}</b>, {dayAndTimeIn(due, now)}{said && <span className="block text-sm text-soft">{said}</span>}</dd>;
+  return (
+    <Dialog title="Replace what is already planned?" onClose={onClose} footer={<><Button onClick={onClose}>Keep the planned one</Button><Button kind="primary" busy={busy} onClick={onReplace}>Replace it</Button></>}>
+      <dl className="space-y-2.5">
+        <div className="rounded-md border border-due-line bg-due-tint px-3.5 py-2.5"><dt className="text-sm text-due">Planned now, and would go</dt>{line(step.kind, step.due_at, step.note)}</div>
+        <div className="rounded-md border border-leaf-line bg-leaf-wash px-3.5 py-2.5"><dt className="text-sm text-leaf">Would take its place</dt>{line('callback', at, note)}</div>
+      </dl>
+      <p className="text-sm text-soft">Every student has one next step, so it is always clear what comes next. The timeline keeps both.</p>
+    </Dialog>
+  );
+}
 
 export function StepDialog({ record, onClose, again }: DialogProps & { again?: boolean }) {
   const { student, step } = record;
@@ -102,7 +124,7 @@ export function StepDialog({ record, onClose, again }: DialogProps & { again?: b
   const save = () =>
     again && step
       ? void change(`/steps/${step.id}/settle`, { result: 'missed', movedTo: due }, `Marked as missed. Next try ${dayAndTimeIn(due!, record.now)}`)
-      : void change('/steps', { kind, note, dueAt: due }, `Next step set for ${dayAndTimeIn(due!, record.now)}`);
+      : void change('/steps', { kind, note, dueAt: due, replaces: step?.id }, `Next step set for ${dayAndTimeIn(due!, record.now)}`);
   return (
     <Dialog title={again ? `No answer from ${firstName(student.name)}. When will you try again?` : step ? 'Change the next step' : 'Set the next step'} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!due || !!contactWarning(note)} onClick={save}>{again ? 'Save new time' : 'Save next step'}</Button></>}>
@@ -110,6 +132,7 @@ export function StepDialog({ record, onClose, again }: DialogProps & { again?: b
       {!again && <Field label="What will happen?" hint={stepHint(record, kind)}>{(id, by) => <select id={id} aria-describedby={by} className="field" value={kind} onChange={(e) => setKind(e.target.value as StepKind)}>{entries(STEP_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}</Field>}
       <When label="When" value={due} onChange={setDue} now={record.now} />
       {!again && <Field label="Note" hint="Optional" error={contactWarning(note)}>{(id, by) => <input id={id} aria-describedby={by} className="field" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}</Field>}
+      {!again && step && <Replaces step={step} now={record.now} />}
       {again && step && step.missed >= 2 && <Notice tone="due">This will be attempt {step.missed + 2}. Your team lead sees students after three missed attempts, so someone can help.</Notice>}
     </Dialog>
   );

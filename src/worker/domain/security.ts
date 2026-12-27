@@ -22,6 +22,11 @@ export function resolveAlert(ctx: Ctx, actor: StaffActor, id: string, note: stri
   ctx.touch('security');
 }
 
+/** An unknown computer asked for access, and somebody has now decided. The alert then tells the whole story. */
+export function settleRequest(ctx: Ctx, by: StaffActor | null, deviceId: string, what: string): void {
+  if (ctx.db.run(`UPDATE alerts SET state = 'resolved', resolved_by = ?, resolution = ?, resolved_at = ? WHERE kind = 'unknown_browser' AND device_id = ? AND state = 'open'`, by?.id ?? null, what, ctx.now(), deviceId)) ctx.touch('security');
+}
+
 export interface AuditFilter {
   /** What somebody did, and what was done about them. */
   person: string;
@@ -115,6 +120,7 @@ export function approveDevice(ctx: Ctx, actor: StaffActor, id: string, input: { 
   if (!input.people.length) throw badRequest('Choose who will use this browser.', 'person');
   ctx.db.run(`UPDATE devices SET status = 'approved', approved_by = ?, approved_at = ?, office_id = ?, asset_tag = ? WHERE id = ?`, actor.id, ctx.now(), input.officeId, input.assetTag, id);
   for (const p of input.people) if (ctx.db.one(`SELECT 1 AS y FROM staff WHERE id = ? AND status <> 'off'`, p)) ctx.db.run('INSERT INTO device_people (device_id, staff_id) VALUES (?, ?) ON CONFLICT DO NOTHING', id, p);
+  settleRequest(ctx, actor, id, `Registered as ${input.assetTag}`);
   ctx.audit(actor, 'browser.approve', 'done', { target: id, detail: { assetTag: input.assetTag, officeId: input.officeId, people: input.people } });
   ctx.touch('devices');
 }
@@ -124,6 +130,7 @@ export function revokeDevice(ctx: Ctx, actor: StaffActor, id: string, why: strin
   const sids = new Set(ctx.db.all<{ sid: string }>('SELECT sid FROM sessions WHERE device_id = ? AND ended_at IS NULL', id).map((s) => s.sid));
   endSessions(ctx, { deviceId: id }, 'browser_revoked');
   ctx.dropSockets((w) => w.kind === 'staff' && sids.has(w.sid), 'browser_revoked');
+  settleRequest(ctx, actor, id, `Refused: ${why}`);
   ctx.audit(actor, 'browser.revoke', 'done', { target: id, reason: why });
   ctx.touch('devices', 'security');
 }
@@ -142,13 +149,16 @@ export function addNetwork(ctx: Ctx, actor: StaffActor, input: { officeId: strin
   if (!cidr.endsWith('/32') && !input.checked) throw badRequest('Confirm with your internet provider that this whole range belongs to the office.', 'range_check');
   if (!ctx.db.one('SELECT 1 AS y FROM offices WHERE id = ?', input.officeId)) throw badRequest('Choose an office.', 'office');
   if (ctx.db.one(`SELECT 1 AS y FROM networks WHERE cidr = ? AND office_id = ? AND status = 'approved'`, cidr, input.officeId)) throw conflict('This network is already approved.', 'already_done');
+  ctx.db.run(`DELETE FROM networks WHERE cidr = ? AND office_id = ? AND status <> 'approved'`, cidr, input.officeId);
   ctx.db.insert('networks', { id: newId('nw'), office_id: input.officeId, cidr, label: input.label, approved_by: actor.id, range_checked: input.checked ? 1 : 0, created_at: ctx.now() });
   ctx.audit(actor, 'network.approve', 'done', { target: input.officeId, detail: { cidr, label: input.label } });
   ctx.touch('devices');
 }
 
+/** Takes an approved network away, or turns down one that a computer asked for. */
 export function removeNetwork(ctx: Ctx, actor: StaffActor, id: string): void {
-  if (ctx.db.run(`UPDATE networks SET status = 'removed' WHERE id = ? AND status = 'approved'`, id) !== 1) throw conflict('This network is already removed.', 'already_done');
-  ctx.audit(actor, 'network.remove', 'done', { target: id });
+  const asked = ctx.db.run(`UPDATE networks SET status = 'refused', created_at = ? WHERE id = ? AND status = 'asked'`, ctx.now(), id) === 1;
+  if (!asked && ctx.db.run(`UPDATE networks SET status = 'removed' WHERE id = ? AND status = 'approved'`, id) !== 1) throw conflict('This network is already removed.', 'already_done');
+  ctx.audit(actor, asked ? 'network.refuse' : 'network.remove', 'done', { target: id });
   ctx.touch('devices', 'security');
 }

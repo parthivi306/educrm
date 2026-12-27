@@ -2,7 +2,7 @@ import { Hono, type Context } from 'hono';
 import type { AlertKind } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
 import { staffGate } from '../access/gate.ts';
-import { maskIp } from '../access/network.ts';
+import { askForNetwork, maskIp } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { formFor, saveLead } from '../domain/forms.ts';
@@ -65,12 +65,15 @@ app.use('/api/demo/*', only('staff'));
 /** Validation slips are normal typing. Everything else that was refused is recorded. */
 const QUIET = new Set(['invalid', 'empty', 'too_long', 'changed', 'already_done', 'past', 'template_needed', 'no_contact', 'not_online', 'exists', 'evidence', 'signed_out', 'closed', 'moved', 'erased']);
 
+/** Doors that nobody is meant to try. Any other page of another role is a plain `wrong_role`. */
+const TRIED: Record<string, AlertKind> = { 'student.export': 'export_attempt', 'contact.reveal': 'contact_reveal' };
+
 function recordRefusal(ctx: Ctx, actor: StaffActor, action: string, error: Refusal): void {
   if (QUIET.has(error.code)) return;
   const target = typeof error.extra['target'] === 'string' ? error.extra['target'] : null;
   ctx.commit(() => {
     ctx.audit(actor, action, 'refused', { target, reason: error.code });
-    const kind = (error.extra['alert'] ?? (action === 'student.export' ? 'export_attempt' : null)) as AlertKind | null;
+    const kind = (error.extra['alert'] ?? (error.code === 'not_allowed' ? (TRIED[action] ?? 'wrong_role') : null)) as AlertKind | null;
     // A mistyped id is not an incident. Reaching for a real student outside one's access is.
     if (kind && (kind !== 'outside_scope' || (target && studentById(ctx, target)))) ctx.alert(kind, { staffId: actor.id, deviceId: actor.deviceId, network: actor.network, studentId: target });
   });
@@ -92,7 +95,10 @@ for (const r of STAFF_ROUTES) {
       const { call, out } = ctx.commit(enter);
       return reply(r.slow ? await r.slow(ctx, actor, call) : out);
     } catch (error) {
-      if (error instanceof Refusal) recordRefusal(ctx, actor, r.action, error);
+      if (error instanceof Refusal) {
+        recordRefusal(ctx, actor, r.action, error);
+        if (error.code === 'network') askForNetwork(ctx, incoming.seen, actor.deviceId);
+      }
       throw error;
     }
   });

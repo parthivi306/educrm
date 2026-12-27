@@ -21,9 +21,10 @@ interface Viewing {
   current: string | null;
   lastAt: number;
   listed: Map<string, number>;
-  opens: Array<{ id: string; at: number }>;
 }
 const viewing = new Map<string, Viewing>();
+/** When each person opened records lately. Counted per person, so a second tab or signing in again doesn't start afresh. */
+const opened = new Map<string, number[]>();
 const REOPEN_AFTER = 5 * MINUTE;
 const PACE_WINDOW = 5 * MINUTE;
 const PACE_LIMIT = 40;
@@ -32,7 +33,7 @@ function viewOf(sid: string): Viewing {
   let v = viewing.get(sid);
   if (!v) {
     if (viewing.size > 500) viewing.clear();
-    viewing.set(sid, (v = { current: null, lastAt: 0, listed: new Map(), opens: [] }));
+    viewing.set(sid, (v = { current: null, lastAt: 0, listed: new Map() }));
   }
   return v;
 }
@@ -48,11 +49,14 @@ export function logOpen(ctx: Ctx, actor: StaffActor, studentId: string): void {
     v.lastAt = now;
     return;
   }
-  v.opens = v.opens.filter((o) => now - o.at < PACE_WINDOW);
-  if (v.opens.length >= PACE_LIMIT) throw new Refusal(429, 'slow_down', 'Too many records opened in a short time. Your team lead can see this. Try again in a few minutes.', { alert: 'rapid_viewing', target: studentId });
+  const person = `${ctx.id}:${actor.id}`;
+  const lately = (opened.get(person) ?? []).filter((at) => now - at < PACE_WINDOW);
+  // The next one is refused, not only reported.
+  if (lately.length >= PACE_LIMIT) throw new Refusal(429, 'slow_down', 'Too many records opened in a short time. Your manager can see this. Try again in a few minutes.', { alert: 'rapid_viewing', target: studentId });
   ctx.audit(actor, 'student.view', 'allowed', { target: studentId });
   ctx.after(() => {
-    v.opens.push({ id: studentId, at: now });
+    if (opened.size > 500) opened.clear();
+    opened.set(person, [...lately, now]);
     v.current = studentId;
     v.lastAt = now;
   });

@@ -112,7 +112,7 @@ export async function staffGate(ctx: Ctx, incoming: Incoming): Promise<{ who: St
 export async function browserGate(ctx: Ctx, incoming: Incoming): Promise<BrowserRow | null> {
   const id = incoming.headers.get('x-device');
   if (!id || !/^dv_[0-9a-z]{16}$/.test(id)) return null;
-  const row = ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm FROM devices WHERE id = ?', id);
+  const row = browserById(ctx, id);
   if (!row) return null;
   const proof = await verifyProof(incoming, row.public_jwk, '');
   if (!proof.ok) {
@@ -120,8 +120,9 @@ export async function browserGate(ctx: Ctx, incoming: Incoming): Promise<Browser
     return null;
   }
   if (!ctx.commit(() => spendProof(ctx, proof.jti))) throw new Refusal(409, 'repeated', 'This exact request was already used once.');
-  return ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm FROM devices WHERE id = ?', id);
+  return browserById(ctx, id);
 }
+export const browserById = (ctx: Ctx, id: string) => ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm, created_at FROM devices WHERE id = ?', id);
 export interface BrowserRow {
   id: string;
   public_jwk: string;
@@ -129,6 +130,7 @@ export interface BrowserRow {
   office_id: string | null;
   label: string;
   confirm: string;
+  created_at: number;
 }
 
 export function endSessions(ctx: Ctx, where: { deviceId?: string; staffId?: string; sid?: string }, reason: string): void {

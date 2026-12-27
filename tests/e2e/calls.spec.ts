@@ -119,6 +119,17 @@ test('phone, voice and video calls land on the timeline @live', async ({ browser
     await aarav.getByRole('button', { name: 'उठाएँ' }).click();
     await expect(card.getByText(/^0:0\d$/)).toBeVisible();
     for (const page of [priya, aarav]) await expect.poll(() => moving(page)).toBe(2);
+    if (test.info().project.name === 'chrome') {
+      // Chrome makes up three cameras here, and the second one is a black depth camera. The other side sees the new picture without a new call.
+      const lens = () => priya.locator('video').last().evaluate((el: HTMLVideoElement) => (el.srcObject as MediaStream).getVideoTracks()[0]!.label);
+      const before = await lens();
+      await card.getByRole('button', { name: 'Use another camera' }).click();
+      await expect(priya.getByText(/^Now using fake_device_1/)).toBeVisible();
+      await card.getByRole('button', { name: 'Use another camera' }).click();
+      await expect(priya.getByText(/^Now using fake_device_2/)).toBeVisible();
+      expect(await lens()).not.toBe(before);
+      for (const page of [priya, aarav]) await expect.poll(() => moving(page)).toBe(2);
+    }
     await aarav.getByRole('button', { name: 'कॉल खत्म करें' }).click();
     await expect(card.getByText(/Talked for/)).toBeVisible();
     await card.getByRole('button', { name: 'Close' }).click();

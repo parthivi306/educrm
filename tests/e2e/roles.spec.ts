@@ -14,6 +14,8 @@ test('a reviewer starts in a role, switches to every other one, and each sees on
   const strip = (page: Page) => page.getByRole('navigation', { name: 'Try another role' });
   const menu = (page: Page) => page.getByRole('navigation', { name: 'Main' });
   const switchTo = async (from: Page, role: string): Promise<Page> => {
+    // Rahul's page is open already, because he approved this browser.
+    if (role === 'IT approver') return strip(from).getByRole('button', { name: role }).click().then(() => office.it);
     const [tab] = await Promise.all([office.context.waitForEvent('page'), strip(from).getByRole('button', { name: role }).click()]);
     listen(tab, role, office);
     await tab.waitForURL(INSIDE);
@@ -32,11 +34,20 @@ test('a reviewer starts in a role, switches to every other one, and each sees on
   }
 
   const [rahul, priya] = [pages[2]![1], pages[3]![1]];
-  await test.step('typing the address of another role’s page opens nothing', async () => {
-    for (const [page, path] of [[rahul, 'students'], [priya, 'people'], [arjun, 'enquiries']] as const) {
+  await test.step('typing the address of another role’s page opens nothing, and the manager is told', async () => {
+    for (const [page, path, whose] of [[rahul, 'students', 'counsellor and the team lead'], [priya, 'people', 'team lead and the manager'], [arjun, 'enquiries', 'team lead']] as const) {
       await page.goto(page.url().replace(/(\/w\/[^/]+\/[^/]+)\/.*/, `$1/${path}`));
-      await expect(page.getByRole('heading', { name: 'This page belongs to another role' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: `This page is for the ${whose}` })).toBeVisible();
+      await expect(page.getByText('403, refused')).toBeVisible();
     }
+    await priya.getByRole('button', { name: 'Back to my work' }).click();
+    await expect(priya.getByRole('heading', { level: 1, name: HOME.Counsellor })).toBeVisible();
+    await menu(arjun).getByRole('link', { name: /^Security/ }).click();
+    const alert = (who: string) => arjun.getByRole('listitem').filter({ hasText: 'Attempt to use a page of another role' }).filter({ hasText: `Account: ${who}` });
+    for (const who of ['Priya Nair', 'Rahul Verma', 'Arjun Rao']) await expect(alert(who)).toBeVisible();
+    await expect(arjun.getByRole('listitem').filter({ hasText: 'A computer that is not registered tried to open the CRM' })).toContainText('Handled by Rahul: Registered as GGN-014');
+    await alert('Priya Nair').getByRole('button', { name: 'See Priya in the log' }).click();
+    await expect(arjun.getByRole('row').filter({ hasText: 'the role does not allow it' }).first()).toContainText('Refused');
   });
 
   await test.step('switching back finds the tab that is open already', async () => {
@@ -48,7 +59,7 @@ test('a reviewer starts in a role, switches to every other one, and each sees on
 
   await test.step('the manager stops a counsellor and gives access back, and one click signs that tab in again', async () => {
     const tabs = office.context.pages().length;
-    await arjun.goto(arjun.url().replace(/enquiries$/, 'people'));
+    await menu(arjun).getByRole('link', { name: /^People/ }).click();
     await arjun.getByRole('button', { name: 'Stop access for Priya Nair' }).click();
     await arjun.getByRole('dialog').getByRole('textbox').fill('Laptop reported lost');
     await arjun.getByRole('dialog').getByRole('button', { name: 'Stop access' }).click();
@@ -68,8 +79,8 @@ test('a reviewer starts in a role, switches to every other one, and each sees on
     await expect(priya.getByRole('heading', { level: 1, name: HOME.Counsellor })).toBeVisible();
     expect(office.context.pages().length).toBe(tabs);
   });
-  // Priya's open screen, and her attempt to come back.
-  office.quiet(/^Counsellor: 40[13] \/api\/(staff|open)\//);
+  // Priya's open screen, her attempt to come back, and the pages that belong to other roles.
+  office.quiet(/^Counsellor: 40[13] \/api\/(staff|open)\//, /^staff: 403 \/api\/staff\/team$/, /^Rahul Verma: 403 \/api\/staff\/students$/);
 });
 
 test('new enquiries say who got them and why, and the pipeline shows the same students by stage', async ({ browser }) => {

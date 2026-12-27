@@ -8,6 +8,8 @@ import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Field, Menu, Monogram, Notice, Tag, Tick, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, listed, plural } from '../../ui/words.ts';
 import { ConnectFormDialog } from './forms.tsx';
+import { requestRef } from '../Denied.tsx';
+import { tellTheDoor } from '../lib/seat.ts';
 import { useSession } from '../lib/session.tsx';
 import type { AccessView, Colleague, Device, StartCode } from '../lib/types.ts';
 import { WhyDialog } from './Security.tsx';
@@ -28,7 +30,7 @@ export default function Access() {
   const { data, error, refetch } = useQuery({ queryKey: ['access'], queryFn: () => api.get<AccessView>('/access') });
   const [approving, setApproving] = useState<Device | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<{ cidr: string; officeId: string } | 'new' | null>(null);
   const [code, setCode] = useState<{ name: string; code: string } | null>(null);
   const [person, setPerson] = useState<Colleague | 'new' | null>(null);
   const [start, setStart] = useState<({ name: string; login: string; hasBrowser: boolean } & StartCode) | null>(null);
@@ -53,7 +55,7 @@ export default function Access() {
           {waiting.length > 0 && <ul className="mt-4 grid gap-3 md:grid-cols-2">{waiting.map((d) => (
             <li key={d.id} className="flex items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3.5">
               <Browser size={26} className="text-due" aria-hidden />
-              <div className="min-w-0 flex-1"><b>{d.label}</b><div className="text-sm text-soft">Asked {dayAndTimeIn(d.createdAt, now)} from {d.network}</div></div>
+              <div className="min-w-0 flex-1"><b>{d.label}</b>, <span className="text-soft">request {requestRef(d.id)}</span><div className="text-sm text-soft">Asked {dayAndTimeIn(d.createdAt, now)} from {d.network}</div></div>
               <Button size="sm" kind="quiet" onClick={() => setAsking({ title: `Refuse ${d.label}?`, text: 'The browser will be told that it was removed.', path: `/devices/${d.id}/revoke`, action: 'Refuse' })}>Refuse</Button>
               {approves && <Button size="sm" kind="primary" onClick={() => setApproving(d)}>Approve</Button>}
             </li>
@@ -78,7 +80,14 @@ export default function Access() {
         </section>
 
         <section aria-labelledby="networks">
-          <div className="flex items-end justify-between gap-3"><div><h2 id="networks" className="text-lg">Office networks</h2><p className="text-sm text-soft">Requests from anywhere else are refused, even from a registered browser.</p></div>{can(me.role, 'network.write') && <Button size="sm" icon={<Plus size={15} aria-hidden />} onClick={() => setAdding(true)}>Add a network</Button>}</div>
+          <div className="flex items-end justify-between gap-3"><div><h2 id="networks" className="text-lg">Office networks</h2><p className="text-sm text-soft">Requests from anywhere else are refused, even from a registered browser.</p></div>{can(me.role, 'network.write') && <Button size="sm" icon={<Plus size={15} aria-hidden />} onClick={() => setAdding('new')}>Add a network</Button>}</div>
+          {data.networks.filter((n) => n.status === 'asked').map((n) => (
+            <div key={n.id} className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3">
+              <WifiHigh size={24} className="text-due" aria-hidden />
+              <div className="min-w-0 flex-1 basis-60"><b>{n.cidr}</b><div className="text-sm text-soft">{n.label} was refused here {dayAndTimeIn(n.createdAt, now)}. Is this a line of the office?</div></div>
+              {can(me.role, 'network.write') && <><Button size="sm" kind="quiet" onClick={() => post(`/networks/${n.id}/remove`, {}, 'Refused. It stays closed.')}>Refuse</Button><Button size="sm" kind="primary" onClick={() => setAdding(n)}>Approve this connection</Button></>}
+            </div>
+          ))}
           <ul className="mt-3 divide-y divide-line border-y border-line">
             {data.networks.filter((n) => n.status === 'approved').map((n) => (
               <li key={n.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"><WifiHigh size={22} className="text-leaf" aria-hidden /><div className="min-w-0 flex-1"><b>{n.label}</b><div className="text-sm text-soft">{office(n.officeId)}, {n.cidr}</div></div>{can(me.role, 'network.write') && <Button size="sm" onClick={() => post(`/networks/${n.id}/remove`, {}, `${n.label} removed. Its next request will be refused.`)}>Remove</Button>}</li>
@@ -127,12 +136,12 @@ export default function Access() {
         </section>}
       </div>
       {connecting && <ConnectFormDialog onClose={() => setConnecting(false)} onConnected={refresh} />}
-      {approving && <ApproveDialog device={approving} view={data} onClose={() => setApproving(null)} onDone={() => { refresh(); toast(`${approving.label} is registered`); setApproving(null); }} />}
+      {approving && <ApproveDialog device={approving} view={data} onClose={() => setApproving(null)} onDone={() => { refresh(); tellTheDoor(); toast(me.demo ? 'Registered. Go back to the other tab: it opens by itself.' : `${approving.label} is registered`); setApproving(null); }} />}
       {asking && <WhyDialog {...asking} field="why" danger onClose={() => setAsking(null)} />}
       {person && <PersonDialog view={data} person={person === 'new' ? null : person} onClose={() => setPerson(null)} onAdded={(who) => { refresh(); setPerson(null); setStart(who); }} onChanged={(waiting) => { refresh(); setPerson(null); toast(waiting ? 'Asked. Nothing changes until somebody says yes.' : 'Saved'); }} />}
       {start && <StartCodeDialog who={start} waiting={data.staff.find((p) => p.login === start.login)?.status === 'waiting'} onClose={() => setStart(null)} />}
       {sharing && <BrowserPeopleDialog view={data} device={sharing} onClose={() => setSharing(null)} onDone={() => { refresh(); setSharing(null); toast('Saved'); }} />}
-      {adding && <NetworkDialog view={data} onClose={() => setAdding(false)} onDone={() => { refresh(); setAdding(false); toast('Network approved'); }} />}
+      {adding && <NetworkDialog view={data} asked={adding === 'new' ? null : adding} onClose={() => setAdding(null)} onDone={() => { refresh(); setAdding(null); tellTheDoor(); toast('Network approved'); }} />}
       {code && <Dialog title={`One-time code for ${code.name}`} onClose={() => setCode(null)}><p className="text-center text-3xl font-[600] tracking-[0.16em]">{code.code.slice(0, 3)} {code.code.slice(3)}</p><p className="text-soft">Say it in person or on an internal line. It works once, within 10 minutes, and only with {firstName(code.name)}'s password on a registered browser.</p></Dialog>}
     </div>
   );
@@ -141,9 +150,12 @@ export default function Access() {
 function ApproveDialog({ device, view, onClose, onDone }: { device: Device; view: AccessView; onClose: () => void; onDone: () => void }) {
   const { api, me } = useSession();
   const [confirm, setConfirm] = useState('');
-  const [tag, setTag] = useState('');
+  const [tag, setTag] = useState(me.demo ? `GGN-0${13 + view.devices.filter((d) => d.status !== 'pending').length}` : '');
   const [office, setOffice] = useState(view.offices[0]?.id ?? '');
-  const [people, setPeople] = useState<string[]>([]);
+  const others = view.staff.filter((p) => p.status !== 'off' && p.id !== me.id);
+  // The first computer of a test workspace is the one everybody is played on. The number still has to be typed.
+  const [shared] = useState(() => me.demo && !view.devices.some((d) => d.status === 'approved' && d.people.some((p) => p.id !== me.id)));
+  const [people, setPeople] = useState<string[]>(shared ? others.map((p) => p.id) : []);
   const { busy, error, run } = useDo();
   const submit = (e: FormEvent) => { e.preventDefault(); void run(() => api.post(`/devices/${device.id}/approve`, { confirm, assetTag: tag, officeId: office, people })).then((ok) => ok && onDone()); };
   return (
@@ -155,17 +167,17 @@ function ApproveDialog({ device, view, onClose, onDone }: { device: Device; view
           <Field label="Asset tag">{(id) => <input id={id} className="field" placeholder="GGN-014" maxLength={30} value={tag} onChange={(e) => setTag(e.target.value)} />}</Field>
           <Field label="Office">{(id) => <select id={id} className="field" value={office} onChange={(e) => setOffice(e.target.value)}>{view.offices.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>
         </div>
-        <fieldset><legend className="mb-2 font-[560]">Who may use it?</legend><div className="grid gap-2 sm:grid-cols-2">{view.staff.filter((p) => p.status !== 'off' && p.id !== me.id).map((p) => <Tick key={p.id} checked={people.includes(p.id)} onChange={(on) => setPeople(on ? [...people, p.id] : people.filter((x) => x !== p.id))}>{p.name}</Tick>)}</div></fieldset>
+        <fieldset><legend className="mb-2 font-[560]">Who may use it?{shared && <span className="font-normal text-soft"> You play everybody on this one, so all are ticked.</span>}</legend><div className="grid gap-2 sm:grid-cols-2">{others.map((p) => <Tick key={p.id} checked={people.includes(p.id)} onChange={(on) => setPeople(on ? [...people, p.id] : people.filter((x) => x !== p.id))}>{p.name}</Tick>)}</div></fieldset>
       </form>
     </Dialog>
   );
 }
 
-function NetworkDialog({ view, onClose, onDone }: { view: AccessView; onClose: () => void; onDone: () => void }) {
+function NetworkDialog({ view, asked, onClose, onDone }: { view: AccessView; asked: { cidr: string; officeId: string } | null; onClose: () => void; onDone: () => void }) {
   const { api } = useSession();
   const [label, setLabel] = useState('');
-  const [cidr, setCidr] = useState('');
-  const [office, setOffice] = useState(view.offices[0]?.id ?? '');
+  const [cidr, setCidr] = useState(asked?.cidr ?? '');
+  const [office, setOffice] = useState(asked?.officeId ?? view.offices[0]?.id ?? '');
   const [checked, setChecked] = useState(false);
   const { busy, error, run } = useDo();
   const range = /\/(?!32\s*$)\d+/.test(cidr) || cidr.includes(':');

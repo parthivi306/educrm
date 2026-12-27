@@ -64,9 +64,12 @@ export class Browser {
     this.device = out.body.browser.id;
     return this;
   }
-  async approve(): Promise<this> {
-    await this.send('POST', '/api/demo/approve', { what: 'browser' });
-    await this.send('POST', '/api/demo/approve', { what: 'network' });
+  /** IT approves this browser under Access with the number it shows, for everybody. There is no other way. */
+  async approvedBy(it: Browser): Promise<this> {
+    const { body: seen } = await this.send('GET', '/api/open/browser');
+    const { body: view } = await it.get('/access');
+    const done = await it.post(`/devices/${this.device}/approve`, { confirm: seen.browser.confirm, assetTag: 'TEST-01', officeId: 'gurugram', people: view.staff.map((p: { id: string }) => p.id) });
+    if (done.status !== 200) throw new Error(`not approved: ${done.text}`);
     return this;
   }
   /** A second signed-in person in the same browser, as on a shared office computer. */
@@ -125,12 +128,15 @@ async function read<T>(response: Response, cookies: Map<string, string>): Promis
   return { status: response.status, body, text, headers: response.headers };
 }
 
-export async function newWorkspace(): Promise<{ id: string; password: string; office: Browser }> {
+export async function newWorkspace(): Promise<{ id: string; password: string; opener: string; office: Browser; it: Browser }> {
   const headers = { origin: STAFF, 'cf-connecting-ip': `10.0.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` };
-  const made = (await (await SELF.fetch(`${STAFF}/api/workspaces`, { method: 'POST', headers })).json()) as { workspace: string };
-  const office = await new Browser(made.workspace).register();
-  await office.approve();
-  const info = await office.send('GET', '/api/open/info');
-  return { id: made.workspace, password: info.body.password, office };
+  const made = (await (await SELF.fetch(`${STAFF}/api/workspaces`, { method: 'POST', headers })).json()) as { workspace: string; opener: string };
+  // Whoever opened the workspace sits at IT's own computer. The office computer has to ask, like any other.
+  const it = await new Browser(made.workspace).register();
+  await it.send('POST', '/api/demo/setup', { opener: made.opener });
+  const { password } = (await it.send('GET', '/api/open/info')).body;
+  await it.signIn('rahul', password);
+  const office = await (await new Browser(made.workspace).register()).approvedBy(it);
+  return { id: made.workspace, password, opener: made.opener, office, it };
 }
 export const stubOf = (id: string): DurableObjectStub<Workspace> => testEnv.WORKSPACE.getByName(id);

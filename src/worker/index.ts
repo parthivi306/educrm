@@ -80,7 +80,7 @@ export default {
       if (!entry.ok) return refuse(url, 429, 'slow_down', entry.message);
       const id = newWorkspaceId(env.MASTER_KEY);
       const made = await env.WORKSPACE.getByName(id).createDemo(id);
-      return made.ok ? finish(Response.json({ workspace: id }, { headers: { 'cache-control': 'no-store' } }), url) : refuse(url, 503, 'fault', 'The test workspace could not be opened. Please try again.');
+      return made.ok ? finish(Response.json({ workspace: id, opener: made.opener }, { headers: { 'cache-control': 'no-store' } }), url) : refuse(url, 503, 'fault', 'The test workspace could not be opened. Please try again.');
     }
 
     const id = hook ? (url.pathname.split('/')[4] ?? '') : live ? (url.searchParams.get('w') ?? '') : (request.headers.get('x-workspace') ?? '');

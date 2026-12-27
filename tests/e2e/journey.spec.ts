@@ -51,6 +51,17 @@ test('one student, from the enquiry form to enrolled @live', async ({ browser })
     await expect(priya.getByRole('group', { name: 'Stage' }).locator('[aria-current]')).toHaveText(/Counselled/);
   });
 
+  await test.step('the summary follows at once, and every fact leads to where it came from', async () => {
+    const about = priya.getByRole('complementary', { name: 'About Nitin Verma' });
+    await expect(about.getByRole('heading', { name: 'Nitin at a glance' })).toBeVisible();
+    await expect(about).toContainText('Works full-time. Wants weekend classes and a fee in parts.');
+    await expect(about).toContainText('Online MBA, January 2027');
+    await about.getByTitle('Show the counselling outcome on the timeline').click();
+    await expect(priya.locator('[data-kind=outcome]')).toBeFocused();
+    await about.getByRole('button', { name: 'Nitin wrote on web chat' }).click();
+    await expect(priya.locator('li:focus')).toContainText('Mera naya number');
+  });
+
   await test.step('two programmes are compared and sent as a card', async () => {
     await priya.getByRole('button', { name: 'Compare and add' }).click();
     const dialog = priya.getByRole('dialog');

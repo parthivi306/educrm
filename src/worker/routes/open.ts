@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import { OFFICE_HOURS, isOpen } from '../../shared/time.ts';
-import { browserGate, type BrowserRow } from '../access/gate.ts';
-import { maskIp, matchNetwork, rangeFor } from '../access/network.ts';
+import { browserById, browserGate, visitor, type BrowserRow } from '../access/gate.ts';
+import { askForNetwork, maskIp, matchNetwork, rangeFor } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
 import { choosePassword, finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
 import { SYSTEM, type Ctx } from '../context.ts';
 import { callById, setAnswer } from '../gateway/calls.ts';
 import { handleCallback, invite } from '../gateway/gateway.ts';
 import { signSimulator } from '../gateway/providers.ts';
-import { newId } from '../kit/crypto.ts';
+import { newId, sameText } from '../kit/crypto.ts';
+import { settleRequest } from '../domain/security.ts';
 import { OPEN } from '../domain/students.ts';
 import { Refusal, badRequest } from '../kit/refusal.ts';
 
@@ -30,10 +31,11 @@ function route<S extends z.ZodType>(method: 'GET' | 'POST', path: string, demo: 
   OPEN_ROUTES.push({ method, path, demo, body, run: run as OpenRoute['run'] });
 }
 
-const browserState = (ctx: Ctx, incoming: Incoming, b: BrowserRow | null) => ({
-  browser: b ? { id: b.id, status: b.status, confirm: b.confirm, label: b.label } : null,
-  network: { address: maskIp(incoming.seen.ip), approved: b?.status === 'approved' ? !!matchNetwork(ctx, incoming.seen, b.office_id) : false },
-});
+const browserState = (ctx: Ctx, incoming: Incoming, b: BrowserRow | null) => {
+  const approved = b?.status === 'approved' && !!matchNetwork(ctx, incoming.seen, b.office_id);
+  if (b?.status === 'approved' && !approved) askForNetwork(ctx, incoming.seen, b.id);
+  return { browser: b ? { id: b.id, status: b.status, confirm: b.confirm, label: b.label, askedAt: b.created_at } : null, network: { address: maskIp(incoming.seen.ip), approved } };
+};
 
 route('GET', '/open/info', false, null, (ctx) => ({
   body: {
@@ -59,29 +61,37 @@ route('POST', '/open/signin/code', false, z.object({ ticket: z.string().max(40),
 
 // ── Test workspaces only ──────────────────────────────────────────────────────
 
-/** The reviewer acts as the IT approver, for a workspace that holds only made-up people. */
-route('POST', '/demo/approve', true, z.object({ what: z.enum(['browser', 'network']) }), async (ctx, incoming, body) => {
+/**
+ * The first minute of a test workspace, like the first minute of an office: the browser that opened it
+ * becomes the IT approver's own computer, for that one person, and its connection the office network.
+ * Every other computer is refused until IT approves it under Access. There is no other way in.
+ */
+route('POST', '/demo/setup', true, z.object({ opener: z.string().max(80) }), async (ctx, incoming, body) => {
   const b = await browserGate(ctx, incoming);
   if (!b) throw new Refusal(401, 'browser_proof', 'Register this browser first.');
-  if (b.status === 'revoked') throw new Refusal(403, 'browser_revoked', 'This browser was removed. Open a new test workspace, or register this browser again.');
+  if (b.status === 'revoked') throw new Refusal(403, 'browser_revoked', 'This browser was removed. Its key stays blocked.');
+  if (!sameText(ctx.meta('opener') ?? '', ctx.keys.verifier(body.opener))) {
+    ctx.commit(() => ctx.audit(visitor(b.id, maskIp(incoming.seen.ip)), 'browser.approve', 'refused', { target: b.id, reason: 'only_it' }));
+    throw new Refusal(403, 'only_it', 'Only the IT approver can approve a computer.');
+  }
+  const range = incoming.seen.ip ? rangeFor(incoming.seen.ip) : null;
+  if (!range) throw badRequest('This network address could not be read.', 'network');
   ctx.commit(() => {
-    if (body.what === 'browser') {
-      ctx.db.run(`UPDATE devices SET status = 'approved', approved_by = 'rahul', approved_at = ?, office_id = 'gurugram', asset_tag = 'TEST-01' WHERE id = ?`, ctx.now(), b.id);
-      for (const p of ctx.db.all<{ id: string }>('SELECT id FROM staff')) ctx.db.run('INSERT INTO device_people (device_id, staff_id) VALUES (?, ?) ON CONFLICT DO NOTHING', b.id, p.id);
+    if (b.status === 'pending') {
+      ctx.db.run(`UPDATE devices SET status = 'approved', approved_by = 'rahul', approved_at = ?, office_id = 'gurugram', asset_tag = 'IT-01' WHERE id = ?`, ctx.now(), b.id);
+      ctx.db.run(`INSERT INTO device_people (device_id, staff_id) VALUES (?, 'rahul') ON CONFLICT DO NOTHING`, b.id);
+      settleRequest(ctx, null, b.id, 'The IT approver’s own computer');
       ctx.audit(SYSTEM, 'browser.approve', 'done', { target: b.id, reason: 'demo_workspace' });
-    } else {
-      const range = incoming.seen.ip ? rangeFor(incoming.seen.ip) : null;
-      if (!range) throw badRequest('This network address could not be read.', 'network');
-      const known = ctx.db.one<{ id: string }>(`SELECT id FROM networks WHERE cidr = ? AND office_id = 'gurugram'`, range.cidr);
-      if (known) ctx.db.run(`UPDATE networks SET status = 'approved' WHERE id = ?`, known.id);
-      else ctx.db.insert('networks', { id: newId('nw'), office_id: 'gurugram', cidr: range.cidr, label: `Reviewer's connection (${range.family})`, approved_by: 'rahul', created_at: ctx.now() });
+    }
+    if (!matchNetwork(ctx, incoming.seen, 'gurugram')) {
+      ctx.db.run(`DELETE FROM networks WHERE cidr = ? AND office_id = 'gurugram'`, range.cidr);
+      ctx.db.insert('networks', { id: newId('nw'), office_id: 'gurugram', cidr: range.cidr, label: `Reviewer's connection (${range.family})`, approved_by: 'rahul', created_at: ctx.now() });
       ctx.audit(SYSTEM, 'network.approve', 'done', { reason: 'demo_workspace', detail: { family: range.family } });
     }
     ctx.touch('devices');
   });
-  return { body: browserState(ctx, incoming, await latest(ctx, b.id)) };
+  return { body: browserState(ctx, incoming, browserById(ctx, b.id)) };
 });
-const latest = async (ctx: Ctx, id: string) => ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm FROM devices WHERE id = ?', id);
 
 async function reviewer(ctx: Ctx, incoming: Incoming): Promise<BrowserRow> {
   const b = await browserGate(ctx, incoming);

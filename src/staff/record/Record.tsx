@@ -1,4 +1,4 @@
-import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Eraser, Headset, IdentificationCard, LinkSimple, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, ArrowDown, ArrowLeft, CaretDown, DoorOpen, DotsThree, Eraser, Headset, IdentificationCard, LinkSimple, ListBullets, LockKey, NotePencil, Phone, SidebarSimple, UserSwitch, VideoCamera, X, XCircle } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
@@ -8,19 +8,19 @@ import { clockTime, dayAndTimeIn } from '../../shared/time.ts';
 import { CHANNEL_ICON } from '../../ui/channels.tsx';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, type ApiError } from '../../ui/kit.tsx';
-import { courseName, firstName } from '../../ui/words.ts';
+import { channelVia, courseName, firstName } from '../../ui/words.ts';
 import { useCalls, type CallKind } from '../lib/calls.tsx';
 import { dropDrafts } from '../lib/drafts.ts';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord, TimelineEvent } from '../lib/types.ts';
 import { openStudentPage } from '../lib/windows.ts';
 import { Composer } from './Composer.tsx';
-import { CloseDialog, DetailsDialog, OutcomeDialog, ReopenDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
+import { CloseDialog, DetailsDialog, OutcomeDialog, ReopenDialog, ReplaceDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
 import { usePrivateLink } from './link.ts';
 import { Panel } from './Panel.tsx';
 import { ProgrammesDialog } from './ProgrammesDialog.tsx';
 import { ReassignDialog } from './ReassignDialog.tsx';
-import { DayLine, TimelineItem, channelsIn, dayLabel } from './TimelineItem.tsx';
+import { ChoicesItem, DayLine, TimelineItem, channelsIn, dayLabel, rowsOf } from './TimelineItem.tsx';
 import { When } from './When.tsx';
 import { WhyThem } from './WhyThem.tsx';
 
@@ -34,6 +34,8 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
   const [path] = useLocation();
   const [open, setOpen] = useState<Open>(null);
   const [drawer, setDrawer] = useState(false);
+  /** The entry on the timeline that a fact beside it comes from. */
+  const [source, setSource] = useState<{ event: number } | null>(null);
   useEffect(() => {
     if (new URLSearchParams(search).get('do') !== 'outcome') return;
     setOpen('outcome');
@@ -71,12 +73,12 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
   }
   if (!data) return <Bones rows={7} className="p-6" />;
   const close = () => setOpen(null);
-  const panel = <Panel record={data} onOutcome={() => setOpen('outcome')} onProgrammes={() => setOpen('programmes')} onDetails={() => setOpen('details')} />;
+  const panel = <Panel record={data} onSource={(event) => { setDrawer(false); setSource({ event }); }} onOutcome={() => setOpen('outcome')} onProgrammes={() => setOpen('programmes')} onDetails={() => setOpen('details')} />;
   return (
     <div className="flex h-full min-w-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <Header record={data} onOpen={setOpen} onBack={onBack} onDrawer={() => setDrawer(true)} />
-        <Conversation key={id} record={data} />
+        <Conversation key={id} record={data} source={source} />
       </div>
       <aside className="scroll hidden w-[318px] shrink-0 border-l border-line bg-white min-[1180px]:block" aria-label={`About ${data.student.name}`}>{panel}</aside>
       {drawer && (
@@ -238,7 +240,7 @@ function StageDialog({ record, onClose }: { record: StudentRecord; onClose: () =
 
 const ALL: Channel[] = ['chat', 'whatsapp', 'sms', 'email', 'call', 'video', 'visit'];
 
-function Conversation({ record }: { record: StudentRecord }) {
+function Conversation({ record, source }: { record: StudentRecord; source: { event: number } | null }) {
   const { api, me } = useSession();
   const { student } = record;
   const name = firstName(student.name);
@@ -250,6 +252,8 @@ function Conversation({ record }: { record: StudentRecord }) {
   const box = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [unread, setUnread] = useState(false);
+  const [jump, setJump] = useState<number | null>(null);
+  useEffect(() => { if (source) { setOnly(null); setJump(source.event); } }, [source]);
 
   // A live refresh returns the newest page. Older pages stay where they are.
   const all = useMemo(() => {
@@ -258,12 +262,24 @@ function Conversation({ record }: { record: StudentRecord }) {
   }, [older, record.timeline]);
   const more = older ? older.more : record.more;
   const counts = useMemo(() => channelsIn(all), [all]);
+  const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
   const shown = only ? all.filter((e) => e.channel === only) : all;
+  const rows = rowsOf(shown, now);
   const newest = record.timeline.at(-1)?.id;
 
   const toEnd = useCallback((smooth = false) => { const el = box.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); setUnread(false); }, []);
   useLayoutEffect(() => { toEnd(); }, [toEnd, only]);
   useLayoutEffect(() => { if (atEnd.current) toEnd(); else setUnread(true); }, [newest, toEnd]);
+  useEffect(() => {
+    if (jump === null || only) return;
+    setJump(null);
+    const el = document.getElementById(`event-${jump}`);
+    if (!el) return;
+    atEnd.current = false;
+    el.scrollIntoView({ block: 'center' });
+    el.focus({ preventScroll: true });
+    el.animate([{ backgroundColor: 'var(--color-marigold)' }, { backgroundColor: 'transparent' }], { duration: 1600, easing: 'ease-out' });
+  }, [jump, only]);
   // The composer grows and shrinks. The last message stays in view if it was in view.
   useEffect(() => {
     const el = box.current;
@@ -285,31 +301,38 @@ function Conversation({ record }: { record: StudentRecord }) {
   let day = '';
   return (
     <>
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-line bg-paper px-4 py-1.5 [scrollbar-width:none] sm:px-5" role="group" aria-label="Filter the timeline by channel">
-        <button type="button" aria-pressed={!only} onClick={() => setOnly(null)} className={cx('min-h-8 rounded-md px-2.5 text-sm whitespace-nowrap', !only ? 'bg-rail text-white' : 'text-soft hover:bg-well')}>Everything</button>
-        {ALL.map((c) => {
-          const Icon = CHANNEL_ICON[c];
-          const n = counts.get(c) ?? 0;
-          return (
-            <button key={c} type="button" aria-pressed={only === c} disabled={!n} onClick={() => setOnly(only === c ? null : c)} title={`${CHANNELS[c]}: ${n}`} className={cx('inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap', only === c ? 'bg-rail text-white' : n ? 'text-soft hover:bg-well' : 'text-faint opacity-60')}>
-              <Icon size={16} weight={only === c ? 'fill' : 'regular'} aria-hidden /><span className="max-xl:sr-only">{CHANNELS[c]}</span> <span className="text-xs">{n}</span>
-            </button>
-          );
-        })}
+      {/* All eight share the width, so none of the seven channels is ever cut off. */}
+      <div className="@container border-b border-line bg-paper px-2 sm:px-3">
+        <div className="grid grid-cols-8 gap-0.5 py-1" role="group" aria-label="Filter the timeline by channel">
+          {[null, ...ALL].map((c) => {
+            const Icon = c ? CHANNEL_ICON[c] : ListBullets;
+            const here = only === c;
+            return (
+              <button key={c ?? 'all'} type="button" aria-pressed={here} onClick={() => setOnly(here ? null : c)}
+                className={cx('grid min-h-11 min-w-0 grid-cols-[1fr_auto_auto_1fr] content-center items-center gap-x-1 rounded-md px-0.5 text-sm @4xl:flex @4xl:min-h-8 @4xl:justify-center @4xl:gap-x-1.5', here ? 'bg-rail text-white' : 'text-ink hover:bg-well')}>
+                <Icon size={17} weight={here ? 'fill' : 'regular'} className={cx('col-start-2', !here && 'text-leaf')} aria-hidden />
+                <span className="col-span-full row-start-2 truncate text-center text-xs @max-md:sr-only @4xl:text-sm">{c ? CHANNELS[c] : 'Everything'}</span>
+                <span className={cx('col-start-3 row-start-1 text-xs', !here && 'text-soft')}>{c ? (counts.get(c) ?? 0) : total}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
       <div className="relative min-h-0 flex-1">
         <div ref={box} tabIndex={0} aria-label={`${student.name}'s timeline`} role="region" className="scroll h-full px-4 py-4 sm:px-5" onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (atEnd.current) setUnread(false); }}>
           <div className="mx-auto flex min-h-full max-w-[820px] flex-col justify-end">
             {more && !only && <div className="mb-3 text-center"><Button size="sm" kind="quiet" busy={loading.busy} onClick={loadOlder}>Show earlier</Button></div>}
             {loading.error && <Notice tone="stop">{loading.error.message}</Notice>}
+            {only && !shown.length && <p className="py-8 text-center text-soft">Nothing with {name} {only === 'visit' ? 'at the front desk' : channelVia(only)} yet.</p>}
             <ol>
-              {shown.map((e, i) => {
+              {rows.map((row, i) => {
+                const e = row[0]!;
                 const label = dayLabel(e.at, now);
                 const head = label !== day;
                 day = label;
                 return [
                   head && <DayLine key={`d${e.id}`}>{label}</DayLine>,
-                  <TimelineItem key={e.id} event={e} student={name} now={now} last={i === shown.length - 1} tools={writes && e.actionId ? { busy: tools.busy, cancel: (a) => void tools.change(`/messages/${a}/cancel`, {}, 'Message cancelled'), release: (a) => void tools.change(`/messages/${a}/release`, {}, 'Message released') } : undefined} />,
+                  row.length > 1 ? <ChoicesItem key={e.id} events={row} student={name} now={now} last={i === rows.length - 1} /> : <TimelineItem key={e.id} event={e} student={name} now={now} last={i === rows.length - 1} tools={writes && e.actionId ? { busy: tools.busy, cancel: (a) => void tools.change(`/messages/${a}/cancel`, {}, 'Message cancelled'), release: (a) => void tools.change(`/messages/${a}/release`, {}, 'Message released') } : undefined} />,
                 ];
               })}
             </ol>
@@ -344,7 +367,11 @@ function SuggestionStrip({ record }: { record: StudentRecord }) {
   const name = firstName(record.student.name);
   const { busy, error, change } = useChange(record.student.id);
   const [setting, setSetting] = useState(false);
+  /** The time that would push out what is planned. */
+  const [instead, setInstead] = useState<number | null>(null);
   const settle = (accept: boolean, at?: number, said?: string) => void change(`/suggestions/${s.id}`, { accept, ...(at ? { at } : {}) }, said);
+  const add = (at: number) => { setSetting(false); if (record.step) setInstead(at); else settle(true, at, `Callback set for ${dayAndTimeIn(at, record.now)}`); };
+  const replace = () => void change(`/suggestions/${s.id}`, { accept: true, at: instead, replaces: record.step?.id }, `Callback set for ${dayAndTimeIn(instead!, record.now)}`).then(() => setInstead(null));
   const withWhom = s.withWhom ? ` with ${s.withWhom}` : '';
   return (
     <div className="border-t border-due-line bg-due-tint px-4 py-2.5 sm:px-5" role="region" aria-label="Suggested next step">
@@ -354,22 +381,23 @@ function SuggestionStrip({ record }: { record: StudentRecord }) {
             {s.kind === 'no_calls' ? `${name} asked for no calls` : s.at ? `${name} asked for a call: ${dayAndTimeIn(s.at, record.now)}${withWhom && `,${withWhom}`}` : s.ask === 'am_or_pm' ? `${name} asked for a call${withWhom}. Morning or evening?` : `${name} asked for a call${withWhom}. When?`}
           </b>
           <div className="truncate text-sm text-due" title={s.phrase}>“{s.phrase}”</div>
-          <div className="text-sm text-soft">Found by fixed rules, not by AI.{s.kind === 'callback' && record.step ? ' Adding it replaces the current next step.' : ''}</div>
+          <div className="text-sm text-soft">Found by fixed rules, not by AI.{s.kind === 'callback' && record.step ? ' Another step is planned, so you are asked before it is replaced.' : ''}</div>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {s.kind === 'no_calls' ? <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, 'Calls switched off')}>Stop calls</Button>
             : s.at ? (
               <>
-                <Button size="sm" kind="primary" busy={busy} onClick={() => settle(true, undefined, `Callback set for ${dayAndTimeIn(s.at!, record.now)}`)}>Add {clockTime(s.at)}</Button>
-                {s.alternative && <Button size="sm" disabled={busy} onClick={() => settle(true, s.alternative!, `Callback set for ${dayAndTimeIn(s.alternative!, record.now)}`)}>Office opens {dayAndTimeIn(s.alternative, record.now)}</Button>}
+                <Button size="sm" kind="primary" busy={busy} onClick={() => add(s.at!)}>Add {clockTime(s.at)}</Button>
+                {s.alternative && <Button size="sm" disabled={busy} onClick={() => add(s.alternative!)}>Office opens {dayAndTimeIn(s.alternative, record.now)}</Button>}
               </>
-            ) : s.ask === 'am_or_pm' ? (s.options ?? []).map((o) => <Button key={o} size="sm" kind="primary" disabled={busy} onClick={() => settle(true, o, `Callback set for ${dayAndTimeIn(o, record.now)}`)}>{clockTime(o)}</Button>)
+            ) : s.ask === 'am_or_pm' ? (s.options ?? []).map((o) => <Button key={o} size="sm" kind="primary" disabled={busy} onClick={() => add(o)}>{clockTime(o)}</Button>)
             : <Button size="sm" kind="primary" onClick={() => setSetting(true)}>Choose a time</Button>}
           <Button size="sm" kind="quiet" disabled={busy} onClick={() => settle(false)}>Dismiss</Button>
         </div>
       </div>
       {error && <p className="mt-1 text-sm text-stop" role="alert">{error.message}</p>}
-      {setting && <TimeDialog name={name} now={record.now} busy={busy} onClose={() => setSetting(false)} onPick={(at) => settle(true, at, `Callback set for ${dayAndTimeIn(at, record.now)}`)} />}
+      {setting && <TimeDialog name={name} now={record.now} busy={busy} onClose={() => setSetting(false)} onPick={add} />}
+      {instead !== null && <ReplaceDialog record={record} at={instead} note={s.withWhom ? `With ${s.withWhom}` : ''} busy={busy} onClose={() => setInstead(null)} onReplace={replace} />}
     </div>
   );
 }

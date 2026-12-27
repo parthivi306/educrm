@@ -8,8 +8,10 @@ import { clockTime, dayAndTime } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, Field, Notice, Tag, Wide, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, plural } from '../../ui/words.ts';
+import { requestRef } from '../Denied.tsx';
 import { ACTION_GROUPS, actionName, reasonName } from '../lib/log.ts';
 import { useSession } from '../lib/session.tsx';
+import { Tabs } from '../Tabs.tsx';
 import type { ActionEvidence, Alert, AuditRow, AuditView, Stop } from '../lib/types.ts';
 import { StateTag } from '../record/TimelineItem.tsx';
 
@@ -22,6 +24,8 @@ export default function Security() {
   const person = new URLSearchParams(useSearch()).get('person') ?? '';
   const [chosen, setTab] = useState<Tab | null>(log && person ? 'log' : null);
   const [evidence, setEvidence] = useState<string | null>(null);
+  /** Whose entries the log starts with. */
+  const [read, setRead] = useState(person);
   const { data, error, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<{ now: number; alerts: Alert[]; stops: Stop[] }>('/alerts') });
   const open = data?.alerts.filter((a) => a.open) ?? [];
   // With nothing to handle, a manager starts on the log. The choice is made once, so a new alert never moves the page.
@@ -35,19 +39,15 @@ export default function Security() {
           <div><h1 className="text-xl">{!data ? 'Security' : open.length ? `${plural(open.length, 'alert')} to look at` : 'Nothing needs your attention'}</h1><p className="text-soft">Students appear as references, never by name, so this page is no way around the access rules.</p></div>
           {log && <Verify />}
         </div>
-        <div className="mt-5 flex gap-1 border-b border-line" role="tablist">
-          {([['alerts', 'Alerts'], ...(log ? [['log', 'Activity log'], ['stops', 'Stopped messages']] : [])] as Array<[Tab, string]>).map(([t, label]) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={cx('-mb-px min-h-10 border-b-[3px] px-3.5 font-[560]', tab === t ? 'border-leaf text-ink' : 'border-transparent text-soft hover:text-ink')}>{label}{t === 'alerts' && open.length > 0 && <span className="ml-1.5 rounded-sm bg-due-tint px-1.5 text-sm text-due">{open.length}</span>}</button>
-          ))}
-        </div>
+        <div className="mt-5"><Tabs<Tab> label="Security" now={tab} onPick={setTab} tabs={[['alerts', 'Alerts', open.length], ...(log ? [['log', 'Activity log'], ['stops', 'Stopped messages']] as Array<[Tab, string]> : [])]} /></div>
         <div className="pt-4">
           {error && !data ? <Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice> : !data || !chosen ? <Bones rows={5} className="px-0" /> : tab === 'alerts' ? (
-            data.alerts.length === 0 ? <Empty icon={<SealCheck size={34} weight="fill" />} title="No alerts">Refused exports, unknown browsers, repeated requests and other attempts will show up here as they happen.</Empty> : <ul className="space-y-2.5">{data.alerts.map((a) => <AlertCard key={a.id} a={a} onEvidence={log ? setEvidence : undefined} />)}</ul>
+            data.alerts.length === 0 ? <Empty icon={<SealCheck size={34} weight="fill" />} title="No alerts">Refused exports, unknown browsers, repeated requests and other attempts will show up here as they happen.</Empty> : <ul className="space-y-2.5">{data.alerts.map((a) => <AlertCard key={a.id} a={a} onEvidence={log ? setEvidence : undefined} onLog={log ? () => { setRead(a.staffId ?? ''); setTab('log'); } : undefined} />)}</ul>
           ) : tab === 'stops' ? (
             data.stops.length === 0 ? <Empty title="No message has been stopped">When a student withdraws permission, scheduled messages are stopped at the moment of sending and listed here.</Empty> : (
               <ul className="divide-y divide-line border-y border-line">{data.stops.map((s) => <li key={s.id} className="flex flex-wrap items-center gap-3 py-3"><StateTag state={s.state as SendState} /><span className="min-w-0 flex-1">{CHANNELS[s.channel]} message{s.reason ? `. ${s.reason}` : ''}</span><span className="text-sm text-soft">{dayAndTime(s.at, data.now)}</span><Button size="sm" onClick={() => setEvidence(s.id)}>See the evidence</Button></li>)}</ul>
             )
-          ) : <Log key={person} person={person} />}
+          ) : <Log key={read} person={read} />}
         </div>
       </div>
       {evidence && <Evidence id={evidence} onClose={() => setEvidence(null)} />}
@@ -68,10 +68,10 @@ function Verify() {
   );
 }
 
-function AlertCard({ a, onEvidence }: { a: Alert; onEvidence?: ((id: string) => void) | undefined }) {
+function AlertCard({ a, onEvidence, onLog }: { a: Alert; onEvidence?: ((id: string) => void) | undefined; onLog?: (() => void) | undefined }) {
   const now = useOfficeNow();
   const [doing, setDoing] = useState<'resolve' | 'browser' | 'sessions' | null>(null);
-  const facts = [a.staff && `Account: ${a.staff}`, a.student, a.device && `Browser: ${a.device}`, a.network && `From ${a.network}`].filter(Boolean);
+  const facts = [a.staff && `Account: ${a.staff}`, a.student, a.device && `Browser: ${a.device}`, a.deviceId && `Request ${requestRef(a.deviceId)}`, a.network && `From ${a.network}`].filter(Boolean);
   return (
     <li className={cx('rounded-lg border px-4 py-3.5', a.open ? 'border-due-line bg-white' : 'border-line')}>
       <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -79,14 +79,15 @@ function AlertCard({ a, onEvidence }: { a: Alert; onEvidence?: ((id: string) => 
         <div className="min-w-0 flex-1 basis-72">
           <h2 className={cx(!a.open && 'text-soft')}>{ALERTS[a.kind] ?? a.kind}{a.count > 1 && <span className="font-normal text-soft">, {a.count} times</span>}</h2>
           <p className="text-sm text-soft">{facts.join('. ')}</p>
-          {a.resolution && <p className="mt-1 text-sm">Handled by {firstName(a.resolver ?? '')}: {a.resolution}</p>}
+          {a.resolution && <p className="mt-1 text-sm">{a.resolver ? `Handled by ${firstName(a.resolver)}` : 'Settled'}: {a.resolution}</p>}
         </div>
         <time className="text-sm text-soft">{dayAndTime(a.lastAt, now)}</time>
         {a.open && (
           <div className="flex basis-full flex-wrap gap-2 pl-[38px]">
             <Button size="sm" kind="primary" onClick={() => setDoing('resolve')}>Mark as handled</Button>
             {a.actionId && onEvidence && <Button size="sm" onClick={() => onEvidence(a.actionId!)}>See the evidence</Button>}
-            {a.deviceId && a.kind !== 'revoked_browser' && <Button size="sm" onClick={() => setDoing('browser')}>Remove this browser</Button>}
+            {onLog && a.staffId && <Button size="sm" onClick={onLog}>See {firstName(a.staff ?? '')} in the log</Button>}
+            {a.deviceId && a.kind !== 'revoked_browser' && a.kind !== 'wrong_role' && <Button size="sm" onClick={() => setDoing('browser')}>Remove this browser</Button>}
             {a.staffId && <Button size="sm" onClick={() => setDoing('sessions')}>Sign {firstName(a.staff ?? '')} out everywhere</Button>}
           </div>
         )}

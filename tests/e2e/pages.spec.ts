@@ -5,7 +5,8 @@ import { Office, openStudent, pageSlack } from './office.ts';
 const SIZES = { desk: { width: 1440, height: 900 }, 'small laptop': { width: 1093, height: 614 }, phone: { width: 390, height: 844 } };
 
 async function broken(page: Page): Promise<string[]> {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  // Not for a dot that pulses as long as somebody waits: that one never ends.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime))).map((a) => a.finished.catch(() => undefined))));
   const { violations } = await new AxeBuilder({ page }).analyze();
   return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
 }
@@ -39,12 +40,24 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   await door.goto(office.door);
   await expect(door.getByRole('button', { name: /Priya Nair/ })).toBeVisible();
   await inspect(door, 'sign-in page');
+  const stranger = await office.phone();
+  await stranger.goto(office.door);
+  await expect(stranger.getByRole('heading', { name: 'This browser isn’t registered with the office' })).toBeVisible();
+  await inspect(stranger, 'access denied');
 
   const priya = await office.signIn('Priya Nair');
   await expect(priya.getByText('Planned for today')).toBeVisible();
   await inspect(priya, 'today');
   await openStudent(priya, 'Aarav Sharma');
   await inspect(priya, 'record');
+  // Seven channels, all in view with their names: on a small laptop, on one at 125 %, and on a big screen.
+  for (const [width, height] of [[1366, 768], [1093, 614], [1920, 1080]] as const) {
+    await priya.setViewportSize({ width, height });
+    const cut = await priya.getByRole('group', { name: 'Filter the timeline by channel' }).getByRole('button').evaluateAll((all) =>
+      all.filter((b) => { const name = b.querySelector('span')!; const box = b.getBoundingClientRect(); return name.offsetWidth < 10 || name.scrollWidth > name.clientWidth || box.right > innerWidth || box.left < 0; }).map((b) => b.textContent));
+    expect(cut, `${width} px`).toEqual([]);
+  }
+  await priya.setViewportSize(SIZES.desk);
   await priya.getByRole('button', { name: 'Compare and add' }).click();
   await inspect(priya, 'programmes dialog', ['desk', 'phone']);
   await priya.keyboard.press('Escape');
@@ -79,8 +92,16 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   const arjun = await office.signIn('Arjun Rao');
   await expect(arjun.getByText('How far students get')).toBeVisible();
   await inspect(arjun, 'business');
+  for (const [tab, title] of [['Which sources work', 'Which sources bring students who enrol'], ['Room for more', 'Room for more students']] as const) {
+    await arjun.getByRole('tab', { name: tab }).click();
+    await expect(arjun.getByRole('heading', { name: title })).toBeVisible();
+    await inspect(arjun, tab, ['desk', 'phone']);
+  }
   await arjun.getByRole('link', { name: /^People/ }).click();
-  await expect(arjun.getByRole('heading', { name: 'What each role may do' })).toBeVisible();
+  await arjun.getByRole('tab', { name: 'What each role may do' }).click();
+  await expect(arjun.getByRole('rowheader', { name: /Export/ })).toBeVisible();
+  await inspect(arjun, 'what each role may do');
+  await arjun.getByRole('tab', { name: 'Everybody with an account' }).click();
   await inspect(arjun, 'people');
   await arjun.getByRole('button', { name: 'Stop access for Kabir Mehta' }).click();
   await inspect(arjun, 'stop access', ['desk', 'phone']);

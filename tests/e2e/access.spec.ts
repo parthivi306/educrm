@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { Office, inChrome, openStudent, signInWithCode } from './office.ts';
+import { Office, approveAsIt, inChrome, numberOn, openStudent, signInWithCode } from './office.ts';
 
 test('only a registered browser, a known network and the right person open a record @live', async ({ browser }) => {
   const office = await Office.open(browser);
@@ -24,7 +24,7 @@ test('only a registered browser, a known network and the right person open a rec
     await expect(rahul.getByRole('heading', { name: '1 browser waiting for approval' })).toBeVisible();
     await rahul.getByRole('button', { name: 'Approve', exact: true }).click();
     const dialog = rahul.getByRole('dialog');
-    await dialog.getByLabel('Asset tag').fill('GGN-014');
+    await dialog.getByLabel('Asset tag').fill('GGN-022');
     await dialog.getByRole('checkbox', { name: 'Priya Nair' }).check({ force: true });
     await dialog.getByLabel('Number on their screen').fill(number === '111111' ? '222222' : '111111');
     await dialog.getByRole('button', { name: 'Approve browser' }).click();
@@ -62,13 +62,13 @@ test('only a registered browser, a known network and the right person open a rec
     await thief.addCookies(await laptop.cookies());
     const page = await thief.newPage();
     await page.goto(priya.url());
-    await expect(page.getByText(/couldn't prove who it is|Three checks before any student record opens|no longer has access/)).toBeVisible();
+    await expect(page.getByText(/couldn't prove who it is|You are signed out|isn’t registered with the office/)).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Aarav');
     await thief.close();
   });
 
   await test.step('removing the browser clears its screen at once', async () => {
-    const row = rahul.getByRole('listitem').filter({ hasText: 'GGN-014' });
+    const row = rahul.getByRole('listitem').filter({ hasText: 'GGN-022' });
     await row.getByRole('button', { name: 'Remove' }).click();
     await rahul.getByRole('dialog').getByRole('textbox').fill('Laptop reported lost');
     await rahul.getByRole('button', { name: 'Remove browser' }).click();
@@ -85,12 +85,13 @@ test('the manager removes the browser everybody sits at, and it comes back only 
   const { office, page: arjun } = await Office.openAs(browser, /^Manager/);
   const priya = await office.enter('priya');
   await arjun.getByRole('link', { name: 'Access' }).click();
-  await arjun.getByRole('button', { name: 'Remove' }).first().click();
+  await arjun.getByRole('listitem').filter({ hasText: 'GGN-014' }).getByRole('button', { name: 'Remove' }).click();
   await arjun.getByRole('dialog').getByRole('textbox').fill('Laptop reported lost');
   await arjun.getByRole('button', { name: 'Remove browser' }).click();
   for (const page of [arjun, priya]) await expect(page.getByRole('heading', { name: 'This browser no longer has access' })).toBeVisible();
   await arjun.getByRole('button', { name: 'Register this browser again' }).click();
-  await arjun.getByRole('button', { name: 'Approve as the IT approver' }).click();
+  // IT's own computer was not removed, and approves the new request.
+  await approveAsIt(office.it, await numberOn(arjun));
   await signInWithCode(arjun, 'Arjun Rao');
   // The second tab asks too, and leaves the new key of the first one alone.
   await priya.getByRole('button', { name: 'Register this browser again' }).click();
@@ -162,7 +163,7 @@ test('a screen nobody is using warns for a minute, then signs itself out', async
   await expect(page.locator('body')).not.toContainText('Aarav');
 });
 
-test('a line that switches to its second address closes the screen, and one click in a test workspace brings it back', async ({ browser }) => {
+test('a line that switches to its second address closes the screen, and only IT opens it again', async ({ browser }) => {
   test.skip(!!process.env['BASE_URL'], 'On a deployed site only Cloudflare can say where a request comes from.');
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');
@@ -176,8 +177,14 @@ test('a line that switches to its second address closes the screen, and one clic
     await expect(priya.getByRole('heading', { name: 'Not an office network' })).toBeVisible();
     await expect(priya.getByText(/2001:db8:1:2:•/)).toBeVisible();
     await expect(priya.locator('body')).not.toContainText('Aarav');
-    await priya.getByRole('button', { name: 'Approve this connection too' }).click();
+    // Priya can't approve it. The whole line has moved, so IT's page closed too, and only that one has the button.
+    await expect(priya.getByRole('button', { name: 'Approve this connection too' })).toHaveCount(0);
+    await office.it.getByRole('button', { name: 'Refuse' }).or(office.it.getByRole('link', { name: 'Security' })).first().click({ timeout: 3_000 }).catch(() => undefined);
+    await priya.getByRole('button', { name: 'Open the IT approver’s page' }).click();
+    await office.it.getByRole('button', { name: /^Approve this connection/ }).click();
+    await expect(office.it.getByRole('link', { name: 'Security' })).toBeVisible();
     // Back where they were, without signing in again.
+    await priya.getByRole('button', { name: 'Check again' }).click();
     await expect(priya.getByRole('heading', { level: 1, name: /Pipeline|Aarav Sharma/ })).toBeVisible();
     await from();
     await priya.getByRole('link', { name: 'Today' }).click();
@@ -190,8 +197,18 @@ test('a line that switches to its second address closes the screen, and one clic
     await expect(page.getByRole('button', { name: /Arjun Rao/ })).toBeVisible();
     await from('198.51.100.9');
     await page.getByRole('button', { name: /Arjun Rao/ }).click();
-    await expect(page.getByText('198.51.100.•')).toBeVisible();
-    await page.getByRole('button', { name: 'Approve this connection' }).click();
+    await expect(page.getByRole('heading', { name: 'This is not an office network' })).toBeVisible();
+    await expect(page.getByText('198.51.100.•').first()).toBeVisible();
+    // This time only that one computer moved. IT sees the address that was refused, and says that it is the office's.
+    await from();
+    // The made-up address holds for every page of this browser, so IT's page may have closed as well.
+    await office.it.reload();
+    await office.it.getByRole('link', { name: 'Access' }).click();
+    await office.it.getByRole('button', { name: 'Approve this connection' }).click();
+    await office.it.getByRole('dialog').getByLabel('Name').fill('Second line');
+    await office.it.getByRole('dialog').getByRole('button', { name: 'Approve network' }).click();
+    await expect(office.it.getByText('Second line')).toBeVisible();
+    await from('198.51.100.9');
     await signInWithCode(page, 'Arjun Rao');
   });
   office.quiet(/403 /);

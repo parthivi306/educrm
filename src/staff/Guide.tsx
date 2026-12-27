@@ -51,8 +51,8 @@ function Part({ icon, title, open, children }: { icon: ReactNode; title: string;
 
 const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
   counsellor: [
-    { text: 'Open Aarav. All seven channels sit on one line. Your name and the time lie faintly across the screen, so a photo would show whose screen it was.', to: '/today/HERO', go: 'Open Aarav' },
-    { text: 'He asked for a call “kal shaam 5 baje”. Press Add 5:00 pm and it becomes the next step.' },
+    { text: 'Open Aarav. All seven channels sit on one line, and “Aarav at a glance” tells you who he is in ten seconds. Click an underlined fact to see where it comes from.', to: '/today/HERO', go: 'Open Aarav' },
+    { text: 'He asked for a call “kal shaam 5 baje”. Press Add 5:00 pm and it becomes the next step. If another step is planned, you are asked before it is replaced.' },
     { text: 'Press Call, then Voice call or Video call. You are also the student: Aarav’s page opens in a second window and rings there. Both microphones are real. A phone call is simulated, so there you press Pick up. Afterwards, record what you agreed.' },
     { text: 'Press Compare and add, tick two programmes and send them. On Aarav’s page, tap “I want this one”. It joins his applications at once.' },
     { text: 'Schedule a WhatsApp message for later. As Aarav, stop WhatsApp under My choices. Move the clock on: the message is blocked and the number is never read.' },
@@ -72,13 +72,14 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
   manager: [
     { text: 'Isha is new. IT prepared the account, and it opens only when you or the team lead says yes. Approve or refuse it, stop somebody, give access back. Below stands what each role may do.', to: '/people', go: 'People' },
     { text: 'See where students are lost, without a single name.', to: '/business', go: 'Business' },
-    { text: 'Remove a browser under Access. Everybody on it is signed out at once.', to: '/access', go: 'Access' },
+    { text: 'In Priya’s tab, change the end of the address to /business. The server refuses her, and the alert arrives here.', to: '/security', go: 'Security' },
+    { text: 'Remove GGN-014 under Access. Everybody on it is signed out at once, you too. Then only IT can let it in again.', to: '/access', go: 'Access' },
     { text: 'Press Check the log. Every entry is chained to the one before it, so a change would show.', to: '/security', go: 'Security' },
     { text: 'Run the checks under “Try to break in” as Priya, then watch the alerts arrive here.' },
   ],
   it: [
-    { text: 'Open this workspace in another browser or on a phone. It asks for access and shows a number.' },
-    { text: 'Approve it here with that number, for chosen people only.' },
+    { text: 'Open this workspace in another browser or on a phone. It is refused and shows a six-digit number, and you and the manager get an alert.' },
+    { text: 'Compare the number, then approve it here for chosen people only. Or refuse it, and that page says so.' },
     { text: 'Remove it again. Its screen clears at once.' },
     { text: 'Add a person under People. You only prepare the account. Approve it as Arjun or Neha, then try the start code: the person chooses a password that nobody else knows.' },
     { text: 'Connect a form under Website forms, then press Send a test enquiry. Priya has it a second later.' },

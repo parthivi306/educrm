@@ -1,13 +1,14 @@
 import { CalendarBlank, Check, LockKey, Minus, Plus, X } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
-import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, BUDGETS, CHANNELS, EVIDENCE, PERMISSION_CHANNELS, SHARE_FIELDS, SHARE_LABEL, STEP_KINDS, type Budget } from '../../shared/domain.ts';
+import { APPLICATION_STAGES, APPLICATION_STAGE_LABEL, CHANNELS, EVIDENCE, PERMISSION_CHANNELS, SHARE_FIELDS, SHARE_LABEL, STEP_KINDS } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
 import { HOUR, dayAndTime, dayAndTimeIn, duration, fullDate, workingTimeBetween } from '../../shared/time.ts';
 import { Button, Tag, cx } from '../../ui/kit.tsx';
-import { courseName, firstName, listed, sourceName } from '../../ui/words.ts';
+import { firstName, listed, sourceName } from '../../ui/words.ts';
 import { useSession } from '../lib/session.tsx';
 import type { Application, StudentRecord } from '../lib/types.ts';
 import { AskDialog, MoveDialog, StepDialog, useChange } from './dialogs.tsx';
+import { Glance } from './Glance.tsx';
 import { usePrivateLink } from './link.ts';
 import { WhyThem } from './WhyThem.tsx';
 
@@ -20,7 +21,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
   );
 }
 
-export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: StudentRecord; onOutcome: () => void; onProgrammes: () => void; onDetails: () => void }) {
+export function Panel({ record, onSource, onOutcome, onProgrammes, onDetails }: { record: StudentRecord; onSource: (event: number) => void; onOutcome: () => void; onProgrammes: () => void; onDetails: () => void }) {
   const { me } = useSession();
   const { student } = record;
   // A team lead reads every record in the team, and writes only in their own.
@@ -30,19 +31,10 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
   const unasked = PERMISSION_CHANNELS.some((c) => !record.permissions[c]);
   return (
     <div>
-      <NextStep record={record} writes={writes && open} />
-      <Section title="Counselling" action={writes && open && <Button size="sm" kind="quiet" onClick={onOutcome}>{record.outcome ? 'Update' : 'Record outcome'}</Button>}>
-        {record.outcome ? (
-          <>
-            <p>{record.outcome.summary}</p>
-            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm">
-              <dt className="text-soft">Budget</dt><dd>{BUDGETS[record.outcome.budget as Budget]}</dd>
-              <dt className="text-soft">Session</dt><dd>{record.outcome.session}</dd>
-              <dt className="text-soft">Saved</dt><dd>{firstName(record.outcome.by_name)}, {fullDate(record.outcome.created_at)}</dd>
-            </dl>
-          </>
-        ) : <p className="text-sm text-soft">Not counselled yet. Record what you agree after the first real conversation.</p>}
+      <Section title={`${firstName(student.name)} at a glance`} action={writes && open && <Button size="sm" kind="quiet" onClick={onOutcome}>{record.outcome ? 'Update' : 'Record outcome'}</Button>}>
+        <Glance record={record} onSource={onSource} />
       </Section>
+      <NextStep record={record} writes={writes && open} />
       <Section title="Applications" action={writes && open && <Button size="sm" kind="quiet" icon={<Plus size={14} aria-hidden />} onClick={onProgrammes}>Compare and add</Button>}>
         {record.applications.length ? <ul className="space-y-3">{record.applications.map((a) => <ApplicationRow key={a.id} record={record} a={a} writes={writes && open} />)}</ul> : <p className="text-sm text-soft">No programme shortlisted yet.</p>}
       </Section>
@@ -67,7 +59,6 @@ export function Panel({ record, onOutcome, onProgrammes, onDetails }: { record: 
           <dt className="text-soft">Phone</dt><dd className="flex items-center gap-1.5">{record.contacts.phone ? <><LockKey size={14} className="text-soft" aria-hidden />{record.contacts.phone}</> : 'Not given'}</dd>
           <dt className="text-soft">Email</dt><dd className="flex items-center gap-1.5">{record.contacts.email ? <><LockKey size={14} className="text-soft" aria-hidden />{record.contacts.email}</> : 'Not given'}</dd>
           <dt className="text-soft">Came from</dt><dd>{sourceName(student.source)}, {fullDate(student.createdAt)}</dd>
-          <dt className="text-soft">Interested in</dt><dd>{courseName(student.course)}{student.universityPref ? `. ${student.universityPref}` : ''}</dd>
           <dt className="text-soft">Enquiry by</dt><dd className={student.ledBy === 'unknown' ? 'text-due' : undefined}>{student.ledBy === 'guardian' ? 'A parent or guardian' : student.ledBy === 'self' ? 'The student, 18 or older' : 'Not asked yet. Check they are 18 or older'}</dd>
           <dt className="text-soft">Counsellor</dt><dd>{student.owner?.name ?? 'Nobody yet'}{student.cover ? `. ${firstName(student.cover.name)} covers until ${dayAndTimeIn(student.cover.until, record.now)}` : ''}{record.offer?.state === 'accepted' && <WhyThem offer={record.offer} />}</dd>
         </dl>

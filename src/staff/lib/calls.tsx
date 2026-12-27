@@ -1,10 +1,10 @@
-import { ArrowsInSimple, ArrowsOutSimple, Microphone, MicrophoneSlash, PhoneDisconnect, VideoCamera, VideoCameraSlash, X } from '@phosphor-icons/react';
+import { ArrowsInSimple, ArrowsOutSimple, CameraRotate, Microphone, MicrophoneSlash, PhoneDisconnect, VideoCamera, VideoCameraSlash, X } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { can } from '../../shared/policy.ts';
-import { describe, hasPicture, mediaFlows, micProblem, openMedia, type IcePlan, type Media } from '../../ui/media.ts';
-import { ApiError, Button, IconButton, Monogram, cx, useTick } from '../../ui/kit.tsx';
+import { cameras, describe, hasPicture, mediaFlows, micProblem, openMedia, type IcePlan, type Media } from '../../ui/media.ts';
+import { ApiError, Button, IconButton, Monogram, cx, useTick, useToast } from '../../ui/kit.tsx';
 import { firstName, runningTime, talkTime } from '../../ui/words.ts';
 import { liveTopics } from './live.ts';
 import { onCall } from './presence.ts';
@@ -50,6 +50,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   /** Counts up whenever a call lets go of the microphone, so a slow start notices that it was cancelled. */
   const turns = useRef(0);
   const [streams, setStreams] = useState<{ local: MediaStream; remote: MediaStream } | null>(null);
+  /** With one camera there is nothing to change. */
+  const [more, setMore] = useState(false);
+  const toast = useToast();
   const [path, go] = useLocation();
 
   const update = useCallback((patch: Partial<Current>) => {
@@ -132,6 +135,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         if (cancelled()) return opened.stop();
         media.current = opened;
         setStreams({ local: opened.local, remote: opened.remote });
+        if (kind === 'video') void cameras().then((all) => setMore(all.length > 1)).catch(() => undefined);
       }
       const { callId } = await api.post<{ callId: string }>(`/students/${student.id}/calls`, { kind });
       if (cancelled()) return void api.post(`/calls/${callId}/end`, { failed: false }).catch(() => undefined);
@@ -156,6 +160,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => { onCall(!!studentId); return () => onCall(false); }, [studentId]);
   const value = useMemo(() => ({ current, start }), [current, start]);
   const close = () => { live.current = null; setCurrent(null); };
+  const turn = async () => {
+    const label = await media.current?.nextCamera();
+    // Windows adds the numbers of the maker and the model.
+    toast(label ? `Now using ${label.replace(/\s*\([\da-f]{4}:[\da-f]{4}\)$/i, '')}` : 'No other camera could be opened', 'plain');
+    setStreams((s) => s && { ...s });
+  };
   const flip = (track: 'audio' | 'video', off: boolean) => { for (const t of (track === 'audio' ? streams?.local.getAudioTracks() : streams?.local.getVideoTracks()) ?? []) t.enabled = !off; };
 
   return (
@@ -166,6 +176,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           call={current} streams={streams} muted={muted} hidden={hidden} demo={me.demo} direct={!!me.channels.call.direct}
           onMute={() => { flip('audio', !muted); setMuted(!muted); }}
           onHide={() => { flip('video', !hidden); setHidden(!hidden); }}
+          onCamera={more ? () => void turn() : null}
           onEnd={() => void end()}
           onAnswer={() => void api.tell('/demo/answer', { callId: current.id }).then(check).catch(() => undefined)}
           onClose={close}
@@ -180,9 +191,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, onEnd, onAnswer, onClose, onOutcome }: {
+function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, onCamera, onEnd, onAnswer, onClose, onOutcome }: {
   call: Current; streams: { local: MediaStream; remote: MediaStream } | null; muted: boolean; hidden: boolean; demo: boolean; direct: boolean;
-  onMute: () => void; onHide: () => void; onEnd: () => void; onAnswer: () => void; onClose: () => void; onOutcome: () => void;
+  onMute: () => void; onHide: () => void; onCamera: (() => void) | null; onEnd: () => void; onAnswer: () => void; onClose: () => void; onOutcome: () => void;
 }) {
   const now = useTick(1000);
   const name = firstName(call.name);
@@ -201,7 +212,7 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
           <IconButton label={large ? 'Make the video smaller' : 'Make the video larger'} onClick={() => setLarge(!large)} className="absolute top-2 left-2 z-10 bg-rail/70 text-white hover:bg-rail hover:text-white">{large ? <ArrowsInSimple size={18} /> : <ArrowsOutSimple size={18} />}</IconButton>
           <Stream stream={streams.remote} className="size-full object-cover" label={`${name}'s video`} />
           {blank && <p className="absolute inset-x-12 top-0 bottom-16 flex items-center justify-center text-center text-sm text-rail-soft">{name} has no camera on. You can hear each other.</p>}
-          {mine && <Stream stream={streams.local} muted className={cx('absolute right-2 bottom-2 rounded-md border border-white/30 object-cover', large ? 'h-28' : 'h-14')} label="Your video" />}
+          {mine && <Stream key={streams.local.getVideoTracks()[0]?.id} stream={streams.local} muted className={cx('absolute right-2 bottom-2 rounded-md border border-white/30 object-cover', large ? 'h-28' : 'h-14')} label="Your video" />}
         </div>
       )}
       {call.kind === 'voice' && streams && !over && <Stream stream={streams.remote} audio label={`${name}'s voice`} />}
@@ -234,6 +245,7 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
           <div className="mt-3.5 flex gap-2">
             {!phone && <IconButton label={muted ? 'Turn the microphone on' : 'Mute'} aria-pressed={muted} onClick={onMute} className={cx('size-10', muted ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{muted ? <MicrophoneSlash size={19} /> : <Microphone size={19} />}</IconButton>}
             {(call.kind === 'video' && (mine || !streams)) && <IconButton label={hidden ? 'Turn the camera on' : 'Turn the camera off'} aria-pressed={hidden} onClick={onHide} className={cx('size-10', hidden ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{hidden ? <VideoCameraSlash size={19} /> : <VideoCamera size={19} />}</IconButton>}
+            {mine && onCamera && <IconButton label="Use another camera" onClick={onCamera} className="size-10 bg-white/12 text-white hover:bg-white/20 hover:text-white"><CameraRotate size={19} /></IconButton>}
             <Button kind="danger" className="ml-auto min-h-10" icon={<PhoneDisconnect size={18} weight="fill" aria-hidden />} onClick={onEnd}>{call.phase === 'connected' ? 'End call' : 'Cancel'}</Button>
           </div>
         )}

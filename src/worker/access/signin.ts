@@ -37,13 +37,16 @@ export async function registerBrowser(ctx: Ctx, incoming: Incoming, input: { jwk
   const thumbprint = await calculateJwkThumbprint(jwk);
   const network = maskIp(incoming.seen.ip);
   return ctx.commit(() => {
-    const known = ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm FROM devices WHERE thumbprint = ?', thumbprint);
+    const known = ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm, created_at FROM devices WHERE thumbprint = ?', thumbprint);
     if (known) return known;
     const waiting = ctx.db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending'`)!.n;
     if (waiting >= 20) throw new Refusal(429, 'too_many', 'Too many browsers are waiting for approval. Ask IT to review the list.');
     const row = { id: newId('dv'), thumbprint, public_jwk: publicJwk, label: input.label, status: 'pending', confirm: sixDigits(), network, created_at: ctx.now() };
     ctx.db.insert('devices', row);
-    ctx.audit(visitor(row.id, network), 'browser.register', 'done', { target: row.id });
+    // It gets a number and nothing else. IT decides, and the manager sees who knocked.
+    ctx.audit(visitor(row.id, network), 'browser.register', 'refused', { target: row.id, reason: 'browser_not_registered' });
+    // In a test workspace the very first one is IT's own, which is set up a moment later.
+    if (!ctx.isDemo || ctx.db.one('SELECT 1 AS y FROM devices WHERE approved_at IS NOT NULL LIMIT 1')) ctx.alert('unknown_browser', { deviceId: row.id, network });
     ctx.touch('devices');
     return { ...row, status: 'pending' as const, office_id: null };
   });

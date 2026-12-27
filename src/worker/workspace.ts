@@ -7,6 +7,7 @@ import { onCallTimer } from './gateway/calls.ts';
 import { handleCallback, onDispatch, onSendLost } from './gateway/gateway.ts';
 import { signSimulator } from './gateway/providers.ts';
 import { app, openSocket } from './routes/app.ts';
+import { newToken } from './kit/crypto.ts';
 import { Refusal } from './kit/refusal.ts';
 import { SCHEMA, SCHEMA_VERSION, migrate } from './schema.ts';
 import { seedDemo } from './seed.ts';
@@ -68,11 +69,16 @@ export class Workspace extends DurableObject<Env> {
   }
 
   /** Called only by the Worker, after its own limits. There is no public route to it. */
-  async createDemo(id: string): Promise<{ ok: boolean }> {
-    if (this.env.MODE !== 'demo' || this.open()) return { ok: false };
+  async createDemo(id: string): Promise<{ ok: boolean; opener: string }> {
+    if (this.env.MODE !== 'demo' || this.open()) return { ok: false, opener: '' };
     const ctx = this.create(id, 'demo');
-    ctx.commit(() => seedDemo(ctx));
-    return { ok: true };
+    // Known only to the browser that opened the workspace. With it, that browser becomes IT's own computer.
+    const opener = newToken();
+    ctx.commit(() => {
+      seedDemo(ctx);
+      ctx.setMeta('opener', ctx.keys.verifier(opener));
+    });
+    return { ok: true, opener };
   }
 
   async isSetUp(): Promise<boolean> {

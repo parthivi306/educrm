@@ -11,11 +11,15 @@ import { useSession } from '../lib/session.tsx';
 import type { EnquiriesView, Enquiry } from '../lib/types.ts';
 import { DeskDialog } from './Today.tsx';
 
+/** Enough to see what is new, without a wall of rows. */
+const FEW = 7;
+
 /** The lead's question about new enquiries: where do they come from, who got each one, and was it fair and fast? */
 export default function Enquiries() {
   const { api, base, live } = useSession();
   const [, go] = useLocation();
   const [adding, setAdding] = useState(false);
+  const [all, setAll] = useState(false);
   const { data, error, refetch } = useQuery({ queryKey: ['enquiries'], queryFn: () => api.get<EnquiriesView>('/enquiries'), refetchInterval: live === 'live' ? false : 15_000 });
   const now = useOfficeNow(1000 * (data?.enquiries.some((e) => e.state === 'offered') ? 1 : 15));
   if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
@@ -29,8 +33,7 @@ export default function Enquiries() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="max-w-[720px]">
             <h1 className="text-xl">{plural(data.enquiries.length, 'new enquiry', 'new enquiries')} in seven days</h1>
-            <p className="text-soft">Each one is offered at once to somebody on shift who speaks the student's language and has the most room. After five minutes without an answer it goes to the next person.</p>
-            {sources.length > 0 && <p className="mt-1 text-sm text-soft">Came from {listed(sources)}.</p>}
+            {sources.length > 0 && <p className="text-soft">Came from {listed(sources)}.</p>}
           </div>
           <Button icon={<Plus size={16} aria-hidden />} onClick={() => setAdding(true)}>New enquiry</Button>
         </div>
@@ -38,7 +41,7 @@ export default function Enquiries() {
           <table className="mt-4 w-full border-collapse">
             <thead><tr className="border-b border-edge text-left text-sm text-soft"><th className="py-2 pr-3 font-normal">Student</th><th className="py-2 pr-3 font-normal max-md:hidden">Came in</th><th className="py-2 pr-3 font-normal">Given to, and why</th><th className="py-2 text-right font-normal max-lg:hidden">First reply</th></tr></thead>
             <tbody>
-              {data.enquiries.map((e) => (
+              {data.enquiries.slice(0, all ? undefined : FEW).map((e) => (
                 <tr key={e.id} className="cursor-pointer border-b border-line align-top transition-colors hover:bg-white" onClick={() => go(`${base}/students/${e.id}`)}>
                   <td className="py-2.5 pr-3"><button type="button" className="text-left font-[600]" onClick={(click) => { click.stopPropagation(); go(`${base}/students/${e.id}`); }}>{e.name}</button><div className="text-sm text-soft">{courseName(e.course)}, {LANGUAGES[e.language]}</div></td>
                   <td className="py-2.5 pr-3 max-md:hidden">{sourceName(e.source)}<div className="text-sm text-soft">{dayAndTime(e.at, now)}</div></td>
@@ -48,6 +51,12 @@ export default function Enquiries() {
               ))}
             </tbody>
           </table>
+        )}
+        {data.enquiries.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+            {data.enquiries.length > FEW && <Button size="sm" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${data.enquiries.length}`}</Button>}
+            <p className="min-w-0 flex-1 basis-80 text-sm text-soft">Each one is offered at once to somebody on shift who speaks the student's language and has the most room. After five minutes it goes to the next person.</p>
+          </div>
         )}
       </div>
       {adding && <DeskDialog onClose={() => setAdding(false)} />}

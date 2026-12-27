@@ -7,6 +7,10 @@ export interface Identity {
   device: string | null;
 }
 
+/** Outside a test workspace there is only `office`. See lib/seat.ts. */
+export type Seat = 'office' | 'it';
+const slot = (workspace: string, seat: Seat) => (seat === 'it' ? `${workspace}:it` : workspace);
+
 const STORE = 'browser-keys';
 /** Used when the browser refuses to keep anything, as some private windows do. */
 const memory = new Map<string, Identity>();
@@ -45,17 +49,17 @@ async function write(workspace: string, identity: Identity | null): Promise<void
   }
 }
 
-export async function identityFor(workspace: string): Promise<Identity> {
-  const known = await read(workspace);
+export async function identityFor(workspace: string, seat: Seat = 'office'): Promise<Identity> {
+  const known = await read(slot(workspace, seat));
   if (known) return known;
   const keys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   const made = { keys, device: null };
-  await write(workspace, made);
+  await write(slot(workspace, seat), made);
   return made;
 }
-export const rememberDevice = (workspace: string, identity: Identity, device: string) => write(workspace, { ...identity, device });
+export const rememberDevice = (workspace: string, identity: Identity, device: string, seat: Seat = 'office') => write(slot(workspace, seat), { ...identity, device });
 /** After a browser was removed, it can only come back as a new request with a new key. */
-export const forgetIdentity = (workspace: string) => write(workspace, null);
+export const forgetIdentity = (workspace: string, seat: Seat = 'office') => write(slot(workspace, seat), null);
 
 export async function publicKey(identity: Identity): Promise<{ kty: string; crv: string; x: string; y: string }> {
   const { x, y } = await crypto.subtle.exportKey('jwk', identity.keys.publicKey);

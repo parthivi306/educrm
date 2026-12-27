@@ -213,6 +213,7 @@ export const WAIT_TARGET_MINUTES = 15;
 // ── Alerts ──────────────────────────────────────────────────────────────────
 
 export const ALERTS = {
+  unknown_browser: 'A computer that is not registered tried to open the CRM',
   password_elsewhere: 'Correct password from a browser that is not registered',
   revoked_browser: 'A revoked browser tried to sign in',
   network_mismatch: 'Registered browser used on a network that is not approved',
@@ -221,6 +222,8 @@ export const ALERTS = {
   repeated_failures: 'Repeated wrong passwords',
   rapid_viewing: 'Student records opened unusually fast',
   export_attempt: 'Attempt to export student records',
+  contact_reveal: 'Attempt to read a student’s phone number',
+  wrong_role: 'Attempt to use a page of another role',
   contact_typed: 'Attempt to send a phone number or email in a message',
   outside_scope: 'Attempt to open a student outside this person’s access',
   consent_block: 'Message stopped because permission was withdrawn',

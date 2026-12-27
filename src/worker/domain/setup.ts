@@ -5,6 +5,7 @@ import { SYSTEM, type Ctx } from '../context.ts';
 import { newId, sixDigits } from '../kit/crypto.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
 import { addPerson, startCode, type StartCode } from './people.ts';
+import { settleRequest } from './security.ts';
 
 export interface SetupInput {
   /** A hash of the setup code, already checked by the Worker. */
@@ -52,8 +53,10 @@ export async function setUpOffice(ctx: Ctx, input: SetupInput): Promise<SetupDon
     const browser = ctx.db.one<{ id: string; status: string }>('SELECT id, status FROM devices WHERE thumbprint = ?', thumbprint);
     if (browser?.status === 'revoked') throw conflict('IT removed this browser earlier, so its key stays blocked. Use another browser.', 'browser_revoked');
     const device = browser?.id ?? newId('dv');
-    if (browser) ctx.db.run(`UPDATE devices SET status = 'approved', office_id = ?, approved_at = ? WHERE id = ?`, office, now, device);
-    else ctx.db.insert('devices', { id: device, thumbprint, public_jwk: JSON.stringify(input.jwk), label: input.label, status: 'approved', confirm: sixDigits(), office_id: office, created_at: now, approved_at: now });
+    if (browser) {
+      ctx.db.run(`UPDATE devices SET status = 'approved', office_id = ?, approved_at = ? WHERE id = ?`, office, now, device);
+      settleRequest(ctx, null, device, 'The first computer of the office');
+    } else ctx.db.insert('devices', { id: device, thumbprint, public_jwk: JSON.stringify(input.jwk), label: input.label, status: 'approved', confirm: sixDigits(), office_id: office, created_at: now, approved_at: now });
     if (!ctx.db.one(`SELECT 1 AS y FROM networks WHERE cidr = ? AND office_id = ? AND status = 'approved'`, range.cidr, office))
       ctx.db.insert('networks', { id: newId('nw'), office_id: office, cidr: range.cidr, label: `${input.office}, first network`, range_checked: input.rangeChecked ? 1 : 0, created_at: now });
 

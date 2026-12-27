@@ -75,15 +75,18 @@ export interface StepInput {
   dueAt: number;
 }
 
-export function addStep(ctx: Ctx, actor: Actor, student: StudentRow, input: StepInput): string {
+export function addStep(ctx: Ctx, actor: Actor, student: StudentRow, input: StepInput & { replaces?: string | undefined }): string {
   const now = ctx.now();
+  const open = ctx.db.one<{ id: string; kind: StepKind; note: string; due_at: number }>(`SELECT id, kind, note, due_at FROM next_steps WHERE student_id = ? AND state = 'open'`, student.id);
+  // The screen named the commitment that gives way. If that has changed meanwhile, somebody has to look again.
+  if (input.replaces && open?.id !== input.replaces) throw conflict('The next step has just changed. Look at it again before you replace it.', 'step_changed');
   if (input.dueAt < now - 60_000) throw badRequest('Choose a time that has not passed.', 'past');
   if (input.dueAt > now + 400 * DAY) throw badRequest('Choose a date within the next year.', 'too_far');
   // One open commitment per student keeps "what happens next" unambiguous.
   ctx.db.run(`UPDATE next_steps SET state = 'replaced', closed_at = ? WHERE student_id = ? AND state = 'open'`, now, student.id);
   const id = newId('ns');
   ctx.db.insert('next_steps', { id, student_id: student.id, owner_id: student.owner_id, kind: input.kind, note: input.note, due_at: input.dueAt, created_by: actor.id ?? 'system', created_at: now });
-  addEvent(ctx, student.id, { kind: 'step', actor, body: input.note, data: { stepId: id, step: input.kind, dueAt: input.dueAt, state: 'open' } });
+  addEvent(ctx, student.id, { kind: 'step', actor, body: input.note, data: { stepId: id, step: input.kind, dueAt: input.dueAt, state: 'open', ...(open ? { was: { step: open.kind, dueAt: open.due_at, note: open.note } } : {}) } });
   touchStudent(ctx, student);
   return id;
 }
@@ -170,7 +173,7 @@ export function suggestFrom(ctx: Ctx, studentId: string, eventId: number, safeTe
   ctx.db.insert('suggestions', { id: newId('sg'), student_id: studentId, event_id: eventId, data: JSON.stringify(found), created_at: ctx.now() });
 }
 
-export function settleSuggestion(ctx: Ctx, actor: StaffActor, student: StudentRow, id: string, decision: { accept: boolean; at?: number | undefined; note?: string | undefined }): void {
+export function settleSuggestion(ctx: Ctx, actor: StaffActor, student: StudentRow, id: string, decision: { accept: boolean; at?: number | undefined; note?: string | undefined; replaces?: string | undefined }): void {
   const row = ctx.db.one<{ data: string }>(`SELECT data FROM suggestions WHERE id = ? AND student_id = ? AND state = 'open'`, id, student.id);
   if (!row) throw conflict('This suggestion was already handled.', 'already_done');
   ctx.db.run('UPDATE suggestions SET state = ?, decided_by = ?, decided_at = ? WHERE id = ?', decision.accept ? 'added' : 'dismissed', actor.id, ctx.now(), id);
@@ -181,7 +184,9 @@ export function settleSuggestion(ctx: Ctx, actor: StaffActor, student: StudentRo
       const at = decision.at ?? data.at;
       if (!at) throw badRequest('Choose a time first.', 'time');
       ensureAccepted(ctx, actor, student);
-      addStep(ctx, actor, student, { kind: 'callback', note: decision.note ?? (data.withWhom ? `With ${data.withWhom}` : ''), dueAt: at });
+      // One click must not push out something that was already promised.
+      if (!decision.replaces && ctx.db.one(`SELECT 1 AS y FROM next_steps WHERE student_id = ? AND state = 'open'`, student.id)) throw conflict('A next step is planned already. Confirm that this one replaces it.', 'step_planned');
+      addStep(ctx, actor, student, { kind: 'callback', note: decision.note ?? (data.withWhom ? `With ${data.withWhom}` : ''), dueAt: at, replaces: decision.replaces });
     }
   }
   ctx.audit(actor, 'suggestion.settle', 'done', { target: student.id, detail: { accepted: decision.accept } });
