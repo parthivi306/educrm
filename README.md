@@ -4,11 +4,15 @@
 
 Built for TAWG Creatology's problem in the NOVA '26 AI Hackathon, IIM Bangalore.
 
+### ▶ Try it now: [educrm.educrm.workers.dev](https://educrm.educrm.workers.dev)
+
+Choose a role. No sign-up and nothing to install: you get a test office of your own with made-up people.
+
 ![A counsellor's screen: today's students on the left, one student's timeline with all seven channels in the middle, and "Aarav at a glance" with the next step on the right](docs/images/record.jpg)
 
 [Security note](docs/SECURITY.md) ([PDF](docs/security-note.pdf)) · [Cost per seat](docs/COST.md) ([Excel](docs/cost-per-user.xlsx)) · [Architecture](#architecture) · [Why these technologies](#why-these-technologies)
 
-## Run it
+## Run it yourself
 
 You need Node 22 or newer, and Chrome, Edge or Firefox. No account, key or database to install.
 
@@ -80,16 +84,16 @@ An office starts with an empty database and a setup code that works once. Whoeve
 
 The app labels every message and call with the same words.
 
-| | Without any keys | With free keys |
+| | On our live site | With a provider account |
 |---|---|---|
 | Web chat, walk-ins, student page | Real | Real |
 | Sign-in, permissions, log, allocation, scheduling | Real | Real |
-| Voice and video in the browser | Real on your own computer, off on a published site | Real between any two networks, through a Cloudflare relay |
-| Email | Simulated | Real through Resend, to inboxes you list |
-| WhatsApp and SMS | Simulated | Real through a Twilio test account, to numbers you list |
-| Phone calls | Simulated | Simulated. A business phone line in India needs a paid provider. |
+| Voice and video in the browser | Real. The two browsers connect directly, and both sides are told so | A free Cloudflare relay key hides both addresses. An office always needs one |
+| Email | Real through Resend, but only to inboxes that agreed to be tested. Simulated for everyone else | Resend with the office's own domain reaches every student |
+| WhatsApp and SMS | Simulated | Twilio is connected in the code. No account yet |
+| Phone calls | Simulated | Exotel is connected in the code: it rings the office phone, then the student, and both see only the office's number. No paid line yet |
 
-The connections in the last column follow the providers' documentation and are tested against stand-ins. They haven't run with live accounts yet.
+Email has been sent for real from the live site. The connections to Twilio and Exotel follow the providers' documentation and are tested against stand-ins. They haven't run with live accounts, so no WhatsApp message, SMS or phone call has left EduCRM yet. On your own computer, without any keys, email is simulated too.
 
 Simulated messages leave through the same gateway and come back through the same signed callback as real ones. Suggestions such as "call tomorrow at 5" come from fixed rules, not from an AI model, and the screen says so.
 
@@ -136,7 +140,7 @@ npm run deploy       # signs you in to Cloudflare, then builds and publishes bot
 npm run test:live    # checks the published site in a real browser
 ```
 
-A free Cloudflare account is enough. The first run creates `.prod.vars` with a new random key. Keep a copy: without that key, saved contacts can't be read. Optional keys for the call relay, email, WhatsApp and SMS go into the same file, and [.prod.vars.example](.prod.vars.example) explains each one. Git ignores your copy.
+A free Cloudflare account is enough. The first run creates `.prod.vars` with a new random key. Keep a copy: without that key, saved contacts can't be read. Optional keys for the call relay, email, WhatsApp, SMS and phone calls go into the same file, and [.prod.vars.example](.prod.vars.example) explains each one. Git ignores your copy.
 
 ## Where things are
 

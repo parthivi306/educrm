@@ -129,7 +129,7 @@ function talking(e: TimelineEvent, student: string, now: number, tools?: Message
   if (e.kind === 'visit') return { title: 'Office visit', channel: `written down by ${who}`, body: <Words mine={false}>{e.body}</Words> };
   if (e.kind === 'call') {
     const name = d.callKind === 'video' ? 'Video call' : d.callKind === 'voice' ? 'Voice call' : 'Phone call';
-    const result = ({ ringing: 'Ringing', answered: 'Connecting', connected: 'On the call now', completed: `Talked for ${talkTime(d.seconds ?? 0)}`, missed: 'No answer', declined: `${student} declined`, failed: 'Could not connect', cancelled: 'Cancelled before an answer' } as Record<string, string>)[d.state] ?? d.state;
+    const result = ({ ringing: 'Ringing', answered: 'Connecting', connected: 'On the call now', completed: `Talked for ${talkTime(d.seconds ?? 0)}`, missed: 'No answer', declined: `${student} declined`, failed: 'Could not connect', cancelled: 'Cancelled before an answer', unreported: 'Waiting for the phone line to report' } as Record<string, string>)[d.state] ?? d.state;
     const bad = d.state === 'missed' || d.state === 'failed' || d.state === 'declined';
     return { title: name, channel: `by ${who}`, tag: d.transport && d.transport !== 'live' ? <TransportTag transport={d.transport as Transport} /> : undefined, body: <p className={cx('w-fit rounded-md px-3.5 py-2', bad ? 'bg-due-tint text-due' : 'bg-leaf-tint')}>{result}</p> };
   }

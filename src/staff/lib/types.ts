@@ -4,7 +4,7 @@ import type { Role } from '../../shared/policy.ts';
 
 export interface Me {
   id: string; name: string; role: Role; network: string; demo: boolean; now: number; clockOffset: number; idleMinutes: number; team: string | null;
-  channels: Record<Channel, { transport: Transport; note: string; direct?: boolean }>; studentOrigin: string; workspace: string;
+  channels: Record<Channel, { transport: Transport; note: string; direct?: boolean }>; /** The office's phone line, for calls outside the browser. */ phone: { transport: Transport; note: string }; studentOrigin: string; workspace: string;
 }
 export type Bucket = 'offer' | 'waiting' | 'overdue' | 'today' | 'none' | 'later';
 export interface TodayPerson {

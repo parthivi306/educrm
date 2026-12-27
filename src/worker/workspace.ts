@@ -3,7 +3,7 @@ import { onOfferExpiry } from './domain/allocate.ts';
 import { isSetUp, setUpOffice, type SetupDone, type SetupInput } from './domain/setup.ts';
 import { Ctx, type Job, type SocketTag } from './context.ts';
 import type { Env } from './env.ts';
-import { onCallTimer } from './gateway/calls.ts';
+import { onCallTimer, onDial } from './gateway/calls.ts';
 import { handleCallback, onDispatch, onSendLost } from './gateway/gateway.ts';
 import { signSimulator } from './gateway/providers.ts';
 import { app, openSocket } from './routes/app.ts';
@@ -18,6 +18,7 @@ const JOBS: Record<string, JobRun> = {
   offer_expiry: onOfferExpiry,
   dispatch: onDispatch,
   send_lost: onSendLost,
+  call_dial: onDial,
   call_ring: onCallTimer,
   call_setup: onCallTimer,
   call_limit: onCallTimer,

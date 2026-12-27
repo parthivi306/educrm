@@ -164,7 +164,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
               <Menu label={`Call ${name}`} className={cx('inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3.5 font-[560] text-white', noCalls ? 'bg-soft hover:bg-ink' : 'bg-leaf hover:bg-leaf-dark', calling && 'pointer-events-none opacity-50')}
                 trigger={<><Phone size={17} weight="fill" className={cx(awaiting && 'animate-pulse-slow')} aria-hidden /> <span className="max-sm:hidden">{awaiting ? `Waiting for ${name}` : 'Call'}</span> <CaretDown size={12} aria-hidden /></>}
                 items={[
-                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? (me.demo ? 'Simulated. No number is dialled or shown' : 'No phone line is connected yet'), disabled: !!noCalls || !me.demo, onPick: () => call('phone') },
+                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? (me.phone.transport === 'simulated' ? 'Simulated. No number is dialled or shown' : me.phone.note), disabled: !!noCalls || me.phone.transport === 'unavailable', onPick: () => call('phone') },
                   { label: 'Voice call in the browser', icon: <Headset size={18} />, note: noCalls ?? (!browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : away), disabled: !!noCalls || !browser || (!online && !me.demo), onPick: () => call('voice') },
                   { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: noCalls ?? (!browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : away), disabled: !!noCalls || !browser || (!online && !me.demo), onPick: () => call('video') },
                   null,

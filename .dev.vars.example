@@ -22,5 +22,11 @@ MASTER_KEY=
 # TWILIO_AUTH_TOKEN=
 # TWILIO_WHATSAPP_FROM=
 # TWILIO_SMS_FROM=
+# Phone calls (Exotel). The desk phone rings first, then the student.
+# EXOTEL_SID=
+# EXOTEL_KEY=
+# EXOTEL_TOKEN=
+# EXOTEL_NUMBER=
+# EXOTEL_DESK_PHONE=
 # Only these numbers and inboxes ever receive a real message. Everyone else stays simulated.
 # TEST_DESTINATIONS=

@@ -1,5 +1,5 @@
 import { SELF, env, runInDurableObject } from 'cloudflare:test';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../src/worker/env.ts';
 import { signSimulator } from '../../src/worker/gateway/providers.ts';
 import worker from '../../src/worker/index.ts';
@@ -192,6 +192,92 @@ describe('nothing is simulated', () => {
       await inside((ctx) => { for (const k of [...Object.keys(ACCOUNT), 'TEST_DESTINATIONS']) delete ctx.env[k]; });
       fake.mockRestore();
     }
+  });
+});
+
+describe('the phone line, with a stand-in for Exotel', () => {
+  const LINE = { EXOTEL_SID: 'office1', EXOTEL_KEY: 'key', EXOTEL_TOKEN: 'token', EXOTEL_NUMBER: '08047100000', EXOTEL_DESK_PHONE: '+918047112233' };
+  const rung: Array<{ url: string; auth: string | null; form: URLSearchParams }> = [];
+  let answer = () => Response.json({ Call: { Sid: 'exo1', Status: 'in-progress' } });
+  let fake: ReturnType<typeof vi.spyOn>;
+  const use = (more: Partial<Env>) => inside((ctx) => void Object.assign(ctx.env, LINE, more));
+  const start = () => kavya.post(`/students/${student}/calls`, { kind: 'phone' });
+  const jobs = () => runInDurableObject(stubOf(workspace), (instance) => instance.alarm());
+  const line = async () => (await kavya.get(`/students/${student}`)).body.timeline.findLast((e: any) => e.kind === 'call').data;
+  /** The way Exotel reports: to the address it was given with the call. */
+  const report = async (event: object, change = (url: URL) => url) => (await SELF.fetch(change(new URL(rung.at(-1)!.form.get('StatusCallback')!)).href, { method: 'POST', body: JSON.stringify({ CallSid: 'exo1', EventType: 'terminal', ...event }) })).status;
+  beforeAll(async () => {
+    const real = globalThis.fetch;
+    fake = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (!String(url).includes('exotel.com/')) return real(url as RequestInfo, init);
+      rung.push({ url: String(url), auth: new Headers(init?.headers).get('authorization'), form: new URLSearchParams(String(init?.body)) });
+      return answer();
+    });
+  });
+  afterAll(async () => {
+    await inside((ctx) => { for (const k of [...Object.keys(LINE), 'TEST_DESTINATIONS', 'EXOTEL_HOST']) delete ctx.env[k]; });
+    fake.mockRestore();
+  });
+
+  it('rings the office phone and then the student, and the number stays on the server', async () => {
+    await use({ TEST_DESTINATIONS: '' });
+    expect((await kavya.get('/me')).body.phone).toEqual({ transport: 'live', note: 'Through Exotel' });
+    const out = await start();
+    expect(out.body).toEqual({ callId: expect.any(String), transport: 'live' });
+    await jobs();
+    expect(rung).toHaveLength(1);
+    expect([rung[0]!.url, rung[0]!.auth]).toEqual(['https://api.exotel.com/v1/Accounts/office1/Calls/connect', `Basic ${btoa('key:token')}`]);
+    expect(Object.fromEntries(rung[0]!.form)).toMatchObject({ From: '+918047112233', To: NUMBER, CallerId: '08047100000', TimeLimit: '3600', CustomField: out.body.callId, StatusCallbackContentType: 'application/json' });
+    const seen = JSON.stringify([out.body, (await kavya.get(`/calls/${out.body.callId}`)).body, (await kavya.get(`/students/${student}`)).body]);
+    expect(seen).not.toContain(NUMBER.slice(3));
+    expect(await line()).toMatchObject({ state: 'ringing', transport: 'live', connected: 0 });
+  });
+  it('believes only a report on the address of that very call', async () => {
+    const other = (name: string, value: string) => (url: URL) => { url.searchParams.set(name, value); return url; };
+    const good = { Status: 'completed', ConversationDuration: 75 };
+    expect(await report(good, other('key', 'A'.repeat(43)))).toBe(403);
+    expect(await report(good, other('call', 'cl_another'))).toBe(403);
+    expect((await line()).state).toBe('ringing');
+    // The office phone alone was picked up. That is no conversation.
+    expect(await report({ EventType: 'answered', Status: 'in-progress' })).toBe(200);
+    expect(await line()).toMatchObject({ state: 'ringing', connected: 0 });
+    expect(await report(good)).toBe(200);
+    expect(await line()).toMatchObject({ state: 'completed', connected: 1, seconds: 75 });
+    // It repeats itself, and nothing changes.
+    expect(await report({ Status: 'no-answer' })).toBe(200);
+    expect(await line()).toMatchObject({ state: 'completed', seconds: 75 });
+  });
+  it('a card closed early is completed by the report', async () => {
+    const { callId } = (await start()).body;
+    await jobs();
+    await kavya.post(`/calls/${callId}/end`, {});
+    expect((await line()).state).toBe('unreported');
+    expect(await report({ Status: 'completed', ConversationDuration: 130 })).toBe(200);
+    expect(await line()).toMatchObject({ state: 'completed', connected: 1, seconds: 130 });
+    expect((await kavya.get(`/calls/${callId}`)).body).toMatchObject({ state: 'ended', endReason: 'completed', seconds: 130 });
+  });
+  it('a student who does not pick up, and a refusal by Exotel, are never shown as a talk', async () => {
+    await start();
+    await jobs();
+    expect(await report({ Status: 'no-answer', ConversationDuration: 0 })).toBe(200);
+    expect(await line()).toMatchObject({ state: 'missed', connected: 0 });
+    answer = () => Response.json({ RestException: { Status: 403, Message: 'Account not yet KYC compliant' } }, { status: 403 });
+    await start();
+    await jobs();
+    expect(await line()).toMatchObject({ state: 'failed', connected: 0 });
+    answer = () => Response.json({ Call: { Sid: 'exo1' } });
+  });
+  it('a pilot rings only the numbers that agreed to it', async () => {
+    const before = rung.length;
+    await use({ TEST_DESTINATIONS: '+919000000000', EXOTEL_HOST: 'api.in.exotel.com' });
+    expect((await kavya.get('/me')).body.phone.transport).toBe('sandbox');
+    expect(await codeOf(await start())).toBe('channel_off');
+    await use({ TEST_DESTINATIONS: `+919000000000, ${NUMBER}` });
+    expect((await start()).body.transport).toBe('sandbox');
+    await jobs();
+    expect(rung.slice(before).map((r) => [new URL(r.url).host, r.form.get('To')])).toEqual([['api.in.exotel.com', NUMBER]]);
+    await report({ Status: 'busy' });
+    expect((await line()).state).toBe('missed');
   });
 });
 

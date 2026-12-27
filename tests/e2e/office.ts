@@ -114,8 +114,9 @@ export class Office {
   }
 
   /** The private page of whoever is open on this screen, on a phone. */
-  async privatePage(staff: Page, locale?: string): Promise<Page> {
+  async privatePage(staff: Page, locale?: string, before?: (phone: Page) => Promise<unknown>): Promise<Page> {
     const phone = await this.phone(locale);
+    await before?.(phone);
     await staff.evaluate(() => { window.open = () => null; });
     await staff.getByRole('button', { name: 'Guide', exact: true }).click();
     const [answer] = await Promise.all([staff.waitForResponse(/\/api\/demo\/student$/), staff.getByRole('button', { name: /^Open .+'s page$/ }).click()]);

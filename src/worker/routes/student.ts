@@ -11,7 +11,7 @@ import { eraseStudent } from '../domain/erase.ts';
 import { OWN_ENQUIRY } from '../domain/forms.ts';
 import { openGuest, receiveEnquiry, saveContact } from '../domain/intake.ts';
 import { addEvent, firstName, permissionsOf, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
-import { callById, endCall, icePlan, reportConnected, setAnswer, type CallRow } from '../gateway/calls.ts';
+import { callById, endCall, icePlan, onRealLine, reportConnected, setAnswer, type CallRow } from '../gateway/calls.ts';
 import { handleCallback, receiveFromStudent } from '../gateway/gateway.ts';
 import { callRoute, signSimulator } from '../gateway/providers.ts';
 import { newId, sameText } from '../kit/crypto.ts';
@@ -168,7 +168,7 @@ get('/session', (ctx, g, s, { incoming }) => {
     contacts,
     sharing: applicationsOf(ctx, s.id).filter((a) => a.share_state !== 'not_asked').map((a) => ({ id: a.id, university: a.university, title: a.title, state: a.share_state, fields: JSON.parse(a.share_fields) as string[], version: a.share_version, sharedAt: a.shared_at })),
     call: call && call.kind !== 'phone' ? { id: call.id, kind: call.kind, state: call.state, offer: call.state === 'ringing' ? call.offer : null, from: firstName(call.staff), connectedAt: call.connected_at, direct: callRoute(ctx.env, ctx.isDemo, isLocal(incoming.url)) === 'direct' } : null,
-    phoneCall: ctx.isDemo && call?.kind === 'phone' ? { id: call.id, state: call.state, connectedAt: call.connected_at } : null,
+    phoneCall: call?.kind === 'phone' && call.transport === 'simulated' ? { id: call.id, state: call.state, connectedAt: call.connected_at } : null,
   };
 });
 
@@ -229,7 +229,7 @@ function theirCall(ctx: Ctx, s: StudentRow, id: string): CallRow {
 STUDENT_ROUTES.push({ method: 'POST', path: '/calls/ice', body: none, run: () => null, slow: (ctx, { incoming }) => icePlan(ctx, isLocal(incoming.url)) });
 post('/calls/:id/answer', z.object({ sdp: z.string().max(60_000).nullable() }), (ctx, _g, s, { id, body, incoming }) => {
   const call = theirCall(ctx, s, id);
-  if ((body.sdp === null) !== (call.kind === 'phone')) throw badRequest('This call could not be answered.', 'sdp');
+  if ((body.sdp === null) !== (call.kind === 'phone') || onRealLine(call)) throw badRequest('This call could not be answered.', 'sdp');
   setAnswer(ctx, call, body.sdp, callRoute(ctx.env, ctx.isDemo, isLocal(incoming.url)) === 'relay');
   return { ok: true };
 });

@@ -31,6 +31,15 @@ export interface Env {
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_WHATSAPP_FROM?: string;
   TWILIO_SMS_FROM?: string;
+  /** The office's phone line at Exotel: the account, then the number that both sides see. */
+  EXOTEL_SID?: string;
+  EXOTEL_KEY?: string;
+  EXOTEL_TOKEN?: string;
+  EXOTEL_NUMBER?: string;
+  /** The office phone. It rings first, and then the student is called. */
+  EXOTEL_DESK_PHONE?: string;
+  /** Accounts hosted in Mumbai use api.in.exotel.com. */
+  EXOTEL_HOST?: string;
   /** Comma-separated numbers and inboxes that agreed to receive real test messages. */
   TEST_DESTINATIONS?: string;
 }

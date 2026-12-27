@@ -7,6 +7,7 @@ import { cleanText, ensureAccepted, isStopWord, reopenStudent, suggestFrom } fro
 import { addEvent, firstName, markAnswered, markWaiting, patchEvent, permissionsOf, restage, setPermission, studentById, touchStudent, type StudentRow } from '../domain/students.ts';
 import { newId, newToken } from '../kit/crypto.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
+import { onLineReport } from './calls.ts';
 import { connected, fetchReceivedEmail, providerFor, readCallback, type Provider, type ProviderReport, type SendResult } from './providers.ts';
 
 export interface ActionRow {
@@ -173,7 +174,7 @@ interface Outgoing {
   provider: Provider;
 }
 /**
- * The only place where a phone number or email is decrypted for sending. It runs in the
+ * The only place where a phone number or email is decrypted for a message. It runs in the
  * same transaction as the permission check, so nothing can change between the two.
  */
 function prepare(ctx: Ctx, action: ActionRow): Outgoing | null {
@@ -260,6 +261,7 @@ export async function handleCallback(ctx: Ctx, provider: string, url: string, he
       const first = ctx.db.run('INSERT INTO provider_events (id, provider, received_at) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING', `${provider}:${report.eventId}`, provider, ctx.real()) === 1;
       if (!first) return; // The provider repeated itself. Nothing changes.
       if (report.type === 'status') applyStatus(ctx, provider, report);
+      else if (report.type === 'call') onLineReport(ctx, report);
       else receiveText(ctx, provider, report);
     });
   }

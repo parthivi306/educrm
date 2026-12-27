@@ -33,7 +33,7 @@ export default function Guide({ onClose }: { onClose: () => void }) {
       <Part icon={<ShieldCheck size={19} />} title="Try to break in">{tools && <Attacks tools={tools} />}</Part>
       <Part icon={<Lightning size={19} />} title="Make a message provider fail">{tools && <Provider mood={tools.nextSend} />}</Part>
       <Part icon={<WarningOctagon size={19} />} title="What is real here">
-        <ul className="space-y-2">{(Object.keys(CHANNELS) as Channel[]).map((c) => <li key={c} className="flex flex-wrap items-center gap-x-2"><b className="w-20">{CHANNELS[c]}</b><TransportTag transport={me.channels[c].transport} /><span className="basis-full text-sm text-soft">{me.channels[c].note}</span></li>)}</ul>
+        <ul className="space-y-2">{[...(Object.keys(CHANNELS) as Channel[]).map((c) => ({ name: CHANNELS[c] as string, ...me.channels[c] })), { name: 'Phone line', ...me.phone }].map((c) => <li key={c.name} className="flex flex-wrap items-center gap-x-2"><b className="w-20">{c.name}</b><TransportTag transport={c.transport} /><span className="basis-full text-sm text-soft">{c.note}</span></li>)}</ul>
         <p className="mt-3 text-sm text-soft">People, universities and fees are made up. Access checks, permissions, the activity log, allocation and scheduling are the real thing.</p>
       </Part>
     </aside>

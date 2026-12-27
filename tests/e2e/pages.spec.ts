@@ -205,3 +205,28 @@ test('a counsellor can find a student and answer without touching the mouse', as
   await expect(priya.getByText('Delivered').last()).toBeVisible();
   office.quiet();
 });
+
+test('a page whose script did not arrive loads once more, and is never left blank', async ({ browser }) => {
+  const { office, page } = await Office.openAs(browser, /^Counsellor/);
+  let fail = 1;
+  const flaky = (p: Page) => p.route(/\/assets\/(staff|student)-[^/]+\.js$/, (route) => (fail-- > 0 ? route.fulfill({ status: 522, body: '' }) : route.continue()));
+
+  await test.step('the one-time link still works after the second try', async () => {
+    await openStudent(page, 'Aarav Sharma');
+    const phone = await office.privatePage(page, 'en-IN', flaky);
+    await expect(phone.getByRole('textbox')).toBeVisible();
+    expect(fail).toBeLessThan(0);
+  });
+  await test.step('while it keeps failing, it says so and offers a button', async () => {
+    const start = await office.context.newPage();
+    await flaky(start);
+    fail = 99;
+    await start.goto('/');
+    await expect(start.getByRole('alert')).toContainText('did not load completely');
+    expect(fail).toBe(97);
+    fail = 0;
+    await start.getByRole('button', { name: 'Load again' }).click();
+    await expect(start.getByRole('button', { name: /^Counsellor/ })).toBeVisible();
+  });
+  office.quiet(/^phone: 522 \/assets\//);
+});

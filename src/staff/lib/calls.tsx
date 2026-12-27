@@ -2,6 +2,7 @@ import { ArrowsInSimple, ArrowsOutSimple, CameraRotate, Microphone, MicrophoneSl
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
+import type { Transport } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
 import { cameras, describe, hasPicture, mediaFlows, micProblem, openMedia, type IcePlan, type Media } from '../../ui/media.ts';
 import { ApiError, Button, IconButton, Monogram, cx, useTick, useToast } from '../../ui/kit.tsx';
@@ -17,6 +18,8 @@ interface Current {
   studentId: string;
   name: string;
   kind: CallKind;
+  /** A phone call is simulated unless the office has a phone line for this student. */
+  transport: Transport | null;
   phase: 'starting' | 'ringing' | 'connecting' | 'connected' | 'ended';
   /** This computer's clock, for the running timer. */
   since: number | null;
@@ -35,7 +38,10 @@ const MIC = {
   micMissing: 'No microphone was found on this device.',
   micBusy: 'Another app is using the microphone. Close it, then call again.',
 };
-const RESULT: Record<string, string> = { missed: 'No answer', declined: 'Declined', failed: "The call couldn't connect. Use chat, or try again.", cancelled: 'Cancelled', completed: 'Call finished' };
+const RESULT: Record<string, string> = { missed: 'No answer', declined: 'Declined', failed: "The call couldn't connect. Use chat, or try again.", cancelled: 'Cancelled', completed: 'Call finished', unreported: 'Closed here. The timeline fills in when the phone line reports.' };
+
+/** Two real phones are on this call, and this screen only follows it. */
+const onLine = (c: Current) => c.kind === 'phone' && !!c.transport && c.transport !== 'simulated';
 
 /** Lives above the pages, so looking at another student doesn't cut the call. */
 export function CallProvider({ children }: { children: ReactNode }) {
@@ -66,11 +72,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
     media.current = null;
     setStreams(null);
   }, []);
-  const finish = useCallback((result: string) => {
+  const finish = useCallback((result: string, seconds = 0) => {
     const c = live.current;
     if (!c || c.phase === 'ended') return;
     release();
-    update({ phase: 'ended', result, talked: c.since ? Math.max(1, Math.round((Date.now() - c.since) / 1000)) : 0 });
+    update({ phase: 'ended', result, talked: c.since ? Math.max(1, Math.round((Date.now() - c.since) / 1000)) : seconds });
     void refresh(queries, ['student', c.studentId]);
   }, [queries, release, update]);
 
@@ -79,9 +85,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const c = live.current;
     if (!c?.id || c.phase === 'ended') return;
     try {
-      const now = await api.get<{ state: string; answer: string | null; endReason: string | null }>(`/calls/${c.id}`);
+      const now = await api.get<{ state: string; answer: string | null; endReason: string | null; seconds: number }>(`/calls/${c.id}`);
       if (live.current?.id !== c.id) return;
-      if (now.state === 'ended') return finish(RESULT[now.endReason ?? 'completed'] ?? 'Call finished');
+      if (now.state === 'ended') return finish(RESULT[now.endReason ?? 'completed'] ?? 'Call finished', now.seconds);
       if (now.state === 'answered' && now.answer && media.current && !answered.current) {
         answered.current = true;
         update({ phase: 'connecting' });
@@ -106,7 +112,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const end = useCallback(async (failed = false) => {
     const c = live.current;
     if (!c) return;
-    finish(failed ? RESULT['failed']! : c.since ? RESULT['completed']! : RESULT['cancelled']!);
+    finish(RESULT[failed ? 'failed' : c.since ? 'completed' : onLine(c) ? 'unreported' : 'cancelled']!);
     if (c.id) await api.post(`/calls/${c.id}/end`, { failed }).catch(() => undefined);
     void refresh(queries, ['student', c.studentId]);
   }, [api, finish, queries]);
@@ -118,7 +124,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     answered.current = false;
     setMuted(false);
     setHidden(false);
-    live.current = { id: null, studentId: student.id, name: student.name, kind, phase: 'starting', since: null, result: null, talked: 0 };
+    live.current = { id: null, studentId: student.id, name: student.name, kind, transport: null, phase: 'starting', since: null, result: null, talked: 0 };
     setCurrent(live.current);
     try {
       if (kind !== 'phone') {
@@ -137,9 +143,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         setStreams({ local: opened.local, remote: opened.remote });
         if (kind === 'video') void cameras().then((all) => setMore(all.length > 1)).catch(() => undefined);
       }
-      const { callId } = await api.post<{ callId: string }>(`/students/${student.id}/calls`, { kind });
+      const { callId, transport } = await api.post<{ callId: string; transport: Transport }>(`/students/${student.id}/calls`, { kind });
       if (cancelled()) return void api.post(`/calls/${callId}/end`, { failed: false }).catch(() => undefined);
-      update({ id: callId, phase: 'ringing' });
+      update({ id: callId, transport, phase: 'ringing' });
       if (media.current) await api.post(`/calls/${callId}/offer`, { sdp: await describe(media.current.peer, 'offer') });
       void refresh(queries, ['student', student.id]);
     } catch (e) {
@@ -198,7 +204,8 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
   const now = useTick(1000);
   const name = firstName(call.name);
   const phone = call.kind === 'phone';
-  const words = { starting: phone ? 'Starting' : 'Getting the microphone ready', ringing: phone ? `Ringing ${name}'s phone` : `Ringing on ${name}'s private page`, connecting: 'Connecting', connected: runningTime(((now - (call.since ?? now)) / 1000) | 0), ended: call.result ?? 'Call finished' }[call.phase];
+  const line = onLine(call);
+  const words = { starting: phone ? 'Starting' : 'Getting the microphone ready', ringing: line ? 'Pick up the office phone' : phone ? `Ringing ${name}'s phone` : `Ringing on ${name}'s private page`, connecting: 'Connecting', connected: runningTime(((now - (call.since ?? now)) / 1000) | 0), ended: call.result ?? 'Call finished' }[call.phase];
   const over = call.phase === 'ended';
   const [large, setLarge] = useState(false);
   const video = call.kind === 'video' && !!streams && !over;
@@ -223,12 +230,13 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
             <div className="truncate font-[600]">{call.name}</div>
             <div className={cx('text-sm', call.phase === 'connected' ? 'text-marigold' : 'text-rail-soft')} role="status">{words}</div>
           </div>
-          {phone && !over && <span className="rounded-sm border border-dashed border-rail-soft px-1.5 py-px text-xs">Simulated</span>}
+          {phone && !line && !over && <span className="rounded-sm border border-dashed border-rail-soft px-1.5 py-px text-xs">Simulated</span>}
           {over && <IconButton label="Close" className="text-white hover:bg-white/10 hover:text-white" onClick={onClose}><X size={18} /></IconButton>}
         </div>
         {!phone && !over && direct && <p className="mt-2.5 text-sm text-rail-soft">Direct connection, no relay: each side can see the other's internet address.</p>}
         {video && !mine && <p className="mt-2.5 text-sm text-rail-soft">Your camera is missing, blocked or used by another app. {name} can hear you, not see you.</p>}
-        {phone && call.phase === 'ringing' && (
+        {line && !over && <p className="mt-3 rounded-md bg-white/8 p-3 text-sm text-rail-soft">The office phone rings first, then {name}'s. Both of you see only the office's number. Hang up the phone to end the call.</p>}
+        {phone && !line && call.phase === 'ringing' && (
           <div className="mt-3 rounded-md bg-white/8 p-3 text-sm text-rail-soft">
             <p>No real number is dialled. Answer on the sample phone{demo ? ', or here.' : '.'}</p>
             {demo && <Button size="sm" className="mt-2.5" onClick={onAnswer}>Pick up as {name}</Button>}
@@ -246,7 +254,7 @@ function CallCard({ call, streams, muted, hidden, demo, direct, onMute, onHide, 
             {!phone && <IconButton label={muted ? 'Turn the microphone on' : 'Mute'} aria-pressed={muted} onClick={onMute} className={cx('size-10', muted ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{muted ? <MicrophoneSlash size={19} /> : <Microphone size={19} />}</IconButton>}
             {(call.kind === 'video' && (mine || !streams)) && <IconButton label={hidden ? 'Turn the camera on' : 'Turn the camera off'} aria-pressed={hidden} onClick={onHide} className={cx('size-10', hidden ? 'bg-white text-rail hover:bg-white' : 'bg-white/12 text-white hover:bg-white/20 hover:text-white')}>{hidden ? <VideoCameraSlash size={19} /> : <VideoCamera size={19} />}</IconButton>}
             {mine && onCamera && <IconButton label="Use another camera" onClick={onCamera} className="size-10 bg-white/12 text-white hover:bg-white/20 hover:text-white"><CameraRotate size={19} /></IconButton>}
-            <Button kind="danger" className="ml-auto min-h-10" icon={<PhoneDisconnect size={18} weight="fill" aria-hidden />} onClick={onEnd}>{call.phase === 'connected' ? 'End call' : 'Cancel'}</Button>
+            <Button kind="danger" className="ml-auto min-h-10" icon={<PhoneDisconnect size={18} weight="fill" aria-hidden />} onClick={onEnd}>{call.phase === 'connected' ? 'End call' : line ? 'Close' : 'Cancel'}</Button>
           </div>
         )}
       </div>

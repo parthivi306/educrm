@@ -4,6 +4,7 @@ import { CHANNELS, type Channel, type Transport } from '../../shared/domain.ts';
 import type { Ctx } from '../context.ts';
 import type { Env } from '../env.ts';
 import { newId } from '../kit/crypto.ts';
+import { HOUR } from '../../shared/time.ts';
 
 export interface Outgoing {
   actionId: string;
@@ -23,7 +24,8 @@ export interface Provider {
 /** What a provider reports back, whoever it is. */
 export type ProviderReport =
   | { type: 'status'; eventId: string; ref: string; state: 'delivered' | 'failed'; reason?: string }
-  | { type: 'message'; eventId: string; channel: 'whatsapp' | 'sms' | 'email'; from: string; /** The sender's own profile name, if the provider passes one on. */ name?: string | null; text: string; fetchEmail?: string };
+  | { type: 'message'; eventId: string; channel: 'whatsapp' | 'sms' | 'email'; from: string; /** The sender's own profile name, if the provider passes one on. */ name?: string | null; text: string; fetchEmail?: string }
+  | { type: 'call'; eventId: string; callId: string; result: 'completed' | 'missed' | 'failed'; /** How long both were on the line. */ seconds: number };
 
 const TIMEOUT = 10_000;
 
@@ -132,6 +134,40 @@ const MEDIA: Record<CallRoute, ChannelStatus> = {
   off: { transport: 'unavailable', note: 'The media relay is not set up on this deployment' },
 };
 
+// ── The office's phone line ───────────────────────────────────────────────────
+
+/** Longest phone call. Exotel ends it then, so a forgotten call can't use up the credit. */
+export const LINE_LIMIT = HOUR;
+const lineOpen = ({ EXOTEL_SID, EXOTEL_KEY, EXOTEL_TOKEN, EXOTEL_NUMBER, EXOTEL_DESK_PHONE }: Env): boolean => !!(EXOTEL_SID && EXOTEL_KEY && EXOTEL_TOKEN && EXOTEL_NUMBER && EXOTEL_DESK_PHONE);
+
+export function phoneStatus(env: Env, demo: boolean): ChannelStatus {
+  if (!lineOpen(env)) return demo ? { transport: 'simulated', note: 'No Exotel account connected' } : { transport: 'unavailable', note: 'No phone line is connected yet' };
+  if (demo) return { transport: 'sandbox', note: 'Exotel for approved test contacts, simulated for everyone else' };
+  return pilot(env) ? { transport: 'sandbox', note: 'Exotel, only for the contacts in the pilot' } : { transport: 'live', note: 'Through Exotel' };
+}
+/** The same rule as for messages: in a test workspace only numbers that agreed to it ever ring. */
+export function phoneRoute(env: Env, demo: boolean, number: string): Transport {
+  const { transport } = phoneStatus(env, demo);
+  if (transport !== 'sandbox' || allowed(env, number)) return transport;
+  return demo ? 'simulated' : 'unavailable';
+}
+
+/** Exotel doesn't sign what it reports, so every call reports to an address of its own that nobody else knows. */
+export const lineKey = (ctx: Ctx, callId: string): string => createHmac('sha256', ctx.keys.provider).update(`exotel:${callId}`).digest('base64url');
+
+/** Exotel rings the office phone, then the student, and joins the two. Both of them see only the office's Exotel number. */
+export async function dial(ctx: Ctx, callId: string, to: string): Promise<SendResult> {
+  const { EXOTEL_SID: sid, EXOTEL_KEY: key, EXOTEL_TOKEN: token, EXOTEL_NUMBER: shown, EXOTEL_DESK_PHONE: desk, EXOTEL_HOST: host = 'api.exotel.com', STAFF_ORIGIN: origin } = ctx.env;
+  const form = new URLSearchParams({ From: desk!, To: to, CallerId: shown!, TimeLimit: String(LINE_LIMIT / 1000), CustomField: callId });
+  if (origin.startsWith('https://')) {
+    form.set('StatusCallback', `${origin}/api/hooks/exotel/${ctx.id}?call=${callId}&key=${lineKey(ctx, callId)}`);
+    form.set('StatusCallbackEvents[]', 'terminal');
+    form.set('StatusCallbackContentType', 'application/json');
+  }
+  const out = await post(`https://${host}/v1/Accounts/${sid}/Calls/connect`, { headers: { authorization: `Basic ${Buffer.from(`${key}:${token}`).toString('base64')}`, 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+  return out.ok ? { state: 'accepted', ref: String((out.body['Call'] as { Sid?: string } | undefined)?.Sid ?? '') } : out.result;
+}
+
 export interface ChannelStatus {
   transport: Transport;
   note: string;
@@ -185,6 +221,16 @@ export function readCallback(ctx: Ctx, provider: string, url: string, headers: H
     const from = params.get('From') ?? '';
     const files = Number(params.get('NumMedia') ?? 0) > 0;
     return [{ type: 'message', eventId: ref, channel: from.startsWith('whatsapp:') ? 'whatsapp' : 'sms', from: from.replace('whatsapp:', ''), name: params.get('ProfileName'), text: params.get('Body') || (files ? '[Photo or file. It was not downloaded.]' : '') }];
+  }
+  if (provider === 'exotel' && lineOpen(ctx.env)) {
+    const at = new URL(url).searchParams;
+    const callId = at.get('call') ?? '';
+    if (!same(Buffer.from(at.get('key') ?? ''), Buffer.from(lineKey(ctx, callId)))) return null;
+    const event = JSON.parse(raw) as { EventType?: string; Status?: string; ConversationDuration?: number | string };
+    // "answered" may only mean that the office phone was picked up, so it proves nothing about the student.
+    if ((event.EventType ?? 'terminal') !== 'terminal') return [];
+    const seconds = event.Status === 'completed' ? Math.max(0, Math.round(Number(event.ConversationDuration) || 0)) : 0;
+    return [{ type: 'call', eventId: callId, callId, result: seconds ? 'completed' : event.Status === 'failed' ? 'failed' : 'missed', seconds }];
   }
   if (provider === 'resend' && ctx.env.RESEND_WEBHOOK_SECRET) {
     const id = headers.get('svix-id') ?? '';

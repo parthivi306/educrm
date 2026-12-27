@@ -5,7 +5,7 @@ import { askForNetwork, maskIp, matchNetwork, rangeFor } from '../access/network
 import type { Incoming } from '../access/proof.ts';
 import { choosePassword, finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
 import { SYSTEM, type Ctx } from '../context.ts';
-import { callById, setAnswer } from '../gateway/calls.ts';
+import { callById, onRealLine, setAnswer } from '../gateway/calls.ts';
 import { handleCallback, invite } from '../gateway/gateway.ts';
 import { signSimulator } from '../gateway/providers.ts';
 import { newId, sameText } from '../kit/crypto.ts';
@@ -138,7 +138,7 @@ route('POST', '/demo/clock', true, z.object({ minutes: z.number().int().min(1).m
 route('POST', '/demo/answer', true, z.object({ callId: z.string().max(40) }), async (ctx, incoming, body) => {
   await reviewer(ctx, incoming);
   const call = callById(ctx, body.callId);
-  if (!call || call.kind !== 'phone') throw badRequest('Only a simulated phone call can be answered here.', 'call');
+  if (call?.kind !== 'phone' || onRealLine(call)) throw badRequest('Only a simulated phone call can be answered here.', 'call');
   ctx.commit(() => setAnswer(ctx, call, null, false));
   return { body: { ok: true } };
 });
