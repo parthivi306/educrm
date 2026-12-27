@@ -1,0 +1,135 @@
+import { DurableObject } from 'cloudflare:workers';
+import { onOfferExpiry } from './domain/allocate.ts';
+import { Ctx, type Job, type SocketTag } from './context.ts';
+import type { Env } from './env.ts';
+import { onCallTimer } from './gateway/calls.ts';
+import { handleCallback, onDispatch, onSendLost } from './gateway/gateway.ts';
+import { signSimulator } from './gateway/providers.ts';
+import { app, openSocket } from './routes/app.ts';
+import { SCHEMA, SCHEMA_VERSION } from './schema.ts';
+import { seedDemo } from './seed.ts';
+
+type JobRun = (ctx: Ctx, job: Job) => void | (() => Promise<void>);
+
+const JOBS: Record<string, JobRun> = {
+  offer_expiry: onOfferExpiry,
+  dispatch: onDispatch,
+  send_lost: onSendLost,
+  call_ring: onCallTimer,
+  call_setup: onCallTimer,
+  call_limit: onCallTimer,
+  // The simulator reports back like a provider would: signed, later, sometimes twice.
+  sim_report: (ctx, job) => {
+    const { repeat, ref } = JSON.parse(job.data) as { repeat: boolean; ref: string };
+    const raw = JSON.stringify({ type: 'status', eventId: `${ref}:delivered`, ref, state: 'delivered' });
+    return async () => {
+      const headers = new Headers({ 'x-signature': signSimulator(ctx, raw) });
+      for (let i = 0; i < (repeat ? 2 : 1); i++) await handleCallback(ctx, 'simulator', 'https://simulator.invalid/', headers, raw);
+    };
+  },
+};
+
+/**
+ * One workspace: its own SQLite database, clock, alarm and live connections.
+ * Requests run one at a time around each transaction, which is what makes
+ * allocation, one-use links and permission checks safe without locks.
+ */
+export class Workspace extends DurableObject<Env> {
+  private context: Ctx | null = null;
+
+  /** Null when nothing was ever created here. Asking does not create anything. */
+  private open(): Ctx | null {
+    if (this.context) return this.context;
+    const exists = this.ctx.storage.sql.exec(`SELECT 1 AS y FROM sqlite_master WHERE name = 'meta'`).toArray().length > 0;
+    if (!exists) return null;
+    const id = this.ctx.storage.sql.exec<{ v: string }>(`SELECT v FROM meta WHERE k = 'id'`).one().v;
+    this.context = new Ctx(this.ctx, this.env, id);
+    return this.context;
+  }
+
+  /** Called only by the Worker, after its own limits. There is no public route to it. */
+  async createDemo(id: string): Promise<{ ok: boolean }> {
+    if (this.env.MODE !== 'demo' || this.open()) return { ok: false };
+    const ctx = new Ctx(this.ctx, this.env, id);
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec(SCHEMA);
+      ctx.setMeta('id', id);
+      ctx.setMeta('schema', String(SCHEMA_VERSION));
+      ctx.setMeta('kind', 'demo');
+    });
+    this.context = ctx;
+    ctx.commit(() => seedDemo(ctx));
+    return { ok: true };
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const ctx = this.open();
+    if (!ctx) return new Response(JSON.stringify({ error: { code: 'no_workspace', message: 'This workspace has ended or never existed.' } }), { status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    const expires = Number(ctx.meta('expires_at') ?? 0);
+    if (ctx.isDemo && expires && Date.now() > expires) {
+      await this.erase();
+      return new Response(JSON.stringify({ error: { code: 'no_workspace', message: 'This test workspace has ended. Open a new one.' } }), { status: 404, headers: { 'content-type': 'application/json' } });
+    }
+    const url = new URL(request.url);
+    const surface = request.headers.get('x-int-surface') === 'student' ? 'student' : 'staff';
+    if (request.headers.get('upgrade') === 'websocket') return openSocket(ctx, surface, url);
+    const incoming = { method: request.method, url, raw: request.method === 'GET' ? '' : await request.text(), headers: request.headers, seen: { ip: request.headers.get('x-int-ip') } };
+    return app.fetch(request, { ctx, incoming, surface });
+  }
+
+  /** Works through due jobs. Each is claimed and settled inside one transaction. */
+  override async alarm(): Promise<void> {
+    const ctx = this.open();
+    if (!ctx) return;
+    ctx.forgetAlarm();
+    for (let i = 0; i < 50; i++) {
+      const job = ctx.db.one<Job>('SELECT * FROM jobs WHERE (CASE WHEN real_time = 1 THEN due_at ELSE due_at - ? END) <= ? ORDER BY due_at LIMIT 1', ctx.clockOffset, Date.now());
+      if (!job) break;
+      if (job.kind === 'erase') return this.erase();
+      let next: void | (() => Promise<void>);
+      try {
+        next = ctx.commit(() => {
+          if (ctx.db.run('DELETE FROM jobs WHERE id = ?', job.id) !== 1) return;
+          return JOBS[job.kind]?.(ctx, job);
+        });
+      } catch (error) {
+        console.error('job failed', job.kind, error instanceof Error ? error.message : 'unknown');
+        ctx.commit(() => {
+          if (job.attempts >= 4) ctx.db.run('DELETE FROM jobs WHERE id = ?', job.id);
+          else ctx.db.run('UPDATE jobs SET attempts = attempts + 1, due_at = due_at + ? WHERE id = ?', 5_000 * 2 ** job.attempts, job.id);
+        });
+        continue;
+      }
+      if (next) await next().catch((error: unknown) => console.error('job follow-up failed', job.kind, error instanceof Error ? error.message : 'unknown'));
+    }
+    ctx.rearm(true);
+  }
+
+  private async erase(): Promise<void> {
+    for (const socket of this.ctx.getWebSockets()) socket.close(4404, 'workspace ended');
+    this.context = null;
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+  }
+
+  override webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
+    if (message === 'ping') socket.send('pong');
+  }
+  override webSocketClose(socket: WebSocket, code: number): void {
+    this.gone(socket);
+    try {
+      socket.close(code === 1005 || code === 1006 ? 1000 : code, 'closed');
+    } catch {
+      // Already closed.
+    }
+  }
+  override webSocketError(socket: WebSocket): void {
+    this.gone(socket);
+  }
+  /** Lets the counsellor see that the student's page has closed. */
+  private gone(socket: WebSocket): void {
+    const who = socket.deserializeAttachment() as SocketTag | null;
+    const ctx = this.open();
+    if (ctx && who?.kind === 'guest') ctx.commit(() => ctx.touch(`student:${who.id}`));
+  }
+}

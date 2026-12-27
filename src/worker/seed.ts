@@ -1,0 +1,228 @@
+import { CONSENT, PERMISSION_CHANNELS, STAGES, type Budget, type Channel, type CloseReason, type Language, type Stage, type StepKind } from '../shared/domain.ts';
+import { DAY, HOUR, MINUTE, isOpen, istAt, istParts, istStartOfDay, nextOpen } from '../shared/time.ts';
+import { SYSTEM, type Ctx } from './context.ts';
+import { saveContact } from './domain/intake.ts';
+import { suggestFrom } from './domain/pipeline.ts';
+import { hashPassword, newId } from './kit/crypto.ts';
+import { randomBytes } from 'node:crypto';
+
+/**
+ * Made-up people, universities and fees for a test workspace. Every phone number
+ * starts with 5, which no Indian mobile does, so none can belong to a person.
+ */
+const STAFF = [
+  { id: 'priya', name: 'Priya Nair', role: 'counsellor', team: 'pg', languages: ['hi', 'en'], capacity: 12 },
+  { id: 'neha', name: 'Neha Kapoor', role: 'lead', team: 'pg', languages: ['hi', 'en'], capacity: 10 },
+  { id: 'arjun', name: 'Arjun Rao', role: 'manager', team: null, languages: ['en'], capacity: 0 },
+  { id: 'rahul', name: 'Rahul Verma', role: 'it', team: null, languages: ['en'], capacity: 0 },
+  { id: 'kabir', name: 'Kabir Mehta', role: 'counsellor', team: 'pg', languages: ['hi', 'en'], capacity: 10 },
+  { id: 'sana', name: 'Sana Qureshi', role: 'counsellor', team: 'pg', languages: ['en'], capacity: 8 },
+  { id: 'dev', name: 'Dev Malhotra', role: 'counsellor', team: 'ug', languages: ['hi', 'en'], capacity: 8 },
+  { id: 'tara', name: 'Tara Joseph', role: 'counsellor', team: 'ug', languages: ['en'], capacity: 8 },
+  { id: 'vikram', name: 'Vikram Sethi', role: 'lead', team: 'ug', languages: ['hi', 'en'], capacity: 10 },
+] as const;
+
+const UNIVERSITIES = [
+  ['aravali', 'Aravali Online University', 'Jaipur'],
+  ['sahyadri', 'Sahyadri Digital University', 'Pune'],
+  ['vindhya', 'Vindhya Open Learning University', 'Bhopal'],
+  ['coromandel', 'Coromandel University Online', 'Chennai'],
+  ['kaveri', 'Kaveri Distance University', 'Mysuru'],
+] as const;
+
+/** course, university, fee, basis, exam, recognition, days since the record was checked */
+const PROGRAMMES: Array<[string, string, number, string, string, 'listed' | 'not_checked', number | null]> = [
+  ['mba', 'aravali', 98_000, 'Full programme, 4 instalments', 'Online, proctored', 'listed', 6],
+  ['mba', 'sahyadri', 1_32_000, 'Full programme, 2 instalments', 'At a centre in 40 cities', 'listed', 12],
+  ['mba', 'vindhya', 74_000, 'Full programme, paid upfront', 'At a centre in 12 cities', 'listed', 47],
+  ['mba', 'coromandel', 1_18_000, 'Full programme, 4 instalments', 'Online, proctored', 'not_checked', null],
+  ['mca', 'aravali', 1_05_000, 'Full programme, 4 instalments', 'Online, proctored', 'listed', 6],
+  ['mca', 'coromandel', 1_12_000, 'Full programme, 4 instalments', 'Online, proctored', 'listed', 9],
+  ['mcom', 'vindhya', 38_000, 'Full programme, 2 instalments', 'At a centre in 12 cities', 'listed', 15],
+  ['mcom', 'kaveri', 42_000, 'Full programme, 2 instalments', 'At a centre in 18 cities', 'listed', 8],
+  ['ma', 'kaveri', 34_000, 'Full programme, 2 instalments', 'At a centre in 18 cities', 'listed', 8],
+  ['ma', 'vindhya', 31_000, 'Full programme, paid upfront', 'At a centre in 12 cities', 'listed', 15],
+  ['bba', 'sahyadri', 1_08_000, 'Full programme, 6 instalments', 'Online, proctored', 'listed', 12],
+  ['bba', 'aravali', 92_000, 'Full programme, 6 instalments', 'Online, proctored', 'listed', 6],
+  ['bca', 'coromandel', 96_000, 'Full programme, 6 instalments', 'Online, proctored', 'listed', 9],
+  ['bcom', 'kaveri', 54_000, 'Full programme, 3 instalments', 'At a centre in 18 cities', 'listed', 8],
+  ['ba', 'vindhya', 41_000, 'Full programme, 3 instalments', 'At a centre in 12 cities', 'listed', 15],
+];
+
+const WORDS = ['amber', 'cedar', 'copper', 'indigo', 'jasmine', 'lotus', 'marigold', 'monsoon', 'neem', 'saffron', 'silver', 'teak'];
+
+export function seedDemo(ctx: Ctx): void {
+  const real = ctx.real();
+  // Judges may open this at 6 pm or on a Sunday. If the office is shut, or about to
+  // shut, the workspace starts at 11 am on a working day and says so on screen.
+  const calm = isOpen(real) && isOpen(real + 2 * HOUR);
+  const start = calm ? real : istAt(nextOpen(istStartOfDay(real) + 10 * HOUR), 0, 11 * 60) + (real % MINUTE);
+  ctx.setMeta('clock_offset', String(Math.round((start - real) / MINUTE) * MINUTE));
+  ctx.setMeta('expires_at', String(real + DAY));
+  ctx.schedule('erase', 'workspace', real + DAY, { real: true });
+  const pick = randomBytes(3);
+  const password = `${WORDS[pick[0]! % 12]}-${WORDS[pick[1]! % 12]}-${100 + (pick[2]! % 900)}`;
+  ctx.setMeta('demo_password', password);
+  const hash = hashPassword(password);
+  const now = ctx.now();
+  const db = ctx.db;
+
+  db.insert('teams', { id: 'pg', name: 'After graduation', level: 'After graduation' });
+  db.insert('teams', { id: 'ug', name: 'After 12th', level: 'After 12th' });
+  db.insert('offices', { id: 'gurugram', name: 'Gurugram' });
+  db.insert('offices', { id: 'noida', name: 'Noida' });
+  for (const [i, p] of STAFF.entries())
+    db.insert('staff', { id: p.id, name: p.name, login: p.id, role: p.role, team_id: p.team, languages: JSON.stringify(p.languages), capacity: p.capacity, password_hash: hash, last_assigned_at: now - (i + 1) * HOUR, position: i });
+  for (const [id, name, city] of UNIVERSITIES) db.insert('universities', { id, name, city });
+  for (const [course, uni, fee, basis, exam, recognition, checked] of PROGRAMMES)
+    db.insert('programmes', { id: `${uni}-${course}`, university_id: uni, course, title: { mba: 'Online MBA', mca: 'Online MCA', mcom: 'Online M.Com', ma: 'Online MA', bba: 'Online BBA', bca: 'Online BCA', bcom: 'Online B.Com', ba: 'Online BA' }[course]!, mode: 'Online', session: 'January 2027', fee, fee_basis: basis, exam, recognition, source: 'Illustrative record', checked_at: checked === null ? null : now - checked * DAY });
+
+  // ── Small helpers that write the past ──────────────────────────────────────
+  /** A working day `back` days ago, at a set time. Sundays slide to Saturday. */
+  const on = (back: number, hour: number, minute = 0): number => {
+    const at = istAt(now, -back, hour * 60 + minute);
+    return istParts(at).weekday === 0 ? at - DAY : at;
+  };
+  const halfHour = (ms: number) => Math.ceil(ms / (30 * MINUTE)) * 30 * MINUTE;
+  let phones = 0;
+
+  interface Past {
+    at: number;
+    kind: string;
+    channel?: Channel;
+    dir?: 'in' | 'out';
+    by?: string;
+    body?: string;
+    data?: Record<string, unknown>;
+  }
+  const write = (studentId: string, e: Past): number => {
+    db.insert('events', {
+      student_id: studentId, at: e.at, kind: e.kind, channel: e.channel ?? null, direction: e.dir ?? null, actor_kind: e.by ? 'staff' : e.dir === 'in' ? 'guest' : 'system',
+      actor_id: e.by ?? (e.dir === 'in' ? studentId : null), body: e.body ?? null, data: JSON.stringify(e.data ?? {}), for_student: 0,
+    });
+    return db.one<{ id: number }>('SELECT last_insert_rowid() AS id')!.id;
+  };
+  interface Person {
+    name: string;
+    language: Language;
+    course: string;
+    owner: string | null;
+    team?: 'pg' | 'ug';
+    stage: Stage;
+    source: string;
+    created: number;
+    uni?: string;
+    waiting?: number;
+    reached?: number;
+    queue?: string;
+    email?: string;
+    past: Past[];
+    step?: { kind: StepKind; note: string; due: number; missed?: number };
+    outcome?: { budget: Budget; session: string; summary: string; at: number };
+    apps?: Array<{ id: string; stage?: string; evidence?: string; share?: string; at: number }>;
+  }
+  const add = (p: Person): string => {
+    const id = newId('st');
+    const last = p.past.at(-1)?.at ?? p.created;
+    const reply = p.past.find((e) => e.by && e.dir === 'out')?.at ?? null;
+    db.insert('students', {
+      id, name: p.name, language: p.language, course: p.course, university_pref: p.uni ?? null, stage: p.stage, owner_id: p.owner, team_id: p.team ?? 'pg', accepted_at: p.owner ? p.created + 2 * MINUTE : null, queue_reason: p.queue ?? null,
+      source: p.source, created_at: p.created, last_event_at: last, last_in_at: p.waiting ?? null, waiting_since: p.waiting ?? null, first_reply_at: reply, reached: p.reached ?? Math.max(0, STAGES.indexOf(p.stage as (typeof STAGES)[number])),
+    });
+    saveContact(ctx, id, 'phone', `+91${5_500_000_000 + ++phones * 7919}`);
+    if (p.email) saveContact(ctx, id, 'email', p.email);
+    for (const channel of PERMISSION_CHANNELS) db.insert('permissions', { student_id: id, channel, state: 'granted', version: 1, wording_version: CONSENT.version, source: 'enquiry_form', changed_at: p.created });
+    write(id, { at: p.created, kind: p.source === 'walk_in' ? 'visit' : 'enquiry', channel: p.source === 'walk_in' ? 'visit' : 'chat', dir: 'in', data: { course: p.course, university: p.uni ?? null, language: p.language === 'hi' ? 'Hindi' : 'English', source: p.source } });
+    if (p.owner) write(id, { at: p.created, kind: 'assign', data: { to: p.owner, toName: STAFF.find((s) => s.id === p.owner)!.name, summary: `${p.language === 'hi' ? 'Hindi' : 'English'} · most room when this arrived` } });
+    for (const e of p.past) write(id, e);
+    if (p.outcome) db.insert('outcomes', { id: newId('oc'), student_id: id, staff_id: p.owner!, course: p.course, budget: p.outcome.budget, session: p.outcome.session, summary: p.outcome.summary, created_at: p.outcome.at });
+    if (p.step) db.insert('next_steps', { id: newId('ns'), student_id: id, owner_id: p.owner, kind: p.step.kind, note: p.step.note, due_at: p.step.due, missed: p.step.missed ?? 0, created_by: p.owner ?? 'system', created_at: p.created });
+    for (const a of p.apps ?? []) db.insert('applications', { id: newId('ap'), student_id: id, programme_id: a.id, session: 'January 2027', stage: a.stage ?? 'shortlisted', evidence: a.evidence ?? null, share_state: a.share ?? 'not_asked', created_at: a.at, updated_at: a.at });
+    return id;
+  };
+  const sent = (at: number, by: string, channel: Channel, body: string, state = 'delivered'): Past => ({ at, kind: 'message', channel, dir: 'out', by, body, data: { state, transport: channel === 'chat' ? 'live' : 'simulated' } });
+  const got = (at: number, channel: Channel, body: string): Past => ({ at, kind: 'message', channel, dir: 'in', body });
+  const call = (at: number, by: string, kind: 'voice' | 'video' | 'phone', seconds: number): Past => ({ at, kind: 'call', channel: kind === 'video' ? 'video' : 'call', dir: 'out', by, data: { callKind: kind, transport: kind === 'phone' ? 'simulated' : 'live', state: seconds ? 'completed' : 'missed', connected: seconds ? 1 : 0, seconds } });
+  const moved = (at: number, from: Stage, to: Stage, because: string): Past => ({ at, kind: 'stage', data: { from, to, because } });
+  const chose = (at: number, by: string, id: string, to = 'shortlisted', evidence: string | null = null): Past => {
+    const uni = UNIVERSITIES.find((u) => id.startsWith(u[0]))![1];
+    return { at, kind: 'application', by, data: { university: uni, title: 'Online MBA', to, evidence } };
+  };
+
+  // ── Aarav: every channel on one timeline ───────────────────────────────────
+  const summary = 'Works in sales in Noida. Wants weekend classes and a fee he can pay in parts. His father will help decide.';
+  const heroLast = now - 9 * MINUTE;
+  const heroWords = 'Kal shaam 5 baje call karna, papa bhi honge. Fees instalment mein ho sakti hai kya?';
+  const hero = add({
+    name: 'Aarav Sharma', language: 'hi', course: 'mba', uni: 'Help me decide', owner: 'priya', stage: 'applying', source: 'website', created: on(5, 12, 10), waiting: heroLast, email: 'aarav.sample@example.com',
+    past: [
+      sent(on(5, 12, 14), 'priya', 'chat', 'Namaste Aarav, main Priya. Aap abhi job kar rahe hain ya full-time padhai?', 'seen'),
+      got(on(5, 12, 16), 'chat', 'Job kar raha hoon, Noida mein. Weekend classes chahiye.'),
+      moved(on(5, 12, 16), 'new', 'contacted', 'The student replied'),
+      call(on(5, 15, 30), 'priya', 'phone', 372),
+      { at: on(5, 15, 41), kind: 'outcome', by: 'priya', body: summary, data: { course: 'mba', budget: '75k_150k', session: 'January 2027' } },
+      moved(on(5, 15, 41), 'contacted', 'counselled', 'Counselling outcome saved'),
+      chose(on(4, 10, 20), 'priya', 'aravali-mba'),
+      chose(on(4, 10, 21), 'priya', 'sahyadri-mba'),
+      sent(on(4, 10, 26), 'priya', 'email', 'Dear Aarav, here are the two Online MBA options we discussed, with fees, exam mode and the date we last checked each record.'),
+      got(on(4, 17, 48), 'email', 'Thank you. Papa ke saath discuss karke batata hoon.'),
+      { at: on(3, 13, 5), kind: 'visit', channel: 'visit', dir: 'in', by: 'priya', body: 'Came with his father. Compared fees and exam centres for both universities.' },
+      sent(on(2, 11, 30), 'priya', 'sms', 'Hello Aarav, please keep your marksheets and photo ID ready for Online MBA. Reply here if anything is missing. EduCRM'),
+      call(on(2, 16, 0), 'priya', 'video', 664),
+      chose(on(2, 16, 15), 'priya', 'aravali-mba', 'started', 'Seen on the university portal with the student'),
+      moved(on(2, 16, 15), 'counselled', 'applying', 'Aravali Online University: Application started'),
+      sent(on(1, 12, 40), 'priya', 'whatsapp', 'Hello Aarav, how is the Aravali form going? Any page where you are stuck?'),
+    ],
+    outcome: { budget: '75k_150k', session: 'January 2027', summary, at: on(5, 15, 41) },
+    step: { kind: 'application', note: 'Finish the Aravali form together', due: halfHour(now + 4 * HOUR) },
+    apps: [{ id: 'aravali-mba', stage: 'started', evidence: 'seen_portal', at: on(4, 10, 20) }, { id: 'sahyadri-mba', at: on(4, 10, 21) }],
+  });
+  suggestFrom(ctx, hero, write(hero, got(heroLast, 'whatsapp', heroWords)), heroWords);
+  db.run('UPDATE students SET last_event_at = ? WHERE id = ?', heroLast, hero);
+  ctx.setMeta('hero_student', hero);
+
+  // ── The rest of Priya's day ────────────────────────────────────────────────
+  add({ name: 'Meera Iyer', language: 'en', course: 'mca', owner: 'priya', stage: 'contacted', source: 'whatsapp', created: on(1, 14, 20), waiting: now - 22 * MINUTE, past: [sent(on(1, 14, 26), 'priya', 'whatsapp', 'Hello Meera, thanks for writing. Did you study maths in your degree? Some MCA programmes ask for it.'), got(now - 22 * MINUTE, 'whatsapp', 'Yes, in my BSc. Which one has online exams?'), moved(now - 22 * MINUTE, 'new', 'contacted', 'The student replied')] });
+  add({ name: 'Rohan Das', language: 'hi', course: 'mba', owner: 'priya', stage: 'counselled', source: 'referral', created: on(8, 11, 0), past: [sent(on(8, 11, 9), 'priya', 'chat', 'Namaste Rohan, main Priya. Aapke liye kaunsa time call ke liye theek rahega?', 'seen'), got(on(8, 11, 30), 'chat', 'Shaam ko 5 ke baad'), call(on(7, 17, 5), 'priya', 'phone', 540), { at: on(7, 17, 16), kind: 'outcome', by: 'priya', body: 'Comparing with a private institute. Wants the approval status in writing.', data: { course: 'mba', budget: 'under_75k', session: 'January 2027' } }, moved(on(7, 17, 16), 'new', 'counselled', 'Counselling outcome saved'), call(on(1, 17, 0), 'priya', 'phone', 0)], outcome: { budget: 'under_75k', session: 'January 2027', summary: 'Comparing with a private institute. Wants the approval status in writing.', at: on(7, 17, 16) }, step: { kind: 'callback', note: 'Share the recognition record he asked for', due: on(1, 17, 30), missed: 1 } });
+  add({ name: 'Fatima Sheikh', language: 'hi', course: 'mcom', owner: 'priya', stage: 'counselled', source: 'website', created: on(6, 15, 10), past: [sent(on(6, 15, 18), 'priya', 'chat', 'Namaste Fatima, M.Com ke liye aapki B.Com complete ho gayi hai?', 'seen'), got(on(6, 15, 25), 'chat', 'Haan, 2024 mein'), moved(on(6, 15, 25), 'new', 'contacted', 'The student replied'), { at: on(5, 16, 0), kind: 'outcome', by: 'priya', body: 'Prefers Kaveri because the exam centre is in her city.', data: { course: 'mcom', budget: 'under_75k', session: 'January 2027' } }, moved(on(5, 16, 0), 'contacted', 'counselled', 'Counselling outcome saved')], outcome: { budget: 'under_75k', session: 'January 2027', summary: 'Prefers Kaveri because the exam centre is in her city.', at: on(5, 16, 0) }, step: { kind: 'documents', note: 'Check the degree certificate', due: halfHour(now + 90 * MINUTE) }, apps: [{ id: 'kaveri-mcom', at: on(5, 16, 5) }] });
+  add({ name: 'Karan Bedi', language: 'en', course: 'mba', owner: 'priya', stage: 'applying', source: 'website', created: on(11, 10, 40), past: [sent(on(11, 10, 52), 'priya', 'chat', 'Hello Karan, I can help you compare the two programmes you picked.', 'seen'), got(on(11, 11, 5), 'chat', 'Great, I am free now.'), call(on(11, 11, 10), 'priya', 'voice', 815), chose(on(3, 12, 0), 'priya', 'sahyadri-mba', 'submitted', 'Seen on the university portal with the student'), moved(on(3, 12, 0), 'counselled', 'applying', 'Sahyadri Digital University: Submitted')], outcome: { budget: '75k_150k', session: 'January 2027', summary: 'Decided on Sahyadri for the exam centre in Pune.', at: on(11, 11, 26) }, step: { kind: 'application', note: 'Ask whether the university has replied', due: nextOpen(on(0, 11) + DAY) }, apps: [{ id: 'sahyadri-mba', stage: 'submitted', evidence: 'seen_portal', share: 'agreed', at: on(4, 12, 0) }] });
+  add({ name: 'Ishita Roy', language: 'en', course: 'ma', owner: 'priya', stage: 'contacted', source: 'walk_in', created: on(2, 12, 30), past: [{ at: on(2, 12, 45), kind: 'visit', channel: 'visit', dir: 'in', by: 'priya', body: 'Asked about MA English. Will talk to her family first.' }, moved(on(2, 12, 45), 'new', 'contacted', 'The student visited the office')] });
+
+  // ── The rest of the team ───────────────────────────────────────────────────
+  const brief = (name: string, owner: string, language: Language, course: string, stage: Stage, back: number, extra: Partial<Person> = {}): string =>
+    add({ name, owner, language, course, stage, source: extra.source ?? 'website', created: on(back, 11, 15), team: extra.team ?? 'pg', past: [sent(on(back, 11, 24), owner, 'chat', 'Hello, thanks for your enquiry. When is a good time to talk?', 'seen'), got(on(back, 11, 40), 'chat', 'Tomorrow afternoon works.'), moved(on(back, 11, 40), 'new', 'contacted', 'The student replied')], step: { kind: 'callback', note: 'Talk through the options', due: nextOpen(now + DAY + back * HOUR) }, ...extra });
+  brief('Harpreet Gill', 'kabir', 'hi', 'mba', 'contacted', 3);
+  brief('Sunita Pawar', 'kabir', 'hi', 'mcom', 'counselled', 6, { step: { kind: 'callback', note: 'Third attempt to reach her', due: on(1, 15, 0), missed: 3 } });
+  brief('Imran Ansari', 'kabir', 'hi', 'mca', 'contacted', 2, { source: 'whatsapp', waiting: now - 41 * MINUTE });
+  brief('Pooja Reddy', 'kabir', 'en', 'mba', 'counselled', 9);
+  brief('Deepak Yadav', 'kabir', 'hi', 'ma', 'contacted', 4);
+  brief('Lakshmi Menon', 'kabir', 'en', 'mba', 'applying', 13, { apps: [{ id: 'coromandel-mba', stage: 'started', evidence: 'student_said', at: on(5, 12) }] });
+  brief('George Mathew', 'sana', 'en', 'mca', 'contacted', 3);
+  brief('Ananya Bose', 'sana', 'en', 'mba', 'counselled', 7);
+  brief('Yash Chawla', 'sana', 'en', 'mcom', 'contacted', 2, { source: 'referral' });
+  brief('Divya Krishnan', 'sana', 'en', 'mba', 'applying', 12, { apps: [{ id: 'aravali-mba', stage: 'submitted', evidence: 'student_said', at: on(4, 12) }] });
+  brief('Nikhil Suri', 'sana', 'en', 'mba', 'contacted', 5);
+  brief('Ritu Saxena', 'sana', 'en', 'ma', 'contacted', 1);
+  const lost = brief('Tenzin Dolma', 'kabir', 'hi', 'mba', 'new', 1, { past: [], source: 'website', waiting: now - 34 * MINUTE });
+  db.run('UPDATE students SET owner_id = NULL, accepted_at = NULL, created_at = ?, last_event_at = ?, queue_reason = ? WHERE id = ?', now - 34 * MINUTE, now - 34 * MINUTE, 'Offered to two people and not accepted in time', lost);
+  db.run('DELETE FROM next_steps WHERE student_id = ?', lost);
+  db.run(`UPDATE events SET at = ? WHERE student_id = ?`, now - 34 * MINUTE, lost);
+  for (const [name, owner, language, course, stage, back] of [['Arnav Joshi', 'dev', 'hi', 'bba', 'contacted', 2], ['Simran Kaur', 'dev', 'hi', 'bca', 'counselled', 6], ['Mohit Rana', 'dev', 'hi', 'bcom', 'contacted', 4], ['Payal Shah', 'dev', 'en', 'bba', 'contacted', 1], ['Joel Fernandes', 'tara', 'en', 'bca', 'contacted', 3], ['Aisha Khan', 'tara', 'en', 'ba', 'counselled', 8], ['Rahul Pillai', 'tara', 'en', 'bcom', 'contacted', 5]] as const)
+    brief(name, owner, language, course, stage, back, { team: 'ug' });
+
+  // ── A month of finished enquiries, for the manager's figures only ──────────
+  const first = ['Asha', 'Bilal', 'Chetan', 'Disha', 'Esha', 'Farhan', 'Gauri', 'Hemant', 'Indu', 'Jatin', 'Kriti', 'Lalit', 'Manav', 'Nandini', 'Omkar', 'Prerna'];
+  const family = ['Arora', 'Bhatt', 'Chopra', 'Desai', 'Ghosh', 'Hegde', 'Jain', 'Kulkarni', 'Lobo', 'Mishra', 'Naidu'];
+  const sources = ['website', 'website', 'whatsapp', 'website', 'referral', 'walk_in', 'call'];
+  const ends: Array<[number, CloseReason | null]> = [[0, 'no_response'], [1, 'other_provider'], [2, 'budget'], [4, null], [1, 'no_response'], [2, 'postponed'], [3, 'not_eligible'], [2, 'other_provider'], [4, null], [1, 'budget']];
+  for (let i = 0; i < 38; i++) {
+    const [reached, reason] = ends[i % ends.length]!;
+    const created = on(6 + ((i * 5) % 22), 10 + (i % 7), (i * 13) % 60);
+    const owner = ['priya', 'kabir', 'sana', 'dev', 'tara'][i % 5]!;
+    db.insert('students', {
+      id: newId('st'), name: `${first[i % 16]} ${family[i % 11]}`, language: i % 3 ? 'hi' : 'en', course: ['mba', 'mca', 'mcom', 'bba', 'bcom'][i % 5]!, stage: 'closed', close_reason: reason ?? 'classes_started', closed_at: created + 5 * DAY,
+      owner_id: owner, team_id: i % 5 > 2 ? 'ug' : 'pg', accepted_at: created, source: sources[i % 7]!, created_at: created, last_event_at: created + 5 * DAY, first_reply_at: reached ? created + (3 + ((i * 7) % 24)) * MINUTE : null, reached,
+    });
+  }
+  ctx.audit(SYSTEM, 'workspace.open', 'done', { detail: { kind: 'demo', sampleData: true } });
+}

@@ -1,0 +1,163 @@
+/** One database per workspace, so no query needs a tenant filter that someone could forget. */
+export const SCHEMA_VERSION = 1;
+
+export const SCHEMA = `
+CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
+
+-- People and access ---------------------------------------------------------
+CREATE TABLE teams (id TEXT PRIMARY KEY, name TEXT NOT NULL, level TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE staff (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, login TEXT NOT NULL UNIQUE,
+  role TEXT NOT NULL CHECK (role IN ('counsellor','lead','manager','it')),
+  team_id TEXT, languages TEXT NOT NULL DEFAULT '["en"]', capacity INTEGER NOT NULL DEFAULT 25,
+  on_shift INTEGER NOT NULL DEFAULT 1, away_until INTEGER, last_assigned_at INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active', password_hash TEXT, position INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE offices (id TEXT PRIMARY KEY, name TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE networks (
+  id TEXT PRIMARY KEY, office_id TEXT NOT NULL, cidr TEXT NOT NULL, label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'approved', approved_by TEXT, range_checked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY, thumbprint TEXT NOT NULL UNIQUE, public_jwk TEXT NOT NULL, label TEXT NOT NULL, asset_tag TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','revoked')),
+  office_id TEXT, confirm TEXT NOT NULL, network TEXT, approved_by TEXT, created_at INTEGER NOT NULL, approved_at INTEGER, revoked_at INTEGER, last_seen_at INTEGER
+) WITHOUT ROWID;
+CREATE TABLE device_people (device_id TEXT NOT NULL, staff_id TEXT NOT NULL, PRIMARY KEY (device_id, staff_id)) WITHOUT ROWID;
+CREATE TABLE passkeys (
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL,
+  transports TEXT, created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE signins (
+  id TEXT PRIMARY KEY, staff_id TEXT NOT NULL, device_id TEXT NOT NULL, challenge TEXT, purpose TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE signin_codes (
+  id TEXT PRIMARY KEY, verifier TEXT NOT NULL, staff_id TEXT NOT NULL, issued_by TEXT NOT NULL,
+  expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, used_at INTEGER
+) WITHOUT ROWID;
+CREATE TABLE sessions (
+  sid TEXT PRIMARY KEY, verifier TEXT NOT NULL, staff_id TEXT NOT NULL, device_id TEXT NOT NULL, method TEXT NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, ended_at INTEGER, end_reason TEXT
+) WITHOUT ROWID;
+CREATE TABLE signin_failures (k TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE proofs (jti TEXT PRIMARY KEY, expires_at INTEGER NOT NULL) WITHOUT ROWID;
+
+-- Students ------------------------------------------------------------------
+CREATE TABLE students (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, language TEXT NOT NULL, course TEXT NOT NULL, university_pref TEXT,
+  led_by TEXT NOT NULL DEFAULT 'self', stage TEXT NOT NULL DEFAULT 'new', close_reason TEXT, closed_at INTEGER,
+  owner_id TEXT, team_id TEXT NOT NULL, cover_id TEXT, cover_until INTEGER, accepted_at INTEGER, queue_reason TEXT,
+  source TEXT NOT NULL, created_at INTEGER NOT NULL,
+  last_in_at INTEGER, last_out_at INTEGER, waiting_since INTEGER, first_reply_at INTEGER, last_event_at INTEGER NOT NULL,
+  merged_into TEXT, reached INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1
+) WITHOUT ROWID;
+CREATE INDEX students_owner ON students (owner_id, stage);
+CREATE TABLE contacts (
+  ref TEXT PRIMARY KEY, student_id TEXT NOT NULL, kind TEXT NOT NULL, sealed TEXT NOT NULL, masked TEXT NOT NULL,
+  fingerprint TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX contacts_fingerprint ON contacts (fingerprint);
+CREATE INDEX contacts_student ON contacts (student_id);
+CREATE TABLE enquiries (
+  id TEXT PRIMARY KEY, submission_id TEXT NOT NULL UNIQUE, student_id TEXT NOT NULL, course TEXT NOT NULL,
+  university_pref TEXT, source TEXT NOT NULL, campaign TEXT, consent_version INTEGER NOT NULL, consent_text TEXT NOT NULL, created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE offers (
+  id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT, state TEXT NOT NULL, summary TEXT NOT NULL,
+  detail TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER, decided_at INTEGER
+) WITHOUT ROWID;
+CREATE INDEX offers_student ON offers (student_id, created_at);
+CREATE TABLE reviews (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, student_id TEXT NOT NULL, other_student_id TEXT, team_id TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER
+) WITHOUT ROWID;
+CREATE TABLE permissions (
+  student_id TEXT NOT NULL, channel TEXT NOT NULL, state TEXT NOT NULL, version INTEGER NOT NULL, wording_version INTEGER NOT NULL,
+  source TEXT NOT NULL, changed_at INTEGER NOT NULL, PRIMARY KEY (student_id, channel)
+) WITHOUT ROWID;
+
+-- The one timeline ----------------------------------------------------------
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, student_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, channel TEXT,
+  direction TEXT, actor_kind TEXT NOT NULL, actor_id TEXT, body TEXT, data TEXT NOT NULL DEFAULT '{}', action_id TEXT,
+  for_student INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX events_student ON events (student_id, id);
+CREATE TABLE next_steps (
+  id TEXT PRIMARY KEY, student_id TEXT NOT NULL, owner_id TEXT, kind TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', due_at INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open', missed INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER
+) WITHOUT ROWID;
+CREATE INDEX steps_student ON next_steps (student_id, state);
+CREATE TABLE outcomes (
+  id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, course TEXT NOT NULL, budget TEXT NOT NULL,
+  session TEXT NOT NULL, summary TEXT NOT NULL, created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX outcomes_student ON outcomes (student_id, created_at);
+CREATE TABLE suggestions (
+  id TEXT PRIMARY KEY, student_id TEXT NOT NULL, event_id INTEGER NOT NULL, data TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL, decided_by TEXT, decided_at INTEGER
+) WITHOUT ROWID;
+CREATE INDEX suggestions_student ON suggestions (student_id, state);
+
+-- Universities and applications ---------------------------------------------
+CREATE TABLE universities (id TEXT PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE programmes (
+  id TEXT PRIMARY KEY, university_id TEXT NOT NULL, course TEXT NOT NULL, title TEXT NOT NULL, mode TEXT NOT NULL, session TEXT NOT NULL,
+  fee INTEGER NOT NULL, fee_basis TEXT NOT NULL, exam TEXT NOT NULL, recognition TEXT NOT NULL, source TEXT NOT NULL, checked_at INTEGER
+) WITHOUT ROWID;
+CREATE TABLE applications (
+  id TEXT PRIMARY KEY, student_id TEXT NOT NULL, programme_id TEXT NOT NULL, session TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'shortlisted',
+  evidence TEXT, drop_reason TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1,
+  share_state TEXT NOT NULL DEFAULT 'not_asked', share_fields TEXT NOT NULL DEFAULT '[]', share_version INTEGER NOT NULL DEFAULT 0,
+  share_changed_at INTEGER, shared_at INTEGER,
+  UNIQUE (student_id, programme_id, session)
+) WITHOUT ROWID;
+
+-- Outgoing work -------------------------------------------------------------
+CREATE TABLE actions (
+  id TEXT PRIMARY KEY, client_id TEXT UNIQUE, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, channel TEXT NOT NULL, contact_ref TEXT,
+  template TEXT, body TEXT NOT NULL, state TEXT NOT NULL, reason TEXT, due_at INTEGER NOT NULL, created_at INTEGER NOT NULL,
+  permission_version INTEGER, transport TEXT, provider_ref TEXT, lookups INTEGER NOT NULL DEFAULT 0, provider_calls INTEGER NOT NULL DEFAULT 0,
+  sent_at INTEGER, settled_at INTEGER, event_id INTEGER
+) WITHOUT ROWID;
+CREATE INDEX actions_student ON actions (student_id, state);
+CREATE INDEX actions_provider ON actions (provider_ref);
+CREATE TABLE provider_events (id TEXT PRIMARY KEY, provider TEXT NOT NULL, received_at INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE jobs (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, ref TEXT NOT NULL, due_at INTEGER NOT NULL, real_time INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL DEFAULT '{}'
+) WITHOUT ROWID;
+CREATE INDEX jobs_due ON jobs (due_at);
+CREATE TABLE calls (
+  id TEXT PRIMARY KEY, student_id TEXT NOT NULL, staff_id TEXT NOT NULL, kind TEXT NOT NULL, transport TEXT NOT NULL, state TEXT NOT NULL,
+  offer TEXT, answer TEXT, started_at INTEGER NOT NULL, staff_connected INTEGER NOT NULL DEFAULT 0, student_connected INTEGER NOT NULL DEFAULT 0,
+  connected_at INTEGER, ended_at INTEGER, end_reason TEXT, event_id INTEGER, action_id TEXT, guest_id TEXT
+) WITHOUT ROWID;
+CREATE INDEX calls_student ON calls (student_id, state);
+
+-- Student side --------------------------------------------------------------
+CREATE TABLE invitations (
+  verifier TEXT PRIMARY KEY, student_id TEXT NOT NULL, purpose TEXT NOT NULL, issued_by TEXT NOT NULL,
+  expires_at INTEGER NOT NULL, used_at INTEGER
+) WITHOUT ROWID;
+CREATE TABLE guests (
+  gid TEXT PRIMARY KEY, verifier TEXT NOT NULL, student_id TEXT NOT NULL, proven INTEGER NOT NULL, from_event INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, ended_at INTEGER
+) WITHOUT ROWID;
+CREATE TABLE sim_messages (
+  id TEXT PRIMARY KEY, channel TEXT NOT NULL, fingerprint TEXT NOT NULL, direction TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX sim_fingerprint ON sim_messages (fingerprint, at);
+
+-- Accountability ------------------------------------------------------------
+CREATE TABLE audit (
+  seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, actor_kind TEXT NOT NULL, actor_id TEXT, sid TEXT, device_id TEXT, network TEXT,
+  action TEXT NOT NULL, target TEXT, decision TEXT NOT NULL, reason TEXT, detail TEXT NOT NULL DEFAULT '{}', chain TEXT NOT NULL
+);
+CREATE INDEX audit_target ON audit (target, seq);
+CREATE TABLE alerts (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, staff_id TEXT, student_id TEXT, device_id TEXT, network TEXT, action_id TEXT, count INTEGER NOT NULL DEFAULT 1,
+  first_at INTEGER NOT NULL, last_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'open', resolved_by TEXT, resolution TEXT, resolved_at INTEGER
+) WITHOUT ROWID;
+`;

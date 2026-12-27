@@ -1,0 +1,227 @@
+import {
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+  type AuthenticationResponseJSON,
+  type RegistrationResponseJSON,
+} from '@simplewebauthn/server';
+import { calculateJwkThumbprint } from 'jose';
+import { Buffer } from 'node:buffer';
+import type { Role } from '../../shared/policy.ts';
+import { HOUR, MINUTE } from '../../shared/time.ts';
+import type { Ctx, StaffActor } from '../context.ts';
+import { checkPassword, hashPassword, newId, newToken, randomId, sameText, sixDigits } from '../kit/crypto.ts';
+import { Refusal } from '../kit/refusal.ts';
+import { sessionCookie, visitor, type BrowserRow } from './gate.ts';
+import { maskIp, matchNetwork } from './network.ts';
+import { verifyProof, type Incoming } from './proof.ts';
+
+const SESSION_HOURS = 8;
+const TICKET = 5 * MINUTE;
+/** Compared against when the login is unknown, so both answers take the same time. */
+let decoy: string | null = null;
+
+const generic = () => new Refusal(401, 'signin_refused', "Sign-in didn't work. Check your details, or ask your IT approver whether this browser is registered.");
+
+// ── Registering a browser ─────────────────────────────────────────────────────
+
+export async function registerBrowser(ctx: Ctx, incoming: Incoming, input: { jwk: { kty: string; crv: string; x: string; y: string }; label: string }) {
+  const jwk = { kty: input.jwk.kty, crv: input.jwk.crv, x: input.jwk.x, y: input.jwk.y };
+  if (jwk.kty !== 'EC' || jwk.crv !== 'P-256') throw new Refusal(422, 'invalid', 'This browser key is not supported.');
+  const publicJwk = JSON.stringify(jwk);
+  const proof = await verifyProof(incoming, publicJwk, '');
+  if (!proof.ok) throw new Refusal(401, proof.reason === 'stale' ? 'proof_stale' : 'browser_proof', 'This browser could not prove its key.', { serverTime: ctx.real() });
+  const thumbprint = await calculateJwkThumbprint(jwk);
+  const network = maskIp(incoming.seen.ip);
+  return ctx.commit(() => {
+    const known = ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm FROM devices WHERE thumbprint = ?', thumbprint);
+    if (known) return known;
+    const waiting = ctx.db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM devices WHERE status = 'pending'`)!.n;
+    if (waiting >= 20) throw new Refusal(429, 'too_many', 'Too many browsers are waiting for approval. Ask IT to review the list.');
+    const row = { id: newId('dv'), thumbprint, public_jwk: publicJwk, label: input.label, status: 'pending', confirm: sixDigits(), network, created_at: ctx.now() };
+    ctx.db.insert('devices', row);
+    ctx.audit(visitor(row.id, network), 'browser.register', 'done', { target: row.id });
+    ctx.touch('devices');
+    return { ...row, status: 'pending' as const, office_id: null };
+  });
+}
+
+// ── Step 1: password, checked together with the browser and the network ───────
+
+export async function startSignIn(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, input: { login: string; password: string }) {
+  const network = maskIp(incoming.seen.ip);
+  const now = ctx.real();
+  const keys = [`login:${input.login.toLowerCase()}:${network}`, `net:${network}`];
+  const wait = ctx.db.all<{ until: number }>(`SELECT until FROM signin_failures WHERE k IN (?, ?) AND until > ?`, keys[0]!, keys[1]!, now)[0];
+  if (wait) throw new Refusal(429, 'slow_down', `Too many attempts. Try again in ${Math.ceil((wait.until - now) / 1000)} seconds.`);
+
+  const staff = ctx.db.one<{ id: string; name: string; role: Role; status: string; password_hash: string | null }>('SELECT id, name, role, status, password_hash FROM staff WHERE login = ?', input.login.toLowerCase());
+  decoy ??= hashPassword(newToken());
+  const right = checkPassword(input.password, staff?.password_hash ?? decoy) && !!staff?.password_hash && staff.status === 'active';
+
+  const outcome = ctx.commit((): Refusal | { ticket: string; staff: NonNullable<typeof staff> } => {
+    const who = visitor(browser?.id, network);
+    if (!right || !staff) {
+      for (const [i, k] of keys.entries()) {
+        const seen = ctx.db.one<{ count: number; until: number }>('SELECT count, until FROM signin_failures WHERE k = ?', k);
+        const count = (seen && now - seen.until < 15 * MINUTE ? seen.count : 0) + 1;
+        const free = i === 0 ? 4 : 20;
+        const until = count > free ? now + Math.min(15 * MINUTE, 5_000 * 2 ** (count - free)) : now;
+        ctx.db.run('INSERT INTO signin_failures (k, count, until) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET count = excluded.count, until = excluded.until', k, count, until);
+        if (i === 0 && count === free + 1) ctx.alert('repeated_failures', { staffId: staff?.id ?? null, deviceId: browser?.id ?? null, network });
+      }
+      ctx.audit(who, 'signin.password', 'refused', { target: staff?.id ?? null, reason: 'wrong_details' });
+      return generic();
+    }
+    const refuse = (reason: string, answer: Refusal) => {
+      ctx.audit(who, 'signin.password', 'refused', { target: staff.id, reason });
+      return answer;
+    };
+    if (!browser || browser.status === 'pending') {
+      ctx.alert('password_elsewhere', { staffId: staff.id, deviceId: browser?.id ?? null, network });
+      return refuse('browser_not_registered', generic());
+    }
+    // From here the browser has proved its key, so it may be told the real reason.
+    if (browser.status === 'revoked') {
+      ctx.alert('revoked_browser', { staffId: staff.id, deviceId: browser.id, network });
+      return refuse('browser_revoked', new Refusal(403, 'browser_revoked', 'IT removed this browser. Ask your IT approver to register it again.'));
+    }
+    if (!ctx.db.one('SELECT 1 AS y FROM device_people WHERE device_id = ? AND staff_id = ?', browser.id, staff.id)) {
+      ctx.alert('password_elsewhere', { staffId: staff.id, deviceId: browser.id, network });
+      return refuse('browser_not_assigned', new Refusal(403, 'browser_not_yours', 'This browser is registered to someone else.'));
+    }
+    if (!matchNetwork(ctx, incoming.seen, browser.office_id)) {
+      ctx.alert('network_mismatch', { staffId: staff.id, deviceId: browser.id, network });
+      return refuse('network_not_approved', new Refusal(403, 'network', `This connection (${network}) isn't an approved office network.`, { network }));
+    }
+    ctx.db.run('DELETE FROM signin_failures WHERE k = ?', keys[0]!);
+    ctx.db.run('DELETE FROM signins WHERE expires_at < ?', now);
+    const ticket = newId('si');
+    ctx.db.insert('signins', { id: ticket, staff_id: staff.id, device_id: browser.id, purpose: 'started', expires_at: now + TICKET });
+    ctx.audit(who, 'signin.password', 'allowed', { target: staff.id });
+    return { ticket, staff };
+  });
+  if (outcome instanceof Refusal) throw outcome;
+  const hasPasskey = !!ctx.db.one('SELECT 1 AS y FROM passkeys WHERE staff_id = ? LIMIT 1', outcome.staff.id);
+  return { ticket: outcome.ticket, name: outcome.staff.name, role: outcome.staff.role, hasPasskey };
+}
+
+interface TicketRow {
+  id: string;
+  staff_id: string;
+  device_id: string;
+  challenge: string | null;
+  purpose: string;
+  expires_at: number;
+  name: string;
+  login: string;
+}
+
+function readTicket(ctx: Ctx, browser: BrowserRow | null, id: string): TicketRow {
+  const row = ctx.db.one<TicketRow>('SELECT t.*, s.name, s.login FROM signins t JOIN staff s ON s.id = t.staff_id WHERE t.id = ?', id);
+  if (!row || !browser || browser.status !== 'approved' || row.device_id !== browser.id || row.expires_at < ctx.real()) throw new Refusal(401, 'signin_expired', 'That sign-in timed out. Please start again.');
+  return row;
+}
+
+// ── Step 2: passkey with fingerprint, face or device PIN ──────────────────────
+
+export async function passkeyOptions(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, ticketId: string) {
+  const ticket = readTicket(ctx, browser, ticketId);
+  const rpID = incoming.url.hostname;
+  const known = ctx.db.all<{ id: string; transports: string | null }>('SELECT id, transports FROM passkeys WHERE staff_id = ?', ticket.staff_id);
+  const options = known.length
+    ? await generateAuthenticationOptions({ rpID, userVerification: 'required', allowCredentials: known.map((k) => ({ id: k.id, transports: JSON.parse(k.transports ?? '[]') })) })
+    : await generateRegistrationOptions({
+        rpName: 'EduCRM',
+        rpID,
+        userName: ticket.login,
+        userDisplayName: ticket.name,
+        userID: new Uint8Array(Buffer.from(`${ctx.id}:${ticket.staff_id}`)),
+        attestationType: 'none',
+        authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      });
+  const purpose = known.length ? 'use' : 'create';
+  ctx.commit(() => ctx.db.run('UPDATE signins SET challenge = ?, purpose = ? WHERE id = ?', options.challenge, purpose, ticket.id));
+  return { purpose, options };
+}
+
+export async function finishPasskey(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, input: { ticket: string; response: unknown }) {
+  const ticket = readTicket(ctx, browser, input.ticket);
+  if (!ticket.challenge) throw new Refusal(401, 'signin_expired', 'That sign-in timed out. Please start again.');
+  // One attempt per challenge, whatever the result.
+  ctx.commit(() => ctx.db.run('UPDATE signins SET challenge = NULL WHERE id = ?', ticket.id));
+  const expected = { expectedChallenge: ticket.challenge, expectedOrigin: incoming.url.origin, expectedRPID: incoming.url.hostname, requireUserVerification: true };
+  const failed = (reason: string) => {
+    ctx.commit(() => ctx.audit(visitor(browser!.id, maskIp(incoming.seen.ip)), 'signin.passkey', 'refused', { target: ticket.staff_id, reason }));
+    return new Refusal(401, 'passkey_failed', "The passkey check didn't complete. Please try again.");
+  };
+  try {
+    if (ticket.purpose === 'create') {
+      const result = await verifyRegistrationResponse({ response: input.response as RegistrationResponseJSON, ...expected });
+      if (!result.verified || !result.registrationInfo.userVerified) throw failed('not_verified');
+      const { credential } = result.registrationInfo;
+      return openSession(ctx, incoming, ticket, 'passkey', () =>
+        ctx.db.insert('passkeys', { id: credential.id, staff_id: ticket.staff_id, public_key: Buffer.from(credential.publicKey).toString('base64url'), counter: credential.counter, transports: JSON.stringify(credential.transports ?? []), created_at: ctx.now() }),
+      );
+    }
+    const response = input.response as AuthenticationResponseJSON;
+    const stored = ctx.db.one<{ id: string; public_key: string; counter: number }>('SELECT id, public_key, counter FROM passkeys WHERE id = ? AND staff_id = ?', String(response?.id ?? ''), ticket.staff_id);
+    if (!stored) throw failed('unknown_passkey');
+    const result = await verifyAuthenticationResponse({ response, ...expected, credential: { id: stored.id, publicKey: new Uint8Array(Buffer.from(stored.public_key, 'base64url')), counter: stored.counter } });
+    if (!result.verified || !result.authenticationInfo.userVerified) throw failed('not_verified');
+    return openSession(ctx, incoming, ticket, 'passkey', () => ctx.db.run('UPDATE passkeys SET counter = ? WHERE id = ?', result.authenticationInfo.newCounter, stored.id));
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
+    throw failed('verification_error');
+  }
+}
+
+// ── Step 2 alternative: a one-time code issued by IT ──────────────────────────
+
+/** For a browser without a passkey. It adds to the password, browser and network checks and never replaces them. */
+export function issueSignInCode(ctx: Ctx, by: StaffActor | null, staffId: string): string {
+  const staff = ctx.db.one<{ id: string }>(`SELECT id FROM staff WHERE id = ? AND status = 'active'`, staffId);
+  if (!staff) throw new Refusal(404, 'not_found', 'That person has no active account.');
+  const code = sixDigits();
+  ctx.db.run('DELETE FROM signin_codes WHERE staff_id = ?', staffId);
+  const id = newId('cd');
+  ctx.db.insert('signin_codes', { id, verifier: ctx.keys.verifier(`${id}:${code}`), staff_id: staffId, issued_by: by?.id ?? 'demo', expires_at: ctx.real() + 10 * MINUTE });
+  ctx.audit(by ?? { kind: 'system', id: null }, 'signin.code_issued', 'done', { target: staffId, ...(by ? {} : { reason: 'demo_workspace' }) });
+  return code;
+}
+
+export function finishWithCode(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, input: { ticket: string; code: string }) {
+  const ticket = readTicket(ctx, browser, input.ticket);
+  const good = ctx.commit(() => {
+    const row = ctx.db.one<{ id: string; verifier: string }>('SELECT id, verifier FROM signin_codes WHERE staff_id = ? AND used_at IS NULL AND failures < 5 AND expires_at > ?', ticket.staff_id, ctx.real());
+    if (row && sameText(row.verifier, ctx.keys.verifier(`${row.id}:${input.code}`))) return ctx.db.run('UPDATE signin_codes SET used_at = ? WHERE id = ? AND used_at IS NULL', ctx.real(), row.id) === 1;
+    if (row) ctx.db.run('UPDATE signin_codes SET failures = failures + 1 WHERE id = ?', row.id);
+    ctx.audit(visitor(browser!.id, maskIp(incoming.seen.ip)), 'signin.code', 'refused', { target: ticket.staff_id, reason: row ? 'wrong_code' : 'no_valid_code' });
+    return false;
+  });
+  if (!good) throw new Refusal(401, 'code_refused', "That code didn't work. It may have expired or been used already.");
+  return openSession(ctx, incoming, ticket, 'code');
+}
+
+function openSession(ctx: Ctx, incoming: Incoming, ticket: TicketRow, method: 'passkey' | 'code', also?: () => void) {
+  return ctx.commit(() => {
+    // The browser, network and account are checked again, because the passkey prompt takes time.
+    const device = ctx.db.one<{ status: string; office_id: string | null }>('SELECT status, office_id FROM devices WHERE id = ?', ticket.device_id);
+    const staff = ctx.db.one<{ id: string; name: string; role: Role; status: string }>('SELECT id, name, role, status FROM staff WHERE id = ?', ticket.staff_id);
+    const office = matchNetwork(ctx, incoming.seen, device?.office_id ?? null);
+    if (ctx.db.run('DELETE FROM signins WHERE id = ?', ticket.id) !== 1 || device?.status !== 'approved' || staff?.status !== 'active' || !office) throw new Refusal(403, 'signin_refused', 'Access changed while you were signing in. Please start again.');
+    also?.();
+    const sid = randomId(10);
+    const token = newToken();
+    const now = ctx.real();
+    ctx.db.insert('sessions', { sid, verifier: ctx.keys.verifier(token), staff_id: staff.id, device_id: ticket.device_id, method, created_at: now, expires_at: now + SESSION_HOURS * HOUR, seen_at: now });
+    ctx.audit({ kind: 'staff', id: staff.id, name: staff.name, role: staff.role, teamId: null, sid, deviceId: ticket.device_id, network: office.label }, 'signin.complete', 'allowed', { detail: { method } });
+    ctx.touch('security');
+    const secure = incoming.url.protocol === 'https:' ? '; Secure' : '';
+    return {
+      body: { sid, name: staff.name, role: staff.role },
+      cookie: `${sessionCookie(sid)}=${token}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${SESSION_HOURS * 3600}${secure}`,
+    };
+  });
+}

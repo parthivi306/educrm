@@ -1,0 +1,117 @@
+import { z } from 'zod';
+import { OFFICE_HOURS, isOpen } from '../../shared/time.ts';
+import { browserGate, type BrowserRow } from '../access/gate.ts';
+import { maskIp, matchNetwork, rangeFor } from '../access/network.ts';
+import type { Incoming } from '../access/proof.ts';
+import { finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
+import { SYSTEM, type Ctx } from '../context.ts';
+import { invite } from '../gateway/gateway.ts';
+import { newId } from '../kit/crypto.ts';
+import { Refusal, badRequest } from '../kit/refusal.ts';
+
+/** What a browser may ask before anyone has signed in. None of it returns student data. */
+export interface OpenRoute {
+  method: 'GET' | 'POST';
+  path: string;
+  /** Removed entirely unless this is a synthetic test workspace. */
+  demo: boolean;
+  body: z.ZodType | null;
+  run: (ctx: Ctx, incoming: Incoming, body: never) => Promise<OpenResult> | OpenResult;
+}
+export interface OpenResult {
+  body: unknown;
+  cookie?: string;
+}
+export const OPEN_ROUTES: OpenRoute[] = [];
+function route<S extends z.ZodType>(method: 'GET' | 'POST', path: string, demo: boolean, body: S | null, run: (ctx: Ctx, incoming: Incoming, body: z.infer<S>) => Promise<OpenResult> | OpenResult): void {
+  OPEN_ROUTES.push({ method, path, demo, body, run: run as OpenRoute['run'] });
+}
+
+const browserState = (ctx: Ctx, incoming: Incoming, b: BrowserRow | null) => ({
+  browser: b ? { id: b.id, status: b.status, confirm: b.confirm, label: b.label } : null,
+  network: { address: maskIp(incoming.seen.ip), approved: b?.status === 'approved' ? !!matchNetwork(ctx, incoming.seen, b.office_id) : false },
+});
+
+route('GET', '/open/info', false, null, (ctx) => ({
+  body: {
+    demo: ctx.isDemo, now: ctx.now(), clockOffset: ctx.clockOffset, open: isOpen(ctx.now()), hours: OFFICE_HOURS, studentOrigin: ctx.env.STUDENT_ORIGIN,
+    // Printed on purpose. In a test workspace the password is public, and still opens nothing by itself.
+    ...(ctx.isDemo
+      ? { password: ctx.meta('demo_password'), expiresAt: Number(ctx.meta('expires_at')), people: ctx.db.all('SELECT p.id, p.name, p.login, p.role, t.name AS team FROM staff p LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.position') }
+      : {}),
+  },
+}));
+
+const jwk = z.object({ kty: z.string(), crv: z.string(), x: z.string().max(100), y: z.string().max(100) });
+route('POST', '/open/browser', false, z.object({ jwk, label: z.string().trim().min(1).max(60) }), async (ctx, incoming, body) => {
+  const b = await registerBrowser(ctx, incoming, body);
+  return { body: browserState(ctx, incoming, b as BrowserRow) };
+});
+route('GET', '/open/browser', false, null, async (ctx, incoming) => ({ body: browserState(ctx, incoming, await browserGate(ctx, incoming)) }));
+route('POST', '/open/signin', false, z.object({ login: z.string().trim().max(80), password: z.string().max(200) }), async (ctx, incoming, body) => ({ body: await startSignIn(ctx, incoming, await browserGate(ctx, incoming), body) }));
+route('POST', '/open/signin/options', false, z.object({ ticket: z.string().max(40) }), async (ctx, incoming, body) => ({ body: await passkeyOptions(ctx, incoming, await browserGate(ctx, incoming), body.ticket) }));
+route('POST', '/open/signin/passkey', false, z.object({ ticket: z.string().max(40), response: z.unknown() }), async (ctx, incoming, body) => finishPasskey(ctx, incoming, await browserGate(ctx, incoming), body as { ticket: string; response: unknown }));
+route('POST', '/open/signin/code', false, z.object({ ticket: z.string().max(40), code: z.string().max(12) }), async (ctx, incoming, body) => finishWithCode(ctx, incoming, await browserGate(ctx, incoming), { ...body, code: body.code.replace(/\s/g, '') }));
+
+// ── Test workspaces only ──────────────────────────────────────────────────────
+
+/** The reviewer acts as the IT approver, for a workspace that holds only made-up people. */
+route('POST', '/demo/approve', true, z.object({ what: z.enum(['browser', 'network']) }), async (ctx, incoming, body) => {
+  const b = await browserGate(ctx, incoming);
+  if (!b) throw new Refusal(401, 'browser_proof', 'Register this browser first.');
+  if (b.status === 'revoked') throw new Refusal(403, 'browser_revoked', 'This browser was removed. Open a new test workspace, or register this browser again.');
+  ctx.commit(() => {
+    if (body.what === 'browser') {
+      ctx.db.run(`UPDATE devices SET status = 'approved', approved_by = 'rahul', approved_at = ?, office_id = 'gurugram', asset_tag = 'TEST-01' WHERE id = ?`, ctx.now(), b.id);
+      for (const p of ctx.db.all<{ id: string }>('SELECT id FROM staff')) ctx.db.run('INSERT INTO device_people (device_id, staff_id) VALUES (?, ?) ON CONFLICT DO NOTHING', b.id, p.id);
+      ctx.audit(SYSTEM, 'browser.approve', 'done', { target: b.id, reason: 'demo_workspace' });
+    } else {
+      const range = incoming.seen.ip ? rangeFor(incoming.seen.ip) : null;
+      if (!range) throw badRequest('This network address could not be read.', 'network');
+      const known = ctx.db.one<{ id: string }>(`SELECT id FROM networks WHERE cidr = ? AND office_id = 'gurugram'`, range.cidr);
+      if (known) ctx.db.run(`UPDATE networks SET status = 'approved' WHERE id = ?`, known.id);
+      else ctx.db.insert('networks', { id: newId('nw'), office_id: 'gurugram', cidr: range.cidr, label: `Reviewer's connection (${range.family})`, approved_by: 'rahul', created_at: ctx.now() });
+      ctx.audit(SYSTEM, 'network.approve', 'done', { reason: 'demo_workspace', detail: { family: range.family } });
+    }
+    ctx.touch('devices');
+  });
+  return { body: browserState(ctx, incoming, await latest(ctx, b.id)) };
+});
+const latest = async (ctx: Ctx, id: string) => ctx.db.one<BrowserRow>('SELECT id, public_jwk, status, office_id, label, confirm FROM devices WHERE id = ?', id);
+
+async function reviewer(ctx: Ctx, incoming: Incoming): Promise<BrowserRow> {
+  const b = await browserGate(ctx, incoming);
+  if (!b || b.status !== 'approved' || !matchNetwork(ctx, incoming.seen, b.office_id)) throw new Refusal(403, 'browser_proof', 'Approve this browser and network first.');
+  return b;
+}
+route('POST', '/demo/code', true, z.object({ staffId: z.string().max(40) }), async (ctx, incoming, body) => {
+  await reviewer(ctx, incoming);
+  return { body: { code: ctx.commit(() => issueSignInCode(ctx, null, body.staffId)) } };
+});
+/** Opens a sample student's private page. The link works once, like the one a student receives. */
+route('POST', '/demo/student', true, z.object({ studentId: z.string().max(40).nullable().default(null) }), async (ctx, incoming, body) => {
+  await reviewer(ctx, incoming);
+  const id = body.studentId ?? ctx.meta('hero_student')!;
+  if (!ctx.db.one('SELECT 1 AS y FROM students WHERE id = ? AND merged_into IS NULL', id)) throw badRequest('Choose a student.', 'student');
+  return { body: { link: ctx.commit(() => invite(ctx, id, 'demo')) } };
+});
+route('GET', '/demo/tools', true, null, async (ctx, incoming) => {
+  await reviewer(ctx, incoming);
+  return { body: { now: ctx.now(), clockOffset: ctx.clockOffset, nextSend: ctx.meta('sim_next') ?? 'deliver', hero: ctx.meta('hero_student'), rowsWritten: ctx.db.rowsWritten, rowsRead: ctx.db.rowsRead, jobs: ctx.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM jobs')!.n } };
+});
+/** Moves office time forward, so a five-minute offer or tomorrow's callback can be seen now. */
+route('POST', '/demo/clock', true, z.object({ minutes: z.number().int().min(1).max(2880) }), async (ctx, incoming, body) => {
+  await reviewer(ctx, incoming);
+  ctx.commit(() => {
+    ctx.setMeta('clock_offset', String(ctx.clockOffset + body.minutes * 60_000));
+    ctx.audit(SYSTEM, 'demo.clock', 'done', { detail: { minutes: body.minutes } });
+    ctx.touch('business', 'security', ...ctx.db.all<{ id: string; team_id: string | null }>('SELECT id, team_id FROM staff').flatMap((p) => [`today:${p.id}`, `team:${p.team_id}`]));
+  });
+  ctx.rearm(true);
+  return { body: { now: ctx.now() } };
+});
+route('POST', '/demo/provider', true, z.object({ next: z.enum(['deliver', 'refuse', 'timeout', 'repeat']) }), async (ctx, incoming, body) => {
+  await reviewer(ctx, incoming);
+  ctx.commit(() => ctx.setMeta('sim_next', body.next));
+  return { body: { next: body.next } };
+});

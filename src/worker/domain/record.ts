@@ -1,0 +1,197 @@
+import { WAIT_TARGET_MINUTES } from '../../shared/domain.ts';
+import { MINUTE, istStartOfDay, DAY } from '../../shared/time.ts';
+import type { Ctx, StaffActor } from '../context.ts';
+import { Refusal } from '../kit/refusal.ts';
+import { applicationsOf } from './applications.ts';
+import { permissionsOf, reach, studentFor, type StudentRow } from './students.ts';
+import { contactFor, whatsappOpenUntil } from '../gateway/gateway.ts';
+
+// ── Every view is logged ──────────────────────────────────────────────────────
+
+interface Viewing {
+  current: string | null;
+  lastAt: number;
+  listed: Map<string, number>;
+  opens: Array<{ id: string; at: number }>;
+}
+const viewing = new Map<string, Viewing>();
+const REOPEN_AFTER = 5 * MINUTE;
+const PACE_WINDOW = 5 * MINUTE;
+const PACE_LIMIT = 40;
+
+function viewOf(sid: string): Viewing {
+  let v = viewing.get(sid);
+  if (!v) {
+    if (viewing.size > 500) viewing.clear();
+    viewing.set(sid, (v = { current: null, lastAt: 0, listed: new Map(), opens: [] }));
+  }
+  return v;
+}
+
+/**
+ * Opening a record writes one row. A live refresh of the record already on screen
+ * does not, but leaving and coming back does.
+ */
+export function logOpen(ctx: Ctx, actor: StaffActor, studentId: string): void {
+  const v = viewOf(actor.sid);
+  const now = ctx.real();
+  if (v.current === studentId && now - v.lastAt < REOPEN_AFTER) {
+    v.lastAt = now;
+    return;
+  }
+  v.opens = v.opens.filter((o) => now - o.at < PACE_WINDOW);
+  if (v.opens.length >= PACE_LIMIT) throw new Refusal(429, 'slow_down', 'Too many records opened in a short time. Your team lead can see this. Try again in a few minutes.', { alert: 'rapid_viewing', target: studentId });
+  ctx.audit(actor, 'student.view', 'allowed', { target: studentId });
+  ctx.after(() => {
+    v.opens.push({ id: studentId, at: now });
+    v.current = studentId;
+    v.lastAt = now;
+  });
+}
+
+/** A list writes one row naming every student shown, and only when it shows someone new. */
+export function logList(ctx: Ctx, actor: StaffActor, where: string, ids: string[]): void {
+  const v = viewOf(actor.sid);
+  const now = ctx.real();
+  if (ids.every((id) => (v.listed.get(id) ?? 0) > now)) return;
+  ctx.audit(actor, 'student.list', 'allowed', { detail: { where, students: ids } });
+  ctx.after(() => {
+    for (const id of ids) v.listed.set(id, now + 15 * MINUTE);
+  });
+}
+
+// ── Today ─────────────────────────────────────────────────────────────────────
+
+export type Bucket = 'offer' | 'waiting' | 'overdue' | 'today' | 'none' | 'later';
+
+interface TodayRow extends StudentRow {
+  step_kind: string | null;
+  step_note: string | null;
+  step_due: number | null;
+  step_missed: number | null;
+  offer_expires: number | null;
+  last_kind: string | null;
+  last_channel: string | null;
+  last_direction: string | null;
+  last_body: string | null;
+  owner_name: string | null;
+}
+
+export function todayFor(ctx: Ctx, actor: StaffActor) {
+  const now = ctx.now();
+  const allowed = reach(actor, 'today.read', now);
+  const rows = ctx.db.all<TodayRow>(
+    `SELECT s.*, n.kind AS step_kind, n.note AS step_note, n.due_at AS step_due, n.missed AS step_missed, p.name AS owner_name,
+       (SELECT expires_at FROM offers o WHERE o.student_id = s.id AND o.state = 'offered' LIMIT 1) AS offer_expires,
+       e.kind AS last_kind, e.channel AS last_channel, e.direction AS last_direction, e.body AS last_body
+     FROM students s
+     LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open'
+     LEFT JOIN staff p ON p.id = s.owner_id
+     LEFT JOIN events e ON e.id = (SELECT MAX(id) FROM events x WHERE x.student_id = s.id AND x.kind IN ('message','call','visit','enquiry','note','outcome'))
+     WHERE s.stage <> 'closed' AND s.merged_into IS NULL AND ${allowed.sql}`, ...allowed.args);
+  const endOfDay = istStartOfDay(now) + DAY;
+  const people = rows.map((s) => {
+    const bucket: Bucket = !s.accepted_at && s.owner_id === actor.id && s.offer_expires
+      ? 'offer'
+      : s.waiting_since
+        ? 'waiting'
+        : s.step_due === null
+          ? s.stage === 'enrolled' ? 'later' : 'none'
+          : s.step_due < now
+            ? 'overdue'
+            : s.step_due < endOfDay
+              ? 'today'
+              : 'later';
+    return {
+      id: s.id, name: s.name, language: s.language, course: s.course, stage: s.stage, bucket,
+      since: s.waiting_since, due: s.step_due, step: s.step_kind, note: s.step_note, missed: s.step_missed ?? 0,
+      offerExpires: s.offer_expires, covering: s.owner_id !== actor.id ? s.owner_name : null,
+      last: s.last_kind ? { kind: s.last_kind, channel: s.last_channel, direction: s.last_direction, text: (s.last_body ?? '').slice(0, 90) } : null,
+    };
+  });
+  const rank: Record<Bucket, number> = { offer: 0, waiting: 1, overdue: 2, today: 3, none: 4, later: 5 };
+  people.sort((a, b) => rank[a.bucket] - rank[b.bucket] || (a.bucket === 'waiting' ? (a.since ?? 0) - (b.since ?? 0) : (a.offerExpires ?? a.due ?? Infinity) - (b.offerExpires ?? b.due ?? Infinity)) || (a.id < b.id ? -1 : 1));
+  logList(ctx, actor, 'today', people.map((p) => p.id));
+  return { now, people, reviews: reviewsFor(ctx, actor) };
+}
+
+export function reviewsFor(ctx: Ctx, actor: StaffActor) {
+  const allowed = reach(actor, 'student.identity', ctx.now());
+  return ctx.db
+    .all<{ id: string; kind: string; student_id: string; other_student_id: string | null; data: string; name: string; other_name: string | null; created_at: number }>(
+      `SELECT r.*, s.name, o.name AS other_name FROM reviews r JOIN students s ON s.id = r.student_id LEFT JOIN students o ON o.id = r.other_student_id
+       WHERE r.state = 'open' AND ${allowed.sql} ORDER BY r.created_at`, ...allowed.args)
+    .map((r) => ({ id: r.id, kind: r.kind, studentId: r.student_id, name: r.name, otherId: r.other_student_id, otherName: r.other_name, ...(JSON.parse(r.data) as { channel?: string; text?: string }), at: r.created_at }));
+}
+
+// ── One student ───────────────────────────────────────────────────────────────
+
+const PAGE = 60;
+
+export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: number | null) {
+  const s = studentFor(ctx, actor, 'student.read', id);
+  logOpen(ctx, actor, s.id);
+  const now = ctx.now();
+  const events = ctx.db.all<{ id: number; at: number; kind: string; channel: string | null; direction: string | null; actor_kind: string; actor_id: string | null; actor_name: string | null; body: string | null; data: string; action_id: string | null }>(
+    `SELECT e.id, e.at, e.kind, e.channel, e.direction, e.actor_kind, e.actor_id, p.name AS actor_name, e.body, e.data, e.action_id
+     FROM events e LEFT JOIN staff p ON p.id = e.actor_id AND e.actor_kind = 'staff'
+     WHERE e.student_id = ? AND e.id < ? ORDER BY e.id DESC LIMIT ?`, id, before ?? Number.MAX_SAFE_INTEGER, PAGE + 1);
+  const more = events.length > PAGE;
+  const timeline = events.slice(0, PAGE).reverse().map((e) => ({
+    id: e.id, at: e.at, kind: e.kind, channel: e.channel, direction: e.direction, by: e.actor_kind, byId: e.actor_id, byName: e.actor_name, body: e.body, data: JSON.parse(e.data) as Record<string, unknown>, actionId: e.action_id,
+  }));
+  if (before !== null) return { timeline, more };
+
+  const own = s.owner_id === actor.id || (s.cover_id === actor.id && (s.cover_until ?? 0) > now);
+  const permissions = permissionsOf(ctx, id);
+  const phone = contactFor(ctx, id, 'whatsapp');
+  const email = contactFor(ctx, id, 'email');
+  const offer = ctx.db.one<{ state: string; summary: string; expires_at: number | null; staff_id: string | null }>('SELECT state, summary, expires_at, staff_id FROM offers WHERE student_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', id);
+  const suggestion = ctx.db.one<{ id: string; event_id: number; data: string }>(`SELECT id, event_id, data FROM suggestions WHERE student_id = ? AND state = 'open' ORDER BY created_at DESC LIMIT 1`, id);
+  const outcome = ctx.db.one<{ course: string; budget: string; session: string; summary: string; created_at: number; by_name: string }>('SELECT o.course, o.budget, o.session, o.summary, o.created_at, p.name AS by_name FROM outcomes o JOIN staff p ON p.id = o.staff_id WHERE o.student_id = ? ORDER BY o.created_at DESC LIMIT 1', id);
+  const names = new Map(ctx.db.all<{ id: string; name: string }>('SELECT id, name FROM staff').map((p) => [p.id, p.name]));
+  return {
+    now,
+    student: {
+      id: s.id, name: s.name, language: s.language, course: s.course, universityPref: s.university_pref, ledBy: s.led_by, stage: s.stage, closeReason: s.close_reason,
+      source: s.source, createdAt: s.created_at, waitingSince: s.waiting_since, version: s.version, teamId: s.team_id,
+      owner: s.owner_id ? { id: s.owner_id, name: names.get(s.owner_id) ?? '' } : null,
+      cover: s.cover_id && (s.cover_until ?? 0) > now ? { id: s.cover_id, name: names.get(s.cover_id) ?? '', until: s.cover_until } : null,
+      accepted: !!s.accepted_at, queueReason: s.queue_reason, own,
+    },
+    offer: offer ? { state: offer.state, summary: offer.summary, expiresAt: offer.expires_at } : null,
+    contacts: { phone: phone?.masked ?? null, email: email?.masked ?? null, offered: ctx.db.all<{ kind: string; masked: string }>(`SELECT kind, masked FROM contacts WHERE student_id = ? AND status = 'offered'`, id) },
+    permissions: Object.fromEntries(Object.entries(permissions).map(([k, v]) => [k, v ? { allowed: v.state === 'granted', at: v.changed_at } : null])),
+    whatsappOpenUntil: whatsappOpenUntil(ctx, id),
+    online: ctx.studentOnline(id),
+    step: ctx.db.one<{ id: string; kind: string; note: string; due_at: number; missed: number }>(`SELECT id, kind, note, due_at, missed FROM next_steps WHERE student_id = ? AND state = 'open' LIMIT 1`, id),
+    outcome,
+    applications: applicationsOf(ctx, id).map((a) => ({
+      id: a.id, university: a.university, title: a.title, session: a.session, stage: a.stage, evidence: a.evidence, dropReason: a.drop_reason, version: a.version,
+      share: a.share_state, shareFields: JSON.parse(a.share_fields) as string[], shareAt: a.share_changed_at, sharedAt: a.shared_at, programmeId: a.programme_id,
+    })),
+    suggestion: suggestion ? { id: suggestion.id, eventId: suggestion.event_id, ...(JSON.parse(suggestion.data) as Record<string, unknown>) } : null,
+    call: ctx.db.one<{ id: string; kind: string; state: string; transport: string; connected_at: number | null; staff_id: string }>(`SELECT id, kind, state, transport, connected_at, staff_id FROM calls WHERE student_id = ? AND state <> 'ended' LIMIT 1`, id),
+    timeline,
+    more,
+  };
+}
+
+export function listStudents(ctx: Ctx, actor: StaffActor, filter: { q: string; stage: string }) {
+  const allowed = reach(actor, 'student.list', ctx.now());
+  const q = filter.q.trim().toLowerCase().slice(0, 60).replace(/[%_\\]/g, (c) => `\\${c}`);
+  const rows = ctx.db.all<StudentRow & { owner_name: string | null }>(
+    `SELECT s.*, p.name AS owner_name FROM students s LEFT JOIN staff p ON p.id = s.owner_id
+     WHERE s.merged_into IS NULL AND ${allowed.sql} AND (? = '' OR LOWER(s.name) LIKE '%' || ? || '%' ESCAPE '\\') AND (? = '' OR s.stage = ?)
+     ORDER BY s.last_event_at DESC LIMIT 50`, ...allowed.args, q, q, filter.stage, filter.stage);
+  logList(ctx, actor, 'search', rows.map((r) => r.id));
+  return { now: ctx.now(), students: rows.map((s) => ({ id: s.id, name: s.name, course: s.course, language: s.language, stage: s.stage, owner: s.owner_name, lastAt: s.last_event_at, waitingSince: s.waiting_since })) };
+}
+
+export function programmesFor(ctx: Ctx, course: string | null) {
+  return ctx.db.all<{ id: string; course: string; title: string; mode: string; session: string; fee: number; fee_basis: string; exam: string; recognition: string; source: string; checked_at: number | null; university: string; city: string }>(
+    `SELECT p.id, p.course, p.title, p.mode, p.session, p.fee, p.fee_basis, p.exam, p.recognition, p.source, p.checked_at, u.name AS university, u.city FROM programmes p JOIN universities u ON u.id = p.university_id
+     WHERE (? = '' OR p.course = ?) ORDER BY p.fee`, course ?? '', course ?? '');
+}
+
+export const isLate = (ctx: Ctx, since: number | null) => since !== null && ctx.now() - since > WAIT_TARGET_MINUTES * MINUTE;

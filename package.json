@@ -1,0 +1,57 @@
+{
+  "name": "educrm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Counselling CRM where student data stays on approved office browsers and every channel lands on one timeline.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "build": "vite build",
+    "dev": "node scripts/dev.mjs",
+    "start": "npm run setup && npm run build && npm run dev",
+    "reset": "node scripts/reset.mjs",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.worker.json",
+    "test": "node scripts/test.mjs",
+    "test:unit": "node scripts/test.mjs --project unit",
+    "test:api": "node scripts/test.mjs --project api",
+    "test:e2e": "playwright test",
+    "deploy:staff": "npm run build && wrangler deploy",
+    "deploy:student": "npm run build && wrangler deploy --env student"
+  },
+  "dependencies": {
+    "@fontsource-variable/anek-devanagari": "6.0.0",
+    "@fontsource-variable/anek-latin": "6.0.0",
+    "@phosphor-icons/react": "2.1.10",
+    "@simplewebauthn/browser": "14.2.0",
+    "@simplewebauthn/server": "14.2.1",
+    "@tanstack/react-query": "5.108.10",
+    "hono": "5.0.6",
+    "ipaddr.js": "2.5.0",
+    "jose": "6.3.1",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "wouter": "3.13.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@cloudflare/workers-types": "5.20261223.1",
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  }
+}
