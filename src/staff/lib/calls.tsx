@@ -124,6 +124,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       void queries.invalidateQueries({ queryKey: ['student', student.id] });
     } catch (e) {
       const c = live.current;
+      // Someone can decline before this browser has sent its details. The call itself then says how it ended.
+      if (c?.id && e instanceof ApiError && e.code === 'too_late') return void check();
       if (c?.id) void api.post(`/calls/${c.id}/end`, { failed: true }).catch(() => undefined);
       release();
       update({ phase: 'ended', result: e instanceof ApiError ? e.message : mediaProblem(e) });

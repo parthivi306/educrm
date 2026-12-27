@@ -66,5 +66,6 @@ test('phone, voice and video calls land on the timeline @live', async ({ browser
     await priya.getByRole('button', { name: 'Call Aarav' }).click();
     await expect(priya.getByRole('menuitem', { name: /Phone call/ })).toBeDisabled();
   });
-  office.quiet();
+  // Aarav can decline before the counsellor's browser has sent its connection details, which are then refused.
+  office.quiet(/409 .*\/offer$/);
 });
