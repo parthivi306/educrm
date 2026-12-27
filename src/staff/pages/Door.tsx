@@ -24,7 +24,7 @@ interface Access {
 interface Ticket { ticket: string; name: string; role: Role; hasPasskey: boolean }
 
 const TOUR = ['priya', 'neha', 'arjun', 'rahul'];
-const DUTY: Record<Role, string> = { counsellor: 'Helps students', lead: 'Keeps the team moving', manager: 'Sees figures and the activity log', it: 'Approves browsers and networks' };
+const DUTY: Record<Role, string> = { counsellor: 'Helps students', lead: 'Runs the team, approves counsellors', manager: 'Approves people, sees figures and the log', it: 'Approves browsers, prepares accounts' };
 
 export function Door({ workspace }: { workspace: string }) {
   const [, go] = useLocation();
@@ -114,7 +114,8 @@ export function Door({ workspace }: { workspace: string }) {
           </div>
         </Step>
         <Step n={3} icon={<IdentificationBadge size={22} />} title="You" done={false} locked={!ready} doneText="">
-          <SignIn api={api} info={info} onDone={(sid) => go(`/w/${workspace}/${sid}`)} />
+          {/* Replaced and not added, so that Back doesn't sign the same person in again. */}
+          <SignIn api={api} info={info} onDone={(sid) => go(`/w/${workspace}/${sid}`, { replace: !!location.search })} />
         </Step>
       </ol>
     </Frame>
@@ -169,11 +170,27 @@ function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid
   useEffect(() => { if (location.hash) history.replaceState(history.state, '', location.pathname); }, []);
   const [typing, setTyping] = useState(false);
   const first = useDo();
+  // A test workspace only: its password and one-time code are printed for everybody, so both steps can be done in one go.
+  // The server checks them as always, and an office has neither the list of people nor the printed code.
+  const [as] = useState(() => new URLSearchParams(location.search).get('as'));
+  const auto = info.people?.find((p) => p.login === as && !p.own);
+  const quick = useDo();
+  const { run: hurry } = quick;
+  useEffect(() => {
+    if (!auto) return;
+    void hurry(async () => {
+      const { ticket: made } = await api.tell<Ticket>('/open/signin', { login: auto.login, password: info.password });
+      const { code } = await api.tell<{ code: string }>('/demo/code', { staffId: auto.id });
+      onDone((await api.tell<{ sid: string }>('/open/signin/code', { ticket: made, code })).sid);
+    });
+    // Once, when this step opens.
+  }, []);
   const begin = (as: string, secret: string) => first.run(async () => {
     const answer = await api.tell<Ticket>('/open/signin', { login: as, password: secret });
     setStaffId(as.trim().toLowerCase());
     setTicket(answer);
   });
+  if (auto && !quick.error) return <p className="flex items-center gap-3" role="status"><Monogram name={auto.name} /><span><b className="block">Signing in as {auto.name}</b><span className="text-soft">With the password and the one-time code of this test workspace</span></span></p>;
   if (ticket) return <SecondStep api={api} ticket={ticket} staffId={staffId} demo={info.demo} onBack={() => { setTicket(null); setStarting(null); }} onDone={onDone} />;
   if (starting !== null) return <StartForm api={api} given={starting} code={handed.get('code') ?? ''} onBack={() => setStarting(null)} onTicket={(as, made) => { setStaffId(as); setTicket(made); }} />;
 
@@ -214,7 +231,7 @@ function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid
           {form}
         </details>
       ) : form}
-      {first.error && <Notice tone="stop">{first.error.message}</Notice>}
+      {(first.error ?? quick.error) && <Notice tone="stop">{(first.error ?? quick.error)!.message}</Notice>}
     </div>
   );
 }

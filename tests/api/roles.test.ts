@@ -58,12 +58,20 @@ describe('ownership inside a role', () => {
     expect((await who.lead.get(`/students/${mine}`)).status).toBe(200);
     expect((await who.lead.post(`/students/${mine}/messages`, { clientId: crypto.randomUUID(), channel: 'chat', body: 'Hello' })).status).toBe(404);
   });
+  it('the pipeline and the list of enquiries stop at the edge of the team', async () => {
+    for (const [role, path] of [['counsellor', '/pipeline'], ['lead', '/pipeline'], ['lead', '/enquiries']] as const) {
+      const out = await who[role].get(path);
+      expect(out.status).toBe(200);
+      expect(out.text).toContain(mine);
+      expect(out.text).not.toContain(elsewhere);
+    }
+  });
   it('search never returns another team', async () => {
     expect((await who.counsellor.get('/students?q=simran')).body.students).toEqual([]);
     expect((await who.lead.get('/students?q=simran')).body.students).toEqual([]);
   });
   it('managers and IT never receive message text or student names', async () => {
-    for (const path of ['/business', '/alerts', '/audit', '/access']) {
+    for (const path of ['/business', '/alerts', '/audit', '/access', '/people', '/people/opened']) {
       const out = await who.manager.get(path);
       expect(out.status).toBe(200);
       expect(out.text).not.toMatch(/Aarav|papa bhi honge/);

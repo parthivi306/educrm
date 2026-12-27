@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { Office } from './office.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { Office, listen } from './office.ts';
 
 test('new people, repeat enquiries, and a counsellor who leaves', async ({ browser }) => {
   const office = await Office.open(browser);
@@ -47,21 +47,28 @@ test('new people, repeat enquiries, and a counsellor who leaves', async ({ brows
     await expect(stranger.locator('body')).not.toContainText('Aarav');
   });
 
-  await test.step("when a counsellor's account is switched off, the lead shares out the students in one step", async () => {
-    const rahul = await office.signIn('Rahul Verma');
-    await rahul.getByRole('button', { name: 'Access for Kabir Mehta' }).click();
-    await rahul.getByRole('menuitem', { name: 'Switch the account off' }).click();
+  await test.step("the lead stops a counsellor's access, which clears that screen, and shares out the students in one step", async () => {
+    const kabir = await office.enter('kabir');
+    await expect(kabir.getByRole('heading', { name: /Good (morning|afternoon|evening), Kabir/ })).toBeVisible();
     const neha = await office.signIn('Neha Kapoor');
-    await expect(neha.getByText(/Kabir Mehta has left, with 6 students/)).toBeVisible();
+    await neha.getByRole('link', { name: /^People/ }).click();
+    await neha.getByRole('button', { name: 'Stop access for Kabir Mehta' }).click();
+    await neha.getByRole('dialog').getByRole('textbox').fill('Last working day');
+    await neha.getByRole('dialog').getByRole('button', { name: 'Stop access' }).click();
+    await expect(neha.getByRole('row', { name: /Kabir Mehta/ })).toContainText('Stopped');
+    await expect(kabir.getByRole('heading', { name: 'You can no longer sign in here' })).toBeVisible();
+    await expect(kabir.getByText('Student details have been cleared from this screen.')).toBeVisible();
+    await neha.getByRole('link', { name: 'Team' }).click();
+    await expect(neha.getByText(/Kabir Mehta can't sign in any more, and has 6 students/)).toBeVisible();
     await neha.getByRole('button', { name: 'Share them out' }).click();
-    await expect(neha.getByText(/Kabir Mehta has left/)).toHaveCount(0);
-    await expect(neha.getByText(/Kabir no longer has an account/)).toHaveCount(0);
+    await expect(neha.getByText(/Kabir Mehta can't sign in any more/)).toHaveCount(0);
+    await expect(neha.getByText(/Kabir's access is stopped/)).toHaveCount(0);
   });
-  // The stranger's page is closed on purpose, which the browser reports as a refused request.
-  office.quiet(/phone: 401 \/api\/student\/(session|live)/);
+  // The stranger's page is closed on purpose, and so is Kabir's, which the browser reports as a refused request.
+  office.quiet(/phone: 401 \/api\/student\/(session|live)/, /phone: WebSocket connection .* HTTP Authentication failed/, /kabir: 40[13] \/api\/staff\//);
 });
 
-test('IT adds a counsellor, who chooses a password alone and is offered the next student', async ({ browser }) => {
+test('IT prepares an account, the manager opens it, and the new counsellor is offered the next student', async ({ browser }) => {
   const office = await Office.open(browser);
   const rahul = await office.signIn('Rahul Verma');
   await rahul.getByRole('button', { name: 'Add a person' }).click();
@@ -74,6 +81,31 @@ test('IT adds a counsellor, who chooses a password alone and is offered the next
   const given = rahul.getByRole('dialog', { name: 'Start code for Priya Menon' });
   const code = await given.getByText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/).innerText();
 
+  await test.step('until somebody says yes, the start code opens nothing', async () => {
+    await expect(given.getByText('Waiting for a yes')).toBeVisible();
+    const early = await office.context.newPage();
+    await early.goto(`${office.door}#start=priya.m`);
+    await early.getByLabel('Start code').fill(code);
+    await early.getByLabel('New password').fill('seven mangoes on a train');
+    await early.getByRole('button', { name: 'Save and continue' }).click();
+    await expect(early.getByText(/your manager or team lead has not approved it yet/)).toBeVisible();
+    await early.close();
+  });
+
+  const [arjun] = await Promise.all([office.context.waitForEvent('page'), given.getByRole('button', { name: 'Approve it as the manager' }).click()]);
+  await test.step('one click opens the manager in a tab of their own, and the manager decides', async () => {
+    listen(arjun, 'arjun', office);
+    await expect(arjun.getByText('2 people wait for your yes')).toBeVisible();
+    await arjun.getByRole('button', { name: 'Decide' }).click();
+    const card = arjun.getByRole('listitem').filter({ hasText: 'Priya Menon' });
+    await expect(card).toContainText('New counsellor, After graduation');
+    await expect(card).toContainText(/Asked by\s*Rahul Verma/);
+    await card.getByRole('button', { name: 'Approve Priya Menon' }).click();
+    await expect(arjun.getByRole('status').filter({ hasText: 'Priya Menon can sign in now' })).toBeVisible();
+    await expect(arjun.getByRole('row', { name: /Priya Menon/ })).toContainText('Has not started yet');
+  });
+
+  // IT's dialog is still open, and has heard the yes.
   const [page] = await Promise.all([office.context.waitForEvent('page'), given.getByRole('button', { name: 'Try it as Priya' }).click()]);
   await expect(page.getByLabel('Login')).toHaveValue('priya.m');
   await page.getByLabel('Start code').fill(code);
@@ -93,11 +125,68 @@ test('IT adds a counsellor, who chooses a password alone and is offered the next
   await expect(neha.getByText(/so Priya was asked first/)).toBeVisible();
   await expect(page.getByRole('region', { name: 'New for you' })).toBeVisible();
 
+  await arjun.getByRole('button', { name: 'More about Priya Menon' }).click();
+  await arjun.getByRole('menuitem', { name: /See the activity/ }).click();
+  await expect(arjun.getByRole('cell', { name: 'Chose a password' }).first()).toBeVisible();
+  // The code that was tried too early.
+  office.quiet(/^staff: 403 \/api\/open\//);
+});
+
+test('who may work here: the lead decides about the own counsellors, the manager about everybody', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const neha = await office.signIn('Neha Kapoor');
   const arjun = await office.signIn('Arjun Rao');
-  await arjun.getByRole('link', { name: 'Security' }).click();
-  await arjun.getByRole('tab', { name: /Alerts/ }).click();
-  await expect(arjun.getByText('IT added a new person')).toBeVisible();
-  office.quiet();
+  const rahul = await office.signIn('Rahul Verma');
+  const row = (page: Page, name: string) => page.getByRole('row', { name: new RegExp(name) });
+
+  await test.step('the lead reads only the own counsellors, and refuses one', async () => {
+    await expect(neha.getByText('Isha Bansal waits for your yes')).toBeVisible();
+    await neha.getByRole('button', { name: 'Decide' }).click();
+    for (const name of ['Priya Nair', 'Kabir Mehta', 'Sana Qureshi']) await expect(row(neha, name)).toBeVisible();
+    for (const name of ['Dev', 'Tara', 'Vikram', 'Arjun Rao', 'Rahul Verma']) await expect(row(neha, name)).toHaveCount(0);
+    await neha.getByRole('button', { name: 'Refuse Isha Bansal' }).click();
+    await expect(neha.getByRole('heading', { name: 'Nobody is waiting for your yes' })).toBeVisible();
+    await expect(row(neha, 'Isha Bansal')).toContainText('Stopped');
+  });
+
+  await test.step('the manager reads everybody, still without one student name', async () => {
+    await arjun.getByRole('link', { name: /^People/ }).click();
+    for (const name of ['Priya Nair', 'Vikram', 'Rahul Verma']) await expect(row(arjun, name)).toBeVisible();
+    await expect(arjun.locator('main')).not.toContainText('Aarav');
+    // Nobody can be left without a manager, and nobody decides about themselves.
+    await expect(row(arjun, 'Arjun Rao')).toContainText('You');
+    await expect(arjun.getByRole('button', { name: 'Stop access for Arjun Rao' })).toHaveCount(0);
+    await arjun.getByRole('button', { name: 'Give access back to Isha Bansal' }).click();
+    await expect(row(arjun, 'Isha Bansal')).toContainText('Has not started yet');
+  });
+
+  await test.step('IT asks for a new role, and nothing changes until the manager says yes', async () => {
+    await rahul.getByRole('button', { name: 'Access for Vikram Sethi' }).click();
+    await rahul.getByRole('menuitem', { name: /Change details/ }).click();
+    const form = rahul.getByRole('dialog');
+    await form.getByRole('radio', { name: 'Manager' }).check({ force: true });
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(rahul.getByText('Asked. Nothing changes until somebody says yes.')).toBeVisible();
+    const card = arjun.getByRole('listitem').filter({ hasText: 'Vikram Sethi' });
+    await expect(card).toContainText(/Team lead, After 12th.*Manager/);
+    await expect(row(arjun, 'Vikram Sethi')).toContainText('Team lead');
+    await card.getByRole('button', { name: 'Refuse Vikram Sethi' }).click();
+    await expect(card).toHaveCount(0);
+    await expect(row(arjun, 'Vikram Sethi')).toContainText('Team lead');
+  });
+
+  await test.step('the manager stops IT as well, and the log says who did it and why', async () => {
+    await arjun.getByRole('button', { name: 'Stop access for Rahul Verma' }).click();
+    await arjun.getByRole('dialog').getByRole('textbox').fill('Left the company');
+    await arjun.getByRole('dialog').getByRole('button', { name: 'Stop access' }).click();
+    await expect(rahul.getByRole('heading', { name: 'You can no longer sign in here' })).toBeVisible();
+    await arjun.getByRole('link', { name: 'Security' }).click();
+    await arjun.getByRole('tab', { name: 'Activity log' }).click();
+    const line = arjun.getByRole('row').filter({ hasText: 'Stopped somebody’s access' }).first();
+    await expect(line).toContainText('Arjun Rao');
+    await expect(line).toContainText('Left the company');
+  });
+  office.quiet(/Rahul Verma: 40[13] \/api\/staff\//);
 });
 
 test('IT connects the form on the office’s own website, and its enquiries join the queue', async ({ browser }) => {

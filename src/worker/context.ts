@@ -250,6 +250,7 @@ export class Ctx {
       if (who.kind === 'guest') return false;
       if (t.startsWith('today:')) return t.slice(6) === who.id;
       if (t.startsWith('team:')) return who.role === 'lead' && t.slice(5) === who.teamId;
+      if (t.startsWith('people:')) return who.role === 'manager' || (who.role === 'lead' && t.slice(7) === who.teamId);
       if (t.startsWith('session:')) return t.slice(8) === who.sid;
       if (t === 'business') return who.role === 'manager';
       if (t === 'programmes') return who.role !== 'it';

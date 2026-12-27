@@ -252,7 +252,7 @@ describe('10 · revoking access', () => {
     const other = await newWorkspace();
     const p = await other.office.as().signIn('kabir', other.password);
     const it = await other.office.as().signIn('rahul', other.password);
-    await it.post('/people/kabir/account', { active: false });
+    expect((await it.post('/people/kabir/stop', { why: 'Left the company' })).status).toBe(200);
     expect((await p.get('/today')).status).toBeGreaterThanOrEqual(401);
   });
 });

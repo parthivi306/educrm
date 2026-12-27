@@ -40,7 +40,7 @@ route('GET', '/open/info', false, null, (ctx) => ({
     demo: ctx.isDemo, now: ctx.now(), clockOffset: ctx.clockOffset, open: isOpen(ctx.now()), hours: OFFICE_HOURS, studentOrigin: ctx.env.STUDENT_ORIGIN,
     // Printed on purpose. In a test workspace the password is public, and still opens nothing by itself.
     ...(ctx.isDemo
-      ? { password: ctx.meta('demo_password'), expiresAt: Number(ctx.meta('expires_at')), people: ctx.db.all<{ id: string; name: string; login: string; role: string; team: string | null; own: number }>('SELECT p.id, p.name, p.login, p.role, t.name AS team, IFNULL(p.password_hash, 0) <> ? AS own FROM staff p LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.position', ctx.meta('demo_hash')).map((p) => ({ ...p, own: p.own === 1 })) }
+      ? { password: ctx.meta('demo_password'), expiresAt: Number(ctx.meta('expires_at')), people: ctx.db.all<{ id: string; name: string; login: string; role: string; team: string | null; own: number }>(`SELECT p.id, p.name, p.login, p.role, t.name AS team, IFNULL(p.password_hash, 0) <> ? AS own FROM staff p LEFT JOIN teams t ON t.id = p.team_id WHERE p.status = 'active' ORDER BY p.position`, ctx.meta('demo_hash')).map((p) => ({ ...p, own: p.own === 1 })) }
       : {}),
   },
 }));

@@ -11,8 +11,9 @@ export const liveTopics = new EventTarget();
 /** Which screens a "something changed" message refreshes. The message itself holds no student data. */
 const REFRESH: Array<[RegExp, (id: string) => unknown[][]]> = [
   [/^student:(.+)$/, (id) => [['student', id]]],
-  [/^today:/, () => [['today'], ['students']]],
-  [/^team:/, () => [['team'], ['students']]],
+  [/^today:/, () => [['today'], ['students'], ['pipeline']]],
+  [/^team:/, () => [['team'], ['students'], ['pipeline'], ['enquiries']]],
+  [/^people:/, () => [['people']]],
   [/^business$/, () => [['business']]],
   [/^programmes$/, () => [['programmes'], ['programme-list']]],
   [/^security$/, () => [['alerts'], ['audit'], ['access']]],

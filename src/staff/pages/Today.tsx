@@ -1,4 +1,4 @@
-import { ArrowRight, CaretRight, Compass, HandWaving, LinkSimple, MagnifyingGlass, QrCode, UsersFour } from '@phosphor-icons/react';
+import { ArrowRight, CaretRight, Compass, HandWaving, LinkSimple, MagnifyingGlass, Plus, UsersFour } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
@@ -6,7 +6,7 @@ import { CHANNELS, STEP_KINDS, WAIT_TARGET_MINUTES } from '../../shared/domain.t
 import { MINUTE, clockTime, dayName, duration, fullDate, istParts, workingTimeBetween } from '../../shared/time.ts';
 import { CHANNEL_ICON } from '../../ui/channels.tsx';
 import { officeNow, useOfficeNow } from '../../ui/clock.ts';
-import { Bones, Button, Dialog, IconButton, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
+import { Bones, Button, Dialog, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { Qr } from '../../ui/Qr.tsx';
 import { channelVia, courseName, firstName, listed, plural } from '../../ui/words.ts';
 import { useGuide } from '../lib/guide.ts';
@@ -78,7 +78,7 @@ export function Today({ id }: { id?: string }) {
       <section aria-label="Today's students" className={cx('flex w-full shrink-0 flex-col border-r border-line bg-paper lg:w-[292px]', id && 'max-lg:hidden')}>
         <header className="flex items-center gap-2 px-4 pt-3.5 pb-2.5">
           <div className="flex-1"><h2 className="text-lg">Today</h2><p className="text-sm text-soft">{fullDate(now)}</p></div>
-          <IconButton label="Front desk code and enquiry form" onClick={() => setDesk(true)}><QrCode size={21} /></IconButton>
+          <Button size="sm" icon={<Plus size={15} aria-hidden />} onClick={() => setDesk(true)}>New enquiry</Button>
         </header>
         <div className="relative px-4 pb-2.5">
           <MagnifyingGlass size={16} className="pointer-events-none absolute top-[11px] left-7 text-soft" aria-hidden />
@@ -254,7 +254,8 @@ export function ReviewRow({ review: r, onAnswered }: { review: Review; onAnswere
   );
 }
 
-function DeskDialog({ onClose }: { onClose: () => void }) {
+/** How somebody new gets in: at the desk, on the website, or typed by whoever picked up the phone. */
+export function DeskDialog({ onClose }: { onClose: () => void }) {
   const { api, me } = useSession();
   const toast = useToast();
   const walk = `${me.studentOrigin}/walk-in/${api.workspace}`;

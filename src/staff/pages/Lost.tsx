@@ -13,7 +13,7 @@ const TITLE: Record<string, string> = {
   browser_revoked: 'This browser no longer has access',
   browser_not_yours: 'This browser belongs to someone else',
   browser_proof: "This browser couldn't prove who it is",
-  account_off: 'This account is switched off',
+  account_off: 'You can no longer sign in here',
   network: 'Not an office network',
   no_workspace: 'This workspace has ended',
   offline: "Can't reach the server",

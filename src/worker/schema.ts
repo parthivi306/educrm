@@ -1,5 +1,5 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 const FORMS = `
 CREATE TABLE forms (
@@ -11,7 +11,7 @@ CREATE TABLE forms (
  * How an office's database reaches the next version, one step at a time, before anything else reads it.
  * Test workspaces are not worth moving over, so they end instead.
  */
-const STEPS: Record<number, string> = { 4: FORMS };
+const STEPS: Record<number, string> = { 4: FORMS, 5: 'ALTER TABLE staff ADD COLUMN asked TEXT' };
 
 export function migrate(storage: DurableObjectStorage, steps = STEPS, target = SCHEMA_VERSION): void {
   storage.transactionSync(() => {
@@ -43,7 +43,8 @@ CREATE TABLE staff (
   role TEXT NOT NULL CHECK (role IN ('counsellor','lead','manager','it')),
   team_id TEXT, languages TEXT NOT NULL DEFAULT '["en"]', capacity INTEGER NOT NULL DEFAULT 25,
   on_shift INTEGER NOT NULL DEFAULT 1, away_until INTEGER, last_assigned_at INTEGER NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'active', password_hash TEXT, position INTEGER NOT NULL DEFAULT 0
+  -- active, off, or waiting for a yes. The column asked holds the open question, see domain/people.ts.
+  status TEXT NOT NULL DEFAULT 'active', password_hash TEXT, position INTEGER NOT NULL DEFAULT 0, asked TEXT
 ) WITHOUT ROWID;
 CREATE TABLE offices (id TEXT PRIMARY KEY, name TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE networks (

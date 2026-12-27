@@ -137,7 +137,7 @@ describe('when a counsellor leaves', () => {
     const page = await hero(id);
     await kabir.post(`/students/${id}/close`, { version: (await record(kabir, id)).student.version, reason: 'postponed' });
     const rahul = await w.office.as().signIn('rahul', w.password);
-    await rahul.post('/people/kabir/account', { active: false });
+    await rahul.post('/people/kabir/stop', { why: 'Left the company' });
     expect((await neha.get('/team')).body.stuck.filter((s: any) => s.trouble === 'left')).toHaveLength(theirs - 1);
     await page.post('/messages', { clientId: crypto.randomUUID(), text: 'I want to continue' });
     expect((await sql('SELECT owner_id FROM students WHERE id = ?', id))[0].owner_id).toBe('priya');

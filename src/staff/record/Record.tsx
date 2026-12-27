@@ -9,10 +9,11 @@ import { CHANNEL_ICON } from '../../ui/channels.tsx';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, IconButton, Menu, Notice, cx, useDo, type ApiError } from '../../ui/kit.tsx';
 import { courseName, firstName } from '../../ui/words.ts';
-import { useCalls } from '../lib/calls.tsx';
+import { useCalls, type CallKind } from '../lib/calls.tsx';
 import { dropDrafts } from '../lib/drafts.ts';
 import { useSession } from '../lib/session.tsx';
 import type { StudentRecord, TimelineEvent } from '../lib/types.ts';
+import { openStudentPage } from '../lib/windows.ts';
 import { Composer } from './Composer.tsx';
 import { CloseDialog, DetailsDialog, OutcomeDialog, ReopenDialog, StepDialog, TextDialog, useChange } from './dialogs.tsx';
 import { usePrivateLink } from './link.ts';
@@ -101,7 +102,7 @@ export function Record({ id, onBack }: { id: string; onBack: () => void }) {
 // ── Who this is, and how far they have come ───────────────────────────────────
 
 function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; onOpen: (o: Open) => void; onBack: () => void; onDrawer: () => void }) {
-  const { me } = useSession();
+  const { api, me } = useSession();
   const { current, start } = useCalls();
   const link = usePrivateLink(record);
   const { student, online } = record;
@@ -114,6 +115,29 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
   const calling = !!current && current.phase !== 'ended';
   const noCalls = !record.permissions.call ? `${name} has not allowed calls yet` : !record.permissions.call.allowed ? `${name} stopped calls` : null;
   const browser = me.channels.call.transport !== 'unavailable';
+  // A browser call needs somebody at the other end. In a test workspace that is the reviewer, in a second window.
+  const [awaiting, setAwaiting] = useState<CallKind | null>(null);
+  const [link2, setLink2] = useState<string | null>(null);
+  const second = useDo();
+  const be = (kind: CallKind | null) => {
+    setAwaiting(kind);
+    setLink2(null);
+    void second.run(async () => setLink2(await openStudentPage(api, student.id))).then((ok) => { if (!ok) setAwaiting(null); });
+  };
+  const call = (kind: CallKind) => (kind === 'phone' || online || !me.demo ? void start(student, kind) : be(kind));
+  useEffect(() => {
+    if (!online) return;
+    setLink2(null);
+    if (!awaiting) return;
+    setAwaiting(null);
+    void start({ id: student.id, name: student.name }, awaiting);
+  }, [online, awaiting, start, student.id, student.name]);
+  useEffect(() => {
+    if (!awaiting) return;
+    const patience = setTimeout(() => setAwaiting(null), 90_000);
+    return () => clearTimeout(patience);
+  }, [awaiting]);
+  const away = me.demo ? `Opens ${name}'s page, so you can answer` : `${name} needs the private page open`;
   const offered = record.offer?.state === 'offered' && !student.accepted && student.own;
   const left = (record.offer?.expiresAt ?? now) - now;
 
@@ -128,6 +152,7 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
           <p className="flex flex-wrap items-center gap-x-2 text-sm text-soft">
             {courseName(student.course)}, {student.language === 'hi' ? 'Hindi' : 'English'}
             <span className="inline-flex items-center gap-1" title="Masked for everyone. No role can see the number."><LockKey size={13} aria-hidden /> {record.contacts.phone}</span>
+            {me.demo && !online && !closed && <button type="button" className="text-leaf underline" title="Test workspace: opens the student's private page in a second window" onClick={() => be(null)}>Be {name}</button>}
             {!student.own && student.owner && <span>With {student.owner.name}</span>}
           </p>
         </div>
@@ -135,11 +160,11 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
           {mine && !closed && (
             <>
               <Menu label={`Call ${name}`} className={cx('inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3.5 font-[560] text-white', noCalls ? 'bg-soft hover:bg-ink' : 'bg-leaf hover:bg-leaf-dark', calling && 'pointer-events-none opacity-50')}
-                trigger={<><Phone size={17} weight="fill" aria-hidden /> <span className="max-sm:hidden">Call</span> <CaretDown size={12} aria-hidden /></>}
+                trigger={<><Phone size={17} weight="fill" className={cx(awaiting && 'animate-pulse-slow')} aria-hidden /> <span className="max-sm:hidden">{awaiting ? `Waiting for ${name}` : 'Call'}</span> <CaretDown size={12} aria-hidden /></>}
                 items={[
-                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? (me.demo ? 'Simulated. No number is dialled or shown' : 'No phone line is connected yet'), disabled: !!noCalls || !me.demo, onPick: () => void start(student, 'phone') },
-                  { label: 'Voice call in the browser', icon: <Headset size={18} />, note: noCalls ?? (!browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : `${name} needs the private page open`), disabled: !!noCalls || !browser || !online, onPick: () => void start(student, 'voice') },
-                  { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: noCalls ?? (!browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : `${name} needs the private page open`), disabled: !!noCalls || !browser || !online, onPick: () => void start(student, 'video') },
+                  { label: 'Phone call', icon: <Phone size={18} />, note: noCalls ?? (me.demo ? 'Simulated. No number is dialled or shown' : 'No phone line is connected yet'), disabled: !!noCalls || !me.demo, onPick: () => call('phone') },
+                  { label: 'Voice call in the browser', icon: <Headset size={18} />, note: noCalls ?? (!browser ? me.channels.call.note : online ? 'Real audio, private page to this browser' : away), disabled: !!noCalls || !browser || (!online && !me.demo), onPick: () => call('voice') },
+                  { label: 'Video call in the browser', icon: <VideoCamera size={18} />, note: noCalls ?? (!browser ? me.channels.video.note : online ? 'Real video, private page to this browser' : away), disabled: !!noCalls || !browser || (!online && !me.demo), onPick: () => call('video') },
                   null,
                   { label: 'Send the private page link', icon: <LinkSimple size={18} />, note: link.via ? 'Works once, for 30 minutes' : `There is no channel it could go on`, disabled: !link.via || link.busy, onPick: link.send },
                 ]} />
@@ -181,7 +206,8 @@ function Header({ record, onOpen, onBack, onDrawer }: { record: StudentRecord; o
         </div>
       )}
       {closed && mine && <div className="mb-3"><Notice action={<Button size="sm" onClick={() => onOpen('reopen')}>Reopen</Button>}>If they write again, this record reopens by itself.</Notice></div>}
-      {(error || link.error) && <div className="mb-3"><Notice tone="stop">{(error ?? link.error)!.message}</Notice></div>}
+      {(error || link.error || second.error) && <div className="mb-3"><Notice tone="stop">{(error ?? link.error ?? second.error)!.message}</Notice></div>}
+      {link2 && <div className="mb-3"><Notice tone="due" title="Your browser blocked the second window"><a className="font-[560] text-leaf underline" href={link2} target="_blank" rel="noreferrer" onClick={() => setLink2(null)}>Open {name}'s page</a>{awaiting ? ' yourself, and the call starts by itself.' : ' yourself, or allow pop-ups for this address.'}</Notice></div>}
       {stage && <StageDialog record={record} onClose={() => setStage(false)} />}
     </header>
   );

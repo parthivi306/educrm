@@ -95,7 +95,7 @@ test('an office starts from an empty database with one setup code', async ({ bro
   await test.step('the manager adds a programme, and sees every new account', async () => {
     await expect(meena.getByRole('heading', { name: 'No enquiries in this period' })).toBeVisible();
     await meena.getByRole('link', { name: 'Security' }).click();
-    await expect(meena.getByText('IT added a new person')).toHaveCount(3);
+    await expect(meena.getByText('A new account was opened')).toHaveCount(3);
     await meena.getByRole('link', { name: 'Programmes' }).click();
     await expect(meena.getByRole('heading', { name: 'No programmes yet' })).toBeVisible();
   });
@@ -120,6 +120,21 @@ test('an office starts from an empty database with one setup code', async ({ bro
     await expect(phone.getByText('Namaste Nitin, main Kavya.')).toBeVisible();
   });
 
+  await test.step('from now on IT can only prepare an account, and the manager opens it', async () => {
+    await asha.getByRole('button', { name: 'Add a person' }).click();
+    const form = asha.getByRole('dialog', { name: 'Add a person' });
+    await form.getByLabel('Full name').fill('Omkar Joshi');
+    await form.getByLabel('Team', { exact: true }).selectOption({ label: 'After graduation' });
+    await form.getByRole('button', { name: 'Add and get a start code' }).click();
+    const given = asha.getByRole('dialog', { name: 'Start code for Omkar Joshi' });
+    await expect(given.getByText('Waiting for a yes')).toBeVisible();
+    await meena.getByRole('link', { name: /^People/ }).click();
+    await meena.getByRole('button', { name: 'Approve Omkar Joshi' }).click();
+    await expect(meena.getByRole('heading', { name: 'Nobody is waiting for your yes' })).toBeVisible();
+    await expect(given.getByText('Waiting for a yes')).toBeHidden();
+    await given.getByRole('button', { name: 'Done' }).click();
+  });
+
   await test.step('a channel without an account is off, and says so', async () => {
     await kavya.getByRole('radio', { name: 'WhatsApp' }).click();
     await expect(kavya.getByText(/No WhatsApp account is connected yet/)).toBeVisible();
@@ -130,14 +145,14 @@ test('an office starts from an empty database with one setup code', async ({ bro
   await test.step('on another network the screen closes, and nobody can approve it for themselves', async () => {
     await desk.setExtraHTTPHeaders({ 'cf-connecting-ip': '198.51.100.9' });
     // A refresh in the background may be refused first. Then the screen is closed before the click.
-    await kavya.getByRole('link', { name: 'Students' }).click({ timeout: 2_000 }).catch(() => undefined);
+    await kavya.getByRole('link', { name: 'Pipeline' }).click({ timeout: 2_000 }).catch(() => undefined);
     await expect(kavya.getByRole('heading', { name: 'Not an office network' })).toBeVisible();
     await expect(kavya.locator('body')).not.toContainText('Nitin');
     await expect(kavya.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await expect(kavya.getByRole('button', { name: /Approve/ })).toHaveCount(0);
     await desk.setExtraHTTPHeaders({});
     await kavya.getByRole('button', { name: 'Check again' }).click();
-    await expect(kavya.getByRole('heading', { level: 1, name: /Students|Nitin Verma/ })).toBeVisible();
+    await expect(kavya.getByRole('heading', { level: 1, name: /Pipeline|Nitin Verma/ })).toBeVisible();
   });
   // The wrong setup code, and the wrong network.
   expect(heard.noise.filter((line) => !/asha: 403 \/api\/setup|: 403 \/api\/staff\//.test(line))).toEqual([]);

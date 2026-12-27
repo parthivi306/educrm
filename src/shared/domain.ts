@@ -225,7 +225,7 @@ export const ALERTS = {
   outside_scope: 'Attempt to open a student outside this person’s access',
   consent_block: 'Message stopped because permission was withdrawn',
   share_block: 'University sharing stopped because there was no permission',
-  person_added: 'IT added a new person',
+  person_added: 'A new account was opened',
   start_code: 'IT gave somebody a code to choose a new password',
 } as const;
 export type AlertKind = keyof typeof ALERTS;

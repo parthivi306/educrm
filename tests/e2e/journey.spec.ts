@@ -95,7 +95,7 @@ test('one student, from the enquiry form to enrolled @live', async ({ browser })
 
   await test.step('the manager sees one more enrolment and no name', async () => {
     const arjun = await office.signIn('Arjun Rao');
-    await expect(arjun.getByRole('row', { name: /Enrolled 7/ }).first()).toBeVisible();
+    await expect(arjun.getByRole('row', { name: /Enrolled 8/ }).first()).toBeVisible();
     await expect(arjun.locator('main')).not.toContainText('Nitin');
     // Screens with students carry the name of whoever is looking. Screens without students stay clean.
     await expect(priya.getByTestId('watermark')).toContainText('Priya Nair');

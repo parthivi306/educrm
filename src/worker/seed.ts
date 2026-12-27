@@ -76,6 +76,9 @@ export function seedDemo(ctx: Ctx): void {
   db.insert('offices', { id: 'noida', name: 'Noida' });
   for (const [i, p] of STAFF.entries())
     db.insert('staff', { id: p.id, name: p.name, login: p.id, role: p.role, team_id: p.team, languages: JSON.stringify(p.languages), capacity: p.capacity, password_hash: hash, last_assigned_at: now - (i + 1) * HOUR, position: i });
+  // Somebody new, so that a manager and a team lead have a decision to make.
+  db.insert('staff', { id: 'isha', name: 'Isha Bansal', login: 'isha', role: 'counsellor', team_id: 'pg', languages: '["hi","en"]', capacity: 8, on_shift: 0, last_assigned_at: now, position: STAFF.length, status: 'waiting', asked: JSON.stringify({ why: 'new', by: 'rahul', at: now - 50 * MINUTE }) });
+  db.insert('start_codes', { staff_id: 'isha', verifier: randomBytes(32).toString('hex'), issued_by: 'rahul', expires_at: real + DAY });
   for (const [id, name, city] of UNIVERSITIES) db.insert('universities', { id, name, city });
   for (const [course, uni, fee, basis, exam, recognition, checked] of PROGRAMMES)
     db.insert('programmes', { id: `${uni}-${course}`, university_id: uni, course, title: TITLES[course as keyof typeof TITLES], mode: 'Online', session: 'January 2027', fee, fee_basis: basis, exam, recognition, source: 'Illustrative record', checked_at: checked === null ? null : now - checked * DAY, checked_by: checked === null ? null : COURSES[course as CourseId].level === 'After 12th' ? 'vikram' : 'neha' });
@@ -141,6 +144,7 @@ export function seedDemo(ctx: Ctx): void {
     for (const channel of PERMISSION_CHANNELS) db.insert('permissions', { student_id: id, channel, state: 'granted', version: 1, wording_version: CONSENT.version, source: 'enquiry_form', changed_at: p.created });
     write(id, { at: p.created, kind: p.source === 'walk_in' ? 'visit' : 'enquiry', channel: p.source === 'walk_in' ? 'visit' : 'chat', dir: 'in', data: { course: p.course, university: p.uni ?? null, language: p.language === 'hi' ? 'Hindi' : 'English', source: p.source } });
     if (p.owner) write(id, { at: p.created, kind: 'assign', data: { to: p.owner, toName: STAFF.find((s) => s.id === p.owner)!.name, summary: `${p.language === 'hi' ? 'Hindi' : 'English'} · most room when this arrived` } });
+    if (p.owner && p.created > now - 8 * DAY) db.insert('offers', { id: newId('of'), student_id: id, staff_id: p.owner, state: 'accepted', summary: `${p.language === 'hi' ? 'Hindi' : 'English'} · most room when this arrived`, detail: '[]', created_at: p.created, expires_at: p.created + 5 * MINUTE, decided_at: p.created + 2 * MINUTE });
     for (const e of p.past) write(id, e);
     if (p.outcome) db.insert('outcomes', { id: newId('oc'), student_id: id, staff_id: p.owner!, course: p.course, budget: p.outcome.budget, session: p.outcome.session, summary: p.outcome.summary, created_at: p.outcome.at });
     if (p.step) db.insert('next_steps', { id: newId('ns'), student_id: id, owner_id: p.owner, kind: p.step.kind, note: p.step.note, due_at: p.step.due, missed: p.step.missed ?? 0, created_by: p.owner ?? 'system', created_at: p.created });
@@ -198,12 +202,13 @@ export function seedDemo(ctx: Ctx): void {
   // ── The rest of the team ───────────────────────────────────────────────────
   const brief = (name: string, owner: string, language: Language, course: string, stage: Stage, back: number, extra: Partial<Person> & { then?: Past[] } = {}): string => {
     const met = on(back - 1, 15, 30);
-    const outcome = stage === 'counselled' || stage === 'applying' ? { budget: '75k_150k' as Budget, session: 'January 2027', summary: 'Works full-time. Wants online exams and a fee that can be paid in parts.', at: met + 9 * MINUTE } : undefined;
+    const outcome = STAGES.indexOf(stage as (typeof STAGES)[number]) >= 2 ? { budget: '75k_150k' as Budget, session: 'January 2027', summary: 'Works full-time. Wants online exams and a fee that can be paid in parts.', at: met + 9 * MINUTE } : undefined;
     const app = extra.apps?.[0];
     const past = [
       sent(on(back, 11, 24), owner, 'chat', 'Hello, thanks for your enquiry. When is a good time to talk?', 'seen'), got(on(back, 11, 40), 'chat', 'Tomorrow afternoon works.'), moved(on(back, 11, 40), 'new', 'contacted', 'The student replied'),
       ...(outcome ? [call(met, owner, 'phone', 260 + back * 31), { at: outcome.at, kind: 'outcome', by: owner, body: outcome.summary, data: { course, budget: outcome.budget, session: outcome.session } }, moved(outcome.at, 'contacted', 'counselled', 'Counselling outcome saved')] : []),
       ...(app ? [chose(outcome!.at + MINUTE, owner, app.id), chose(app.at, owner, app.id, app.stage, EVIDENCE[app.evidence as Evidence]), moved(app.at, 'counselled', 'applying', 'An application is under way')] : []),
+      ...(app && stage === 'enrolled' ? [moved(app.at + MINUTE, 'applying', 'enrolled', 'Aravali Online University: Enrolled')] : []),
       ...(extra.then ?? []),
     ];
     return add({ name, owner, language, course, stage, source: 'website', created: on(back, 11, 15), team: 'pg', past, step: { kind: 'callback', note: 'Talk through the options', due: nextOpen(now + DAY + back * HOUR) }, ...(outcome ? { outcome } : {}), ...extra });
@@ -217,7 +222,7 @@ export function seedDemo(ctx: Ctx): void {
   brief('George Mathew', 'sana', 'en', 'mca', 'contacted', 3);
   brief('Mitali Bose', 'sana', 'en', 'mba', 'counselled', 7);
   brief('Yash Chawla', 'sana', 'en', 'mcom', 'contacted', 2, { source: 'referral' });
-  brief('Divya Krishnan', 'sana', 'en', 'mba', 'applying', 12, { apps: [{ id: 'aravali-mba', stage: 'submitted', evidence: 'student_said', at: on(4, 12) }] });
+  brief('Divya Krishnan', 'sana', 'en', 'mba', 'enrolled', 16, { apps: [{ id: 'aravali-mba', stage: 'enrolled', evidence: 'university_confirmed', at: on(2, 12) }], step: { kind: 'callback', note: 'Ask whether the login for classes has arrived', due: nextOpen(now + 2 * DAY) } });
   brief('Nikhil Suri', 'sana', 'en', 'mba', 'contacted', 5);
   brief('Ritu Saxena', 'sana', 'en', 'ma', 'contacted', 1);
   const lost = brief('Tenzin Dolma', 'kabir', 'hi', 'mba', 'new', 1, { past: [], source: 'website', waiting: now - 34 * MINUTE });

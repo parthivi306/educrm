@@ -19,6 +19,9 @@ export function listen(page: Page, who: string, { noise, sent }: { noise: string
   });
 }
 
+/** The address of somebody who is signed in. */
+export const INSIDE = /\/w\/[^/]+\/[^/?]+/;
+
 /** A test workspace with one approved browser. People sign in to it, each in a tab of their own. */
 export class Office {
   noise: string[] = [];
@@ -32,19 +35,33 @@ export class Office {
     return this.door.split('/').at(-1)!;
   }
 
-  static async open(browser: Browser, size = { width: 1440, height: 900 }): Promise<Office> {
-    const context = await browser.newContext({ viewport: size, ...media(browser) });
+  static async open(browser: Browser): Promise<Office> {
+    const { office, page } = await Office.arrive(browser, 'Open a test workspace');
+    await expect(page.getByRole('button', { name: /Priya Nair/ })).toBeVisible();
+    return office;
+  }
+
+  /** The other way in: a role on the start page. The same checks follow, and then that person is signed in. */
+  static async openAs(browser: Browser, card: RegExp): Promise<{ office: Office; page: Page }> {
+    const { office, page } = await Office.arrive(browser, card);
+    office.spare = null;
+    await page.waitForURL(INSIDE);
+    return { office, page };
+  }
+
+  private static async arrive(browser: Browser, button: string | RegExp): Promise<{ office: Office; page: Page }> {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...media(browser) });
     const page = await context.newPage();
     await page.goto('/');
-    await page.getByRole('button', { name: 'Open a test workspace' }).click();
+    await page.getByRole('button', { name: button }).click();
     await page.waitForURL(/\/w\/[^/]+$/);
+    const door = page.url().replace(/\?.*/, '');
     await page.getByRole('button', { name: 'Approve as the IT approver' }).click();
     await page.getByRole('button', { name: 'Approve this connection' }).click();
-    await expect(page.getByRole('button', { name: /Priya Nair/ })).toBeVisible();
     const { studentOrigin } = await (await page.request.get('/api/config')).json();
-    const office = new Office(browser, context, page, page.url(), studentOrigin);
+    const office = new Office(browser, context, page, door, studentOrigin);
     listen(page, 'staff', office);
-    return office;
+    return { office, page };
   }
 
   async signIn(name: string): Promise<Page> {
@@ -55,6 +72,15 @@ export class Office {
     }
     this.spare = null;
     await signInWithCode(page, name);
+    return page;
+  }
+
+  /** Somebody else in a tab of their own, the way the role switch opens it. */
+  async enter(login: string): Promise<Page> {
+    const page = await this.context.newPage();
+    listen(page, login, this);
+    await page.goto(`${this.door}?as=${login}`);
+    await page.waitForURL(INSIDE);
     return page;
   }
 
@@ -95,7 +121,7 @@ export async function signInWithCode(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: /One-time code/ }).click();
   await expect(page.getByLabel('One-time code')).toHaveValue(/^\d{3} ?\d{3}$/);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(/\/w\/[^/]+\/[^/]+/);
+  await page.waitForURL(INSIDE);
 }
 
 export async function openStudent(page: Page, name: string): Promise<void> {

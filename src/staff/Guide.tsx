@@ -14,6 +14,7 @@ import { sign } from './lib/identity.ts';
 import type { Outcome, StaffApi } from './lib/api.ts';
 import { useSession } from './lib/session.tsx';
 import type { StudentRecord } from './lib/types.ts';
+import { openStudentPage } from './lib/windows.ts';
 
 interface Tools { now: number; clockOffset: number; nextSend: Mood; /** Aarav, until he deletes his details. */ hero: string | null; mine: string | null; outside: string | null }
 type Mood = 'deliver' | 'refuse' | 'timeout' | 'repeat';
@@ -52,7 +53,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
   counsellor: [
     { text: 'Open Aarav. All seven channels sit on one line. Your name and the time lie faintly across the screen, so a photo would show whose screen it was.', to: '/today/HERO', go: 'Open Aarav' },
     { text: 'He asked for a call “kal shaam 5 baje”. Press Add 5:00 pm and it becomes the next step.' },
-    { text: 'Press Call, Phone call, then Pick up. Afterwards, record what you agreed.' },
+    { text: 'Press Call, then Voice call or Video call. You are also the student: Aarav’s page opens in a second window and rings there. Both microphones are real. A phone call is simulated, so there you press Pick up. Afterwards, record what you agreed.' },
     { text: 'Press Compare and add, tick two programmes and send them. On Aarav’s page, tap “I want this one”. It joins his applications at once.' },
     { text: 'Schedule a WhatsApp message for later. As Aarav, stop WhatsApp under My choices. Move the clock on: the message is blocked and the number is never read.' },
     { text: 'Bring in somebody new, below. The bar at the top says why you were chosen and who else was considered. After five minutes without Accept, the student moves on.' },
@@ -60,13 +61,18 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'On the page of somebody new, open My choices and press Delete my details. The record closes here at once, and the log keeps only that it happened.' },
   ],
   lead: [
-    { text: 'Tenzin has nobody. Give Tenzin to someone who speaks Hindi.' },
+    { text: 'Isha is new. Under People, say yes, or stop somebody’s access: their screen clears at once.', to: '/people', go: 'People' },
+    { text: 'Under Enquiries, see where each new student came from, who was asked first and why.', to: '/enquiries', go: 'Enquiries' },
+    { text: 'Under Pipeline, the whole team stands in five columns, from enquiry to enrolment.', to: '/students', go: 'Pipeline' },
+    { text: 'Tenzin has nobody. Give Tenzin to someone who speaks Hindi.', to: '/team', go: 'Team' },
     { text: 'Mark Kabir as away. Choose who covers, and his students stay looked after.' },
     { text: 'Move a student while their counsellor has the record open in another tab. The other screen closes it at once.' },
-    { text: 'Somebody leaves: sign in as Rahul, open Access and switch Kabir’s account off. Then share out all his students here in one step.' },
+    { text: 'Somebody leaves: stop Kabir’s access under People. Then share out all his students on the Team page in one step.' },
   ],
   manager: [
+    { text: 'Isha is new. IT prepared the account, and it opens only when you or the team lead says yes. Approve or refuse it, stop somebody, give access back. Below stands what each role may do.', to: '/people', go: 'People' },
     { text: 'See where students are lost, without a single name.', to: '/business', go: 'Business' },
+    { text: 'Remove a browser under Access. Everybody on it is signed out at once.', to: '/access', go: 'Access' },
     { text: 'Press Check the log. Every entry is chained to the one before it, so a change would show.', to: '/security', go: 'Security' },
     { text: 'Run the checks under “Try to break in” as Priya, then watch the alerts arrive here.' },
   ],
@@ -74,7 +80,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Open this workspace in another browser or on a phone. It asks for access and shows a number.' },
     { text: 'Approve it here with that number, for chosen people only.' },
     { text: 'Remove it again. Its screen clears at once.' },
-    { text: 'Add a person under People. They choose their own password with a start code, and new students reach them from then on.' },
+    { text: 'Add a person under People. You only prepare the account. Approve it as Arjun or Neha, then try the start code: the person chooses a password that nobody else knows.' },
     { text: 'Connect a form under Website forms, then press Send a test enquiry. Priya has it a second later.' },
   ],
 };
@@ -113,7 +119,7 @@ function StudentSide({ gone }: { gone: boolean }) {
     <div className="space-y-3">
       <p>{name}'s private page works like the link a student receives. Put it next to this window and answer from there.</p>
       <div className="flex flex-wrap gap-2">
-        <Button kind="primary" busy={busy} icon={<ArrowSquareOut size={17} aria-hidden />} onClick={() => void run(async () => { const tab = window.open('about:blank', 'student', 'popup,width=430,height=860'); try { const made = await make(); if (tab) { tab.opener = null; tab.location.replace(made.url); } else setLink(made); } catch (e) { tab?.close(); throw e; } })}>Open {name}'s page</Button>
+        <Button kind="primary" busy={busy} icon={<ArrowSquareOut size={17} aria-hidden />} onClick={() => void run(async () => { const url = await openStudentPage(api, shown?.id ?? null); setLink(url ? { url, name } : null); })}>Open {name}'s page</Button>
         {phone && <Button busy={busy} onClick={() => void run(async () => setLink(await make()))}>Show a code for my phone</Button>}
       </div>
       {link && (phone ? <div className="flex items-center gap-4"><Qr value={link.url} size={150} label={`QR code for ${link.name}'s private page`} /><p className="text-sm text-soft">Opens {link.name}'s page. Works once, for 30 minutes.</p></div> : <a className="text-leaf underline [overflow-wrap:anywhere]" href={link.url} target="_blank" rel="noreferrer">Open {link.name}'s private page</a>)}

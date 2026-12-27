@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { Office, openStudent } from './office.ts';
+import { Office, listen, openStudent } from './office.ts';
 
 // Now and then Chrome's own camera process crashes with its made-up camera, also on a page without this app, and
 // Chrome then finds no camera until it is started again. A second try starts it again, and the report says "flaky".
@@ -43,6 +43,42 @@ const moving = (page: Page) =>
     }));
     return (await Promise.all(seen)).reduce((a, b) => a + b, 0);
   });
+
+test('one click calls a student who is not online: a reviewer answers in the second window', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const priya = await office.signIn('Priya Nair');
+  await openStudent(priya, 'Aarav Sharma');
+  const card = priya.getByRole('region', { name: 'Call with Aarav Sharma' });
+  const voice = priya.getByRole('menuitem', { name: /Voice call in the browser/ });
+  await priya.getByRole('button', { name: 'Call Aarav' }).click();
+  await expect(voice).toContainText("Opens Aarav's page, so you can answer");
+  test.skip(!(await voice.isEnabled()), 'Browser calls: no relay is set up at this address');
+
+  await test.step('his page opens, it rings there, and both talk', async () => {
+    const [aarav] = await Promise.all([office.context.waitForEvent('page'), voice.click()]);
+    listen(aarav, 'aarav', office);
+    await aarav.waitForURL(/\/c\//);
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect(card.getByText(/^0:0\d$/)).toBeVisible();
+    await card.getByRole('button', { name: 'End call' }).click();
+    await card.getByRole('button', { name: 'Close' }).click();
+    await aarav.close();
+  });
+
+  await test.step('a browser that blocks the window gets a link, and the call still starts by itself', async () => {
+    await expect(priya.getByRole('button', { name: 'Be Aarav' })).toBeVisible();
+    await priya.evaluate(() => { window.open = () => null; });
+    await priya.getByRole('button', { name: 'Call Aarav' }).click();
+    await voice.click();
+    await expect(priya.getByText('Your browser blocked the second window')).toBeVisible();
+    const aarav = await office.phone();
+    await aarav.goto((await priya.getByRole('link', { name: "Open Aarav's page" }).getAttribute('href'))!);
+    await aarav.getByRole('button', { name: 'काटें' }).click();
+    await expect(card.getByText('Declined')).toBeVisible();
+    await expect(priya.getByText('Your browser blocked the second window')).toBeHidden();
+  });
+  office.quiet(/409 .*\/offer$/);
+});
 
 test('phone, voice and video calls land on the timeline @live', async ({ browser }) => {
   const office = await Office.open(browser);

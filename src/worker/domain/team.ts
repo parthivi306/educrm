@@ -1,5 +1,5 @@
 import { WAIT_TARGET_MINUTES, type Language } from '../../shared/domain.ts';
-import { HOUR, MINUTE, workingTimeBetween } from '../../shared/time.ts';
+import { DAY, HOUR, MINUTE, workingTimeBetween } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { badRequest, conflict } from '../kit/refusal.ts';
 import { allocateAfresh, choose, serveQueue, teamLoads } from './allocate.ts';
@@ -55,6 +55,24 @@ export function teamFloor(ctx: Ctx, actor: StaffActor) {
   });
   logList(ctx, actor, 'team', stuck.map((s) => s.id));
   return { now, team: ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', teamId)?.name ?? '', stuck, people, reviews: reviewsFor(ctx, actor), open: rows.length, rest: restAfter(ctx.db.rowsRead - before) };
+}
+
+/** The last week of new enquiries: where each came from, who was asked, why, and how fast somebody answered. */
+export function newEnquiries(ctx: Ctx, actor: StaffActor) {
+  const now = ctx.now();
+  const rows = ctx.db.all<StudentRow & { owner: string | null; offer: string | null; summary: string | null; expires_at: number | null; decided_at: number | null; offered_at: number | null; tries: number }>(
+    `SELECT s.*, p.name AS owner, o.state AS offer, o.summary, o.expires_at, o.decided_at, o.created_at AS offered_at, (SELECT COUNT(*) FROM offers x WHERE x.student_id = s.id AND x.state = 'expired') AS tries
+     FROM students s LEFT JOIN staff p ON p.id = s.owner_id LEFT JOIN offers o ON o.id = (SELECT id FROM offers x WHERE x.student_id = s.id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)
+     WHERE s.created_at > ? AND s.team_id = ? AND s.merged_into IS NULL ORDER BY s.created_at DESC LIMIT 60`, now - 7 * DAY, actor.teamId);
+  logList(ctx, actor, 'enquiries', rows.map((s) => s.id));
+  return {
+    now, team: ctx.db.one<{ name: string }>('SELECT name FROM teams WHERE id = ?', actor.teamId)?.name ?? '',
+    enquiries: rows.map((s) => ({
+      id: s.id, name: s.name, course: s.course, language: s.language, source: s.source, at: s.created_at, owner: s.owner, why: s.owner_id ? s.summary : (s.queue_reason ?? s.summary),
+      state: !s.owner_id ? 'nobody' : s.accepted_at ? 'accepted' : 'offered', until: s.offer === 'offered' ? s.expires_at : null, tries: s.tries,
+      accepted: s.offer === 'accepted' && s.decided_at && s.offered_at ? s.decided_at - s.offered_at : null, reply: s.first_reply_at ? workingTimeBetween(s.created_at, s.first_reply_at) : null, open: s.stage !== 'closed',
+    })),
+  };
 }
 
 /**

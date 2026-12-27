@@ -65,9 +65,10 @@ export function initials(name: string): string {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase();
 }
-export function Monogram({ name, size = 36, className }: { name: string; size?: number; className?: string }) {
+/** `off` is for somebody who can't sign in or isn't here: grey and not faded, so the letters stay readable. */
+export function Monogram({ name, size = 36, off, className }: { name: string; size?: number; off?: boolean; className?: string }) {
   return (
-    <span aria-hidden className={cx('inline-flex shrink-0 items-center justify-center rounded-md bg-leaf-tint font-[600] text-leaf-dark', className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>
+    <span aria-hidden className={cx('inline-flex shrink-0 items-center justify-center rounded-md font-[600]', off ? 'bg-well text-faint' : 'bg-leaf-tint text-leaf-dark', className)} style={{ width: size, height: size, fontSize: size * 0.38 }}>
       {initials(name)}
     </span>
   );

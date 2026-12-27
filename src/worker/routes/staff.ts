@@ -11,13 +11,13 @@ import { addApplication, askToShare, moveApplication, shareApplication } from '.
 import { businessView } from '../domain/business.ts';
 import { resolveSameNumber } from '../domain/join.ts';
 import { closeForm, connectForm } from '../domain/forms.ts';
-import { addPerson, changePerson, newStartCode, setBrowserPeople } from '../domain/people.ts';
+import { addPerson, answerPerson, changePerson, newStartCode, openedToday, peopleView, reopenPerson, setBrowserPeople, stopPerson } from '../domain/people.ts';
 import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveDetails, saveOutcome, settleStep, settleSuggestion } from '../domain/pipeline.ts';
 import { addProgramme, openProgramme, programmeList, programmesFor, renameUniversity, saveProgramme } from '../domain/programmes.ts';
-import { listStudents, readStudent, todayFor } from '../domain/record.ts';
-import { accessView, actionEvidence, addNetwork, alertList, approveDevice, auditList, endStaffSessions, recentStops, removeNetwork, resolveAlert, revokeDevice, setAccount, verifyLog } from '../domain/security.ts';
+import { listStudents, pipelineFor, readStudent, todayFor } from '../domain/record.ts';
+import { accessView, actionEvidence, addNetwork, alertList, approveDevice, auditList, endStaffSessions, recentStops, removeNetwork, resolveAlert, revokeDevice, verifyLog } from '../domain/security.ts';
 import { addEvent, firstName, restage, studentById, studentFor, touchStudent } from '../domain/students.ts';
-import { coverStudents, passToTeam, reassign, setShift, shareOut, teamFloor } from '../domain/team.ts';
+import { coverStudents, newEnquiries, passToTeam, reassign, setShift, shareOut, teamFloor } from '../domain/team.ts';
 import { callById, endCall, icePlan, reportConnected, setOffer, startCall, type CallRow } from '../gateway/calls.ts';
 import { cancelAction, queueMessage, receiveFromStudent, releaseAction, sendPrivateLink } from '../gateway/gateway.ts';
 import { callRoute, channelStatus } from '../gateway/providers.ts';
@@ -74,6 +74,7 @@ post('/signout', 'session.use', z.object({ idle: z.boolean().optional() }), (ctx
 
 get('/today', 'today.read', (ctx, a) => todayFor(ctx, a));
 get('/students', 'student.list', (ctx, a, { query }) => listStudents(ctx, a, { q: query.get('q') ?? '', stage: query.get('stage') ?? '' }));
+get('/pipeline', 'student.list', (ctx, a) => pipelineFor(ctx, a));
 get('/students/:id', 'student.read', (ctx, a, { id, query }) => readStudent(ctx, a, id, query.get('before') ? Number(query.get('before')) : null));
 get('/programmes', 'programme.read', (ctx, _a, { query }) => ({ now: ctx.now(), programmes: programmesFor(ctx, query.get('course')) }));
 
@@ -242,6 +243,7 @@ post('/calls/:id/end', 'student.contact', z.object({ failed: z.boolean().default
 // ── Team ──────────────────────────────────────────────────────────────────────
 
 get('/team', 'team.read', (ctx, a) => teamFloor(ctx, a));
+get('/enquiries', 'team.read', (ctx, a) => newEnquiries(ctx, a));
 post('/students/:id/reassign', 'student.reassign', z.object({ to: z.string().max(40), note: z.string(), version: z.number().int() }), (ctx, a, { id, body }) => {
   reassign(ctx, a, studentFor(ctx, a, 'student.reassign', id), body.to, cleanText(ctx, a, body.note, 300), body.version);
   return { ok: true };
@@ -257,6 +259,23 @@ post('/people/:id/shift', 'shift.write', z.object({ onShift: z.boolean(), awayUn
 post('/people/:id/cover', 'shift.write', z.object({ to: z.string().max(40), until: time }), (ctx, a, { id, body }) => ({ covered: coverStudents(ctx, a, id, body.to, body.until) }));
 
 post('/people/:id/share-out', 'student.reassign', none, (ctx, a, { id }) => shareOut(ctx, a, id));
+
+// ── People: the yes, the no and the stop ──────────────────────────────────────
+
+const why = z.object({ why: short(200, 'Add a short reason.') });
+get('/people', 'people.read', (ctx, a) => peopleView(ctx, a));
+get('/people/opened', 'people.read', (ctx, a) => ({ opened: openedToday(ctx, a) }));
+post('/people/:id/answer', 'person.approve', z.object({ at: time, yes: z.boolean() }), (ctx, a, { id, body }) => {
+  answerPerson(ctx, a, id, body);
+  return { ok: true };
+});
+post('/people/:id/stop', 'person.stop', why, (ctx, a, { id, body }) => {
+  stopPerson(ctx, a, id, cleanText(ctx, a, body.why, 200));
+  return { ok: true };
+});
+post('/people/:id/reopen', 'person.approve', none, (ctx, a, { id }) => reopenPerson(ctx, a, id));
+/** From IT the same wish is only a question. */
+post('/people/:id/ask', 'person.access', none, (ctx, a, { id }) => reopenPerson(ctx, a, id));
 
 // ── Business and security ─────────────────────────────────────────────────────
 
@@ -286,25 +305,18 @@ post('/devices/:id/approve', 'device.approve', z.object({ confirm: z.string().ma
   approveDevice(ctx, a, id, body);
   return { ok: true };
 });
-post('/devices/:id/revoke', 'access.revoke', z.object({ why: short(200, 'Add a short reason.') }), (ctx, a, { id, body }) => {
+post('/devices/:id/revoke', 'access.revoke', why, (ctx, a, { id, body }) => {
   revokeDevice(ctx, a, id, cleanText(ctx, a, body.why, 200));
   return { ok: true };
 });
-post('/people/:id/end-sessions', 'access.revoke', z.object({ why: short(200, 'Add a short reason.') }), (ctx, a, { id, body }) => {
+post('/people/:id/end-sessions', 'access.revoke', why, (ctx, a, { id, body }) => {
   endStaffSessions(ctx, a, id, cleanText(ctx, a, body.why, 200));
-  return { ok: true };
-});
-post('/people/:id/account', 'person.access', z.object({ active: z.boolean() }), (ctx, a, { id, body }) => {
-  setAccount(ctx, a, id, body.active);
   return { ok: true };
 });
 post('/people/:id/signin-code', 'person.access', none, (ctx, a, { id }) => ({ code: issueSignInCode(ctx, a, id) }));
 const person = { name: short(60, 'Enter their full name.'), role: oneOf(ROLE_LABEL), teamId: z.string().max(40).nullable().default(null), languages: z.array(oneOf(LANGUAGES)).max(10).default([]), capacity: z.number().int().min(1, 'Enter at least one place.').max(200, 'Enter 200 places or fewer.').default(10) };
 post('/people', 'person.access', z.object({ ...person, login: short(30, 'Choose a login.'), devices: z.array(z.string().max(40)).max(60).default([]) }), (ctx, a, { body }) => addPerson(ctx, a, body));
-post('/people/:id/details', 'person.access', z.object(person), (ctx, a, { id, body }) => {
-  changePerson(ctx, a, id, body);
-  return { ok: true };
-});
+post('/people/:id/details', 'person.access', z.object(person), (ctx, a, { id, body }) => changePerson(ctx, a, id, body));
 post('/people/:id/start-code', 'person.access', none, (ctx, a, { id }) => newStartCode(ctx, a, id));
 post('/devices/:id/people', 'device.approve', z.object({ people: z.array(z.string().max(40)).max(200) }), (ctx, a, { id, body }) => {
   setBrowserPeople(ctx, a, id, body.people);

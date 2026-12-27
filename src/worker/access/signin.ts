@@ -76,7 +76,7 @@ export async function startSignIn(ctx: Ctx, incoming: Incoming, browser: Browser
   const keys = failureKeys(ctx, incoming, input.login);
   const staff = account(ctx, input.login);
   decoy ??= hashPassword(newToken());
-  const right = checkPassword(input.password, staff?.password_hash ?? decoy) && !!staff?.password_hash && staff.status === 'active';
+  const right = checkPassword(input.password, staff?.password_hash ?? decoy) && !!staff?.password_hash && staff.status !== 'off';
   return firstStep(ctx, incoming, browser, { keys, staff, right, action: 'signin.password', wrong: generic });
 }
 
@@ -90,7 +90,7 @@ export async function choosePassword(ctx: Ctx, incoming: Incoming, browser: Brow
   const row = staff && ctx.db.one<{ verifier: string; expires_at: number }>('SELECT verifier, expires_at FROM start_codes WHERE staff_id = ?', staff.id);
   // Read aloud or written on paper, so the letters that look like numbers count as those numbers.
   const code = input.code.toLowerCase().replace(/[^0-9a-z]/g, '').replace(/o/g, '0').replace(/[il]/g, '1');
-  const right = !!row && row.expires_at > ctx.real() && staff.status === 'active' && sameText(row.verifier, ctx.keys.verifier(`start:${staff.id}:${code}`));
+  const right = !!row && row.expires_at > ctx.real() && staff.status !== 'off' && sameText(row.verifier, ctx.keys.verifier(`start:${staff.id}:${code}`));
   const hash = right ? hashPassword(input.password) : null;
   return firstStep(ctx, incoming, browser, {
     keys, staff, right, action: 'signin.start',
@@ -163,6 +163,7 @@ function firstStep(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, { k
       return refuse('network_not_approved', new Refusal(403, 'network', `This connection (${network}) isn't an approved office network.`, { network }));
     }
     ctx.db.run('DELETE FROM signin_failures WHERE k = ?', keys[0]!);
+    if (staff.status === 'waiting') return refuse('account_waiting', new Refusal(403, 'account_waiting', 'Your account is ready, but your manager or team lead has not approved it yet. Then these same details work.'));
     ctx.db.run('DELETE FROM signins WHERE expires_at < ?', now);
     const ticket = newId('si');
     ctx.db.insert('signins', { id: ticket, staff_id: staff.id, device_id: browser.id, purpose: 'started', expires_at: now + TICKET });

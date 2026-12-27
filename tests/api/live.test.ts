@@ -46,6 +46,20 @@ it('tells each screen only about work it may see, and never what was written', a
   for (const line of Object.values(lines)) line.close();
 });
 
+it('tells the manager and the lead of that team when somebody waits for a yes, and nobody else who it is', async () => {
+  const tara = await w.office.as().signIn('vikram', w.password);
+  const lines = { manager: await open(await ticket(manager)), neha: await open(await ticket(neha)), vikram: await open(await ticket(tara)), priya: await open(await ticket(priya)) };
+  await moment();
+  for (const line of Object.values(lines)) line.said.length = 0;
+  expect((await rahul.post('/people', { name: 'Omkar Deshpande', login: 'omkar', role: 'counsellor', teamId: 'pg', languages: ['hi'], capacity: 5, devices: [] })).body.waiting).toBe(true);
+  await moment();
+  expect(lines.manager.topics()).toContain('people:pg');
+  expect(lines.neha.topics()).toContain('people:pg');
+  for (const other of [lines.vikram, lines.priya]) expect(other.said).toEqual([]);
+  expect(Object.values(lines).flatMap((l) => l.said).join()).not.toMatch(/omkar/i);
+  for (const line of Object.values(lines)) line.close();
+});
+
 it('opens once per ticket, and not for a session that has ended', async () => {
   const pass = await ticket(kabir);
   const first = await open(pass);

@@ -4,7 +4,7 @@ import { Office } from './office.ts';
 test('the form on a desk tablet forgets every visitor @live', async ({ browser }) => {
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');
-  await priya.getByRole('button', { name: 'Front desk code and enquiry form' }).click();
+  await priya.getByRole('button', { name: 'New enquiry' }).click();
   const [opened] = await Promise.all([office.context.waitForEvent('page'), priya.getByRole('button', { name: 'Open the desk form' }).click()]);
   const address = opened.url();
   await opened.close();

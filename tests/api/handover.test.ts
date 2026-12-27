@@ -33,7 +33,7 @@ describe('10 · handover', () => {
     const theirs = (await sql(`SELECT id, language FROM students WHERE owner_id = 'sana' AND stage <> 'closed'`)) as Array<{ id: string }>;
     const rahul = await w.office.as().signIn('rahul', w.password);
     expect((await neha.post('/people/sana/share-out')).body.error.code).toBe('active');
-    await rahul.post('/people/sana/account', { active: false });
+    await rahul.post('/people/sana/stop', { why: 'On leave' });
     const { moved, left } = (await neha.post('/people/sana/share-out')).body;
     expect(moved + left).toBe(theirs.length);
     expect(moved).toBeGreaterThan(2);
@@ -41,7 +41,7 @@ describe('10 · handover', () => {
     expect(after).toHaveLength(moved);
     for (const s of after) expect(JSON.parse(s.languages)).toContain(s.language);
     for (const p of await sql(`SELECT p.capacity, (SELECT COUNT(*) FROM students s WHERE s.owner_id = p.id AND s.stage <> 'closed' AND s.merged_into IS NULL) AS n FROM staff p WHERE p.id IN ('priya','kabir')`)) expect(p.n).toBeLessThanOrEqual(p.capacity);
-    await rahul.post('/people/sana/account', { active: true });
+    expect((await neha.post('/people/sana/reopen')).body).toEqual({ waiting: false });
   });
   it('cover gives temporary access that ends by itself', async () => {
     const { now } = (await neha.get('/team')).body;

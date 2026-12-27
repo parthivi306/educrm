@@ -46,9 +46,9 @@ const END_MESSAGE: Record<string, string> = {
   signed_out: 'You signed out.',
   idle: 'You were signed out after a period without activity.',
   browser_revoked: 'This browser was removed by IT. Student records have been cleared from the screen.',
-  account_off: 'Your account was switched off by IT.',
+  account_off: 'Your access was stopped. Please talk to your manager or team lead.',
   ended_by_manager: 'A manager ended this session.',
-  role_changed: 'IT changed your role or team. Please sign in again.',
+  role_changed: 'Your role or team has changed. Please sign in again.',
   password_changed: 'A new password was chosen for this account. Please sign in again.',
   not_assigned: 'IT took you off this browser. Student records have been cleared from the screen.',
 };
@@ -93,7 +93,7 @@ export async function staffGate(ctx: Ctx, incoming: Incoming): Promise<{ who: St
     const live = ctx.db.one<SessionRow>(SESSION, sid);
     if (!live) throw new Refusal(401, 'signed_out', 'Please sign in to continue.');
     if (live.device_status !== 'approved') throw new Refusal(403, 'browser_revoked', END_MESSAGE['browser_revoked']!);
-    if (live.ended_at) throw new Refusal(401, live.end_reason === 'signed_out' ? 'signed_out' : live.end_reason === 'idle' ? 'session_expired' : 'session_ended', END_MESSAGE[live.end_reason ?? ''] ?? 'Your session has ended.');
+    if (live.ended_at) throw new Refusal(401, live.end_reason === 'signed_out' ? 'signed_out' : live.end_reason === 'idle' ? 'session_expired' : live.end_reason === 'account_off' ? 'account_off' : 'session_ended', END_MESSAGE[live.end_reason ?? ''] ?? 'Your session has ended.');
     if (now > live.expires_at || now - live.seen_at > idleLimit(ctx)) throw new Refusal(401, 'session_expired', END_MESSAGE['idle']!);
     if (live.staff_status !== 'active') throw new Refusal(403, 'account_off', END_MESSAGE['account_off']!);
     if (!live.assigned) throw new Refusal(403, 'browser_not_yours', 'This browser is registered to someone else.');

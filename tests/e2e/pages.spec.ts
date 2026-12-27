@@ -52,12 +52,25 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   await expect(priya.getByRole('heading', { name: 'Guide for reviewers' })).toBeVisible();
   await inspect(priya, 'guide', ['desk', 'phone']);
   await priya.getByRole('button', { name: 'Close the guide' }).click();
-  await priya.getByRole('link', { name: 'Students' }).click();
-  await inspect(priya, 'students');
+  await priya.getByRole('link', { name: 'Pipeline' }).click();
+  await expect(priya.getByRole('listitem', { name: /^Counselled, / })).toBeVisible();
+  await inspect(priya, 'pipeline');
+  await priya.getByRole('button', { name: 'List', exact: true }).click();
+  await expect(priya.getByRole('columnheader', { name: 'Last activity' })).toBeVisible();
+  await inspect(priya, 'pipeline as a list');
 
   const neha = await office.signIn('Neha Kapoor');
   await expect(neha.getByRole('heading', { name: /students need you/ })).toBeVisible();
   await inspect(neha, 'team');
+  await neha.getByRole('link', { name: 'Enquiries' }).click();
+  await expect(neha.getByRole('heading', { name: /new enquiries in seven days/ })).toBeVisible();
+  await inspect(neha, 'enquiries');
+  await neha.getByRole('link', { name: 'Pipeline' }).click();
+  await expect(neha.getByRole('listitem', { name: /^Contacted, / })).toBeVisible();
+  await inspect(neha, "the team's pipeline", ['desk']);
+  await neha.getByRole('link', { name: /^People/ }).click();
+  await expect(neha.getByRole('button', { name: 'Approve Isha Bansal' })).toBeVisible();
+  await inspect(neha, 'people of the team', ['desk', 'phone']);
   await neha.getByRole('link', { name: 'Programmes' }).click();
   await neha.getByRole('button', { name: 'Change Online MBA, Aravali Online University' }).click();
   await inspect(neha, 'programme dialog', ['desk', 'phone']);
@@ -66,6 +79,15 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   const arjun = await office.signIn('Arjun Rao');
   await expect(arjun.getByText('How far students get')).toBeVisible();
   await inspect(arjun, 'business');
+  await arjun.getByRole('link', { name: /^People/ }).click();
+  await expect(arjun.getByRole('heading', { name: 'What each role may do' })).toBeVisible();
+  await inspect(arjun, 'people');
+  await arjun.getByRole('button', { name: 'Stop access for Kabir Mehta' }).click();
+  await inspect(arjun, 'stop access', ['desk', 'phone']);
+  await arjun.keyboard.press('Escape');
+  await arjun.getByRole('link', { name: 'Access' }).click();
+  await expect(arjun.getByText('Registered browsers')).toBeVisible();
+  await inspect(arjun, 'access as the manager', ['desk', 'phone']);
   await arjun.getByRole('link', { name: 'Security' }).click();
   await expect(arjun.getByRole('tab', { name: 'Activity log' })).toBeVisible();
   await inspect(arjun, 'security');
@@ -77,7 +99,7 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   await inspect(rahul, 'add a person', ['desk', 'phone']);
   await rahul.getByLabel('Team', { exact: true }).selectOption({ index: 1 });
   await rahul.getByRole('button', { name: 'Add and get a start code' }).click();
-  await expect(rahul.getByRole('button', { name: 'Try it as Zubin' })).toBeVisible();
+  await expect(rahul.getByRole('button', { name: 'Approve it as the manager' })).toBeVisible();
   await inspect(rahul, 'start code', ['desk', 'phone']);
   await rahul.keyboard.press('Escape');
   await rahul.getByRole('button', { name: 'Connect a form' }).click();
@@ -101,7 +123,7 @@ test('a part that is gone after an update is replaced alone, and the rest goes o
   const gone = /\/assets\/(Students|Guide)-[^/]+\.js$/;
   await priya.route(gone, (route) => route.fulfill({ status: 404 }));
   const main = priya.getByRole('main');
-  await priya.getByRole('link', { name: 'Students' }).click();
+  await priya.getByRole('link', { name: 'Pipeline' }).click();
   await expect(main.getByRole('heading', { name: 'This page did not load' })).toBeVisible();
   await inspect(priya, 'missing page', ['desk', 'phone']);
   await priya.getByRole('button', { name: 'Guide', exact: true }).click();
@@ -109,10 +131,10 @@ test('a part that is gone after an update is replaced alone, and the rest goes o
   await priya.getByRole('button', { name: 'Guide', exact: true }).click();
   await priya.getByRole('link', { name: 'Today' }).click();
   await expect(priya.getByText('Planned for today')).toBeVisible();
-  await priya.getByRole('link', { name: 'Students' }).click();
+  await priya.getByRole('link', { name: 'Pipeline' }).click();
   await priya.unroute(gone);
   await main.getByRole('button', { name: 'Load it again' }).click();
-  await expect(main.getByRole('heading', { name: 'Students' })).toBeVisible();
+  await expect(main.getByRole('heading', { level: 1, name: 'Pipeline' })).toBeVisible();
   // The browser itself complains about the missing files.
   office.quiet(/^staff: /);
 });

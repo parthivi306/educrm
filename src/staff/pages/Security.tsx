@@ -1,6 +1,7 @@
 import { CheckCircle, LinkBreak, SealCheck, ShieldWarning } from '@phosphor-icons/react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { useSearch } from 'wouter';
 import { ALERTS, CHANNELS, type SendState } from '../../shared/domain.ts';
 import { can } from '../../shared/policy.ts';
 import { clockTime, dayAndTime } from '../../shared/time.ts';
@@ -18,7 +19,8 @@ type Tab = 'alerts' | 'log' | 'stops';
 export default function Security() {
   const { api, me } = useSession();
   const log = can(me.role, 'audit.read');
-  const [chosen, setTab] = useState<Tab | null>(null);
+  const person = new URLSearchParams(useSearch()).get('person') ?? '';
+  const [chosen, setTab] = useState<Tab | null>(log && person ? 'log' : null);
   const [evidence, setEvidence] = useState<string | null>(null);
   const { data, error, refetch } = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<{ now: number; alerts: Alert[]; stops: Stop[] }>('/alerts') });
   const open = data?.alerts.filter((a) => a.open) ?? [];
@@ -45,7 +47,7 @@ export default function Security() {
             data.stops.length === 0 ? <Empty title="No message has been stopped">When a student withdraws permission, scheduled messages are stopped at the moment of sending and listed here.</Empty> : (
               <ul className="divide-y divide-line border-y border-line">{data.stops.map((s) => <li key={s.id} className="flex flex-wrap items-center gap-3 py-3"><StateTag state={s.state as SendState} /><span className="min-w-0 flex-1">{CHANNELS[s.channel]} message{s.reason ? `. ${s.reason}` : ''}</span><span className="text-sm text-soft">{dayAndTime(s.at, data.now)}</span><Button size="sm" onClick={() => setEvidence(s.id)}>See the evidence</Button></li>)}</ul>
             )
-          ) : <Log />}
+          ) : <Log key={person} person={person} />}
         </div>
       </div>
       {evidence && <Evidence id={evidence} onClose={() => setEvidence(null)} />}
@@ -116,9 +118,9 @@ export function WhyDialog({ title, text, path, field, action, danger, onClose }:
 
 const RESULT: Record<string, { word: string; tone: 'plain' | 'stop' | 'good' }> = { allowed: { word: 'Allowed', tone: 'good' }, refused: { word: 'Refused', tone: 'stop' }, done: { word: 'Done', tone: 'plain' } };
 
-function Log() {
+function Log({ person }: { person: string }) {
   const { api } = useSession();
-  const [filter, setFilter] = useState({ person: '', action: '', decision: '', student: '' });
+  const [filter, setFilter] = useState({ person, action: '', decision: '', student: '' });
   const [student, setStudent] = useState('');
   const [older, setOlder] = useState<AuditRow[]>([]);
   /** Where the next older page starts. Undefined until one has been asked for. */

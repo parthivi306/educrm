@@ -109,6 +109,32 @@ describe('the first day', () => {
   });
 });
 
+describe('who may open an account', () => {
+  const person = { role: 'counsellor', teamId: 'pg', languages: ['hi'], capacity: 10, devices: [] as string[] };
+  it('IT alone, only until the office has its first manager. From then on somebody else says yes', async () => {
+    const meena = asha.as();
+    const added = await asha.post('/people', { ...person, name: 'Meena Raghavan', login: 'meena', role: 'manager', devices: [asha.device] });
+    expect(added.body.waiting).toBe(false);
+    // Prepared, but nobody has signed in with it yet, so there is still nobody to ask.
+    expect((await asha.post('/people', { ...person, name: 'Omkar Deshpande', login: 'omkar' })).body.waiting).toBe(false);
+    await enter(meena, 'meena', added.body.code, async () => (await asha.post(`/people/${added.body.id}/signin-code`)).body.code);
+
+    const late = await asha.post('/people', { ...person, name: 'Tejas Patil', login: 'tejas', devices: [asha.device] });
+    expect(late.body.waiting).toBe(true);
+    const early = await asha.as().send('POST', '/api/open/start', { login: 'tejas', code: late.body.code, password: PASSWORD });
+    expect(await codeOf(early)).toBe('account_waiting');
+    const { asks } = (await meena.get('/people')).body;
+    expect(asks).toMatchObject([{ name: 'Tejas Patil', why: 'new', by: 'Asha Pillai' }]);
+    expect((await meena.post(`/people/${late.body.id}/answer`, { at: asks[0].at, yes: true })).status).toBe(200);
+    const tejas = asha.as();
+    await enter(tejas, 'tejas', late.body.code, async () => (await asha.post(`/people/${late.body.id}/signin-code`)).body.code);
+    expect((await tejas.get('/today')).status).toBe(200);
+    // Everybody but Kavya leaves again, so that the rest of this file finds one counsellor.
+    for (const id of [late.body.id, (await sql(`SELECT id FROM staff WHERE login = 'omkar'`))[0].id]) expect((await meena.post(`/people/${id}/stop`, { why: 'End of the test' })).status).toBe(200);
+    expect((await tejas.get('/today')).body.error.code).toBe('account_off');
+  });
+});
+
 describe('nothing is simulated', () => {
   const write = (channel: string, more: object = {}) => kavya.post(`/students/${student}/messages`, { clientId: crypto.randomUUID(), channel, body: 'Hello Nitin', ...more });
   it('a channel without an account is off, and says so', async () => {
@@ -178,7 +204,7 @@ describe('if IT is ever locked out', () => {
     other.device = (await sql<{ id: string }>('SELECT id FROM devices WHERE id <> ?', asha.device))[0]!.id;
     await enter(other, 'ravi', out.body.code, async () => out.body.once);
     expect((await other.get('/access')).status).toBe(200);
-    expect(await sql(`SELECT COUNT(*) AS n FROM alerts WHERE kind = 'person_added'`)).toEqual([{ n: 3 }]);
+    expect(await sql(`SELECT COUNT(*) AS n FROM alerts WHERE kind = 'person_added'`)).toEqual([{ n: 5 }]);
     expect(await sql(`SELECT COUNT(*) AS n FROM audit WHERE action = 'workspace.setup'`)).toEqual([{ n: 2 }]);
     expect(await sql('SELECT COUNT(*) AS n FROM offices')).toEqual([{ n: 1 }]);
   });
@@ -195,9 +221,10 @@ describe('if IT is ever locked out', () => {
 describe('a new version of the program', () => {
   it('gives an office from the version before exactly the tables of a new one', async () => {
     await inside((_ctx, storage) => {
-      const tables = () => storage.sql.exec(`SELECT name, sql FROM sqlite_master WHERE name NOT LIKE '\\_%' ESCAPE '\\' ORDER BY name`).toArray();
+      // A column added later sits behind another line break, which changes nothing but the text.
+      const tables = () => storage.sql.exec<{ name: string; sql: string | null }>(`SELECT name, sql FROM sqlite_master WHERE name NOT LIKE '\\_%' ESCAPE '\\' ORDER BY name`).toArray().map((t) => [t.name, (t.sql ?? '').replace(/--.*/g, '').replace(/\s+/g, '')]);
       const fresh = tables();
-      storage.sql.exec(`DROP TABLE forms; UPDATE meta SET v = '3' WHERE k = 'schema'`);
+      storage.sql.exec(`DROP TABLE forms; ALTER TABLE staff DROP COLUMN asked; UPDATE meta SET v = '3' WHERE k = 'schema'`);
       expect(tables()).not.toEqual(fresh);
       migrate(storage);
       expect(tables()).toEqual(fresh);

@@ -18,6 +18,14 @@ export interface Review {
 export interface Today { now: number; people: TodayPerson[]; reviews: Review[] }
 export interface ListedStudent { id: string; name: string; course: string; language: Language; stage: Stage; owner: string | null; lastAt: number; waitingSince: number | null }
 
+export interface BoardCard { id: string; name: string; course: string; language: Language; owner: string | null; waitingSince: number | null; step: StepKind | null; due: number | null }
+export interface PipelineView { now: number; rest: number; stages: Array<{ stage: Stage; count: number; students: BoardCard[] }> }
+export interface Enquiry {
+  id: string; name: string; course: string; language: Language; source: string; at: number; owner: string | null; /** Why this person, or why nobody yet. */ why: string | null; state: 'nobody' | 'offered' | 'accepted';
+  until: number | null; /** How many people let the offer run out. */ tries: number; accepted: number | null; reply: number | null; open: boolean;
+}
+export interface EnquiriesView { now: number; team: string; enquiries: Enquiry[] }
+
 export interface TimelineEvent {
   id: number; at: number; kind: string; channel: Channel | null; direction: 'in' | 'out' | null;
   by: string; byId: string | null; byName: string | null; body: string | null; data: Record<string, any>; actionId: string | null;
@@ -93,6 +101,10 @@ export interface AccessView {
 }
 export interface Colleague {
   id: string; name: string; login: string; role: Role; status: string; teamId: string | null; team: string | null; languages: Language[]; capacity: number; sessions: number;
-  /** Has chosen a password. Until then a start code is waiting, or has run out. */ started: boolean; code: 'waiting' | 'over' | null;
+  /** Has chosen a password. Until then a start code is waiting, or has run out. */ started: boolean; code: 'waiting' | 'over' | null; /** A new account, or a change, that somebody still has to approve. */ asked: boolean;
 }
 export interface StartCode { code: string; hours: number }
+/** Something only this reader can answer. `at` goes back with the answer, so nobody says yes to a version they never saw. */
+export interface PersonAsk { id: string; name: string; why: 'new' | 'back' | 'role'; by: string; at: number; role: Role; team: string | null; was: { role: Role; team: string | null } | null; languages: Language[] }
+export interface PersonRow { id: string; name: string; role: Role; team: string | null; on: boolean; started: boolean; here: boolean; away: boolean; students: number; places: number | null }
+export interface PeopleView { now: number; asks: PersonAsk[]; people: PersonRow[] }

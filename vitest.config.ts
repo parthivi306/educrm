@@ -1,6 +1,9 @@
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
+/** Generous, for a laptop on battery. A test that hangs still fails. */
+const patience = { testTimeout: 40_000, hookTimeout: 40_000 };
+
 /** The real Workers runtime with a real SQLite Durable Object. */
 const runtime = (settings: Record<string, string>) =>
   cloudflareTest({
@@ -16,12 +19,12 @@ export default defineConfig({
       { test: { name: 'unit', include: ['tests/unit/**/*.test.ts'], environment: 'node' } },
       {
         plugins: [runtime({ MODE: 'demo' })],
-        test: { name: 'api', include: ['tests/api/**/*.test.ts'], setupFiles: ['./tests/api/plans.ts'], testTimeout: 20_000 },
+        test: { name: 'api', include: ['tests/api/**/*.test.ts'], setupFiles: ['./tests/api/plans.ts'], ...patience },
       },
       {
         // The same program with the settings of a real office.
         plugins: [runtime({ MODE: 'office', SETUP_CODE: 'only-for-tests-0123456789abcdef' })],
-        test: { name: 'office', include: ['tests/office/**/*.test.ts'], setupFiles: ['./tests/api/plans.ts'], testTimeout: 20_000 },
+        test: { name: 'office', include: ['tests/office/**/*.test.ts'], setupFiles: ['./tests/api/plans.ts'], ...patience },
       },
     ],
   },

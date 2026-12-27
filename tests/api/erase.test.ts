@@ -62,7 +62,8 @@ describe('a student who deletes their details', () => {
     expect(await left(...traces, /zubeida\.q/i, '91234567')).toEqual([]);
     // One empty entry and the log still say that something happened.
     expect(await sql('SELECT kind, body, data FROM events WHERE student_id = ?', id)).toEqual([{ kind: 'erased', body: null, data: '{}' }]);
-    expect((await sql(`SELECT action, detail FROM audit WHERE target = ? ORDER BY seq DESC LIMIT 1`, id))[0]).toMatchObject({ action: 'student.erase' });
+    // On a slow computer the provider's last report about an earlier message can still arrive after it. That names nobody.
+    expect((await sql(`SELECT action FROM audit WHERE target = ? AND seq >= (SELECT MAX(seq) FROM audit WHERE action = 'student.erase') AND action <> 'message.status'`, id))).toEqual([{ action: 'student.erase' }]);
     expect((await manager.post('/audit/verify')).body).toMatchObject({ ok: true });
   });
 

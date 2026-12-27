@@ -4,6 +4,7 @@ import { CLOSE_REASONS, STAGE_LABEL, STAGE_MEANING, type CloseReason } from '../
 import { clockTime, duration, fullDate } from '../../shared/time.ts';
 import { Bones, Button, Empty, Notice, cx } from '../../ui/kit.tsx';
 import { plural, sourceName } from '../../ui/words.ts';
+import { WaitingForYes } from '../Asks.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { BusinessView } from '../lib/types.ts';
 
@@ -25,6 +26,7 @@ export default function Business() {
   return (
     <div className="scroll h-full px-5 py-5 sm:px-8">
       <div className={cx('mx-auto max-w-[1180px] transition-opacity', isPlaceholderData && 'opacity-60')}>
+        <WaitingForYes className="mb-5" />
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div><h1 className="text-xl">{headline}</h1><p className="text-soft">{plural(data.enquiries, 'enquiry', 'enquiries')} since {fullDate(data.since)}{data.rest > 0 && `, as of ${clockTime(data.now)}`}</p></div>
           <div className="flex rounded-md border border-edge bg-white p-0.5" role="group" aria-label="Period">{PERIODS.map((d) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} className={cx('min-h-8 rounded-sm px-3 text-sm', days === d ? 'bg-leaf text-white' : 'text-soft hover:text-ink')}>{d} days</button>)}</div>

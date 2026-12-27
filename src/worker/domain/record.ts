@@ -1,5 +1,5 @@
 import type { Considered } from '../../shared/allocation.ts';
-import { WAIT_TARGET_MINUTES } from '../../shared/domain.ts';
+import { STAGES, WAIT_TARGET_MINUTES } from '../../shared/domain.ts';
 import { MINUTE, istStartOfDay, DAY } from '../../shared/time.ts';
 import type { Ctx, StaffActor } from '../context.ts';
 import { Refusal } from '../kit/refusal.ts';
@@ -186,6 +186,26 @@ export function readStudent(ctx: Ctx, actor: StaffActor, id: string, before: num
     timeline,
     more,
   };
+}
+
+/** One column of the board shows this many. The rest are a click away, in the list. */
+const COLUMN = 30;
+/** Everybody still being helped, by stage. In each column whoever needs somebody first comes first. */
+export function pipelineFor(ctx: Ctx, actor: StaffActor) {
+  const allowed = reach(actor, 'student.list', ctx.now(), OPEN);
+  const before = ctx.db.rowsRead;
+  const rows = ctx.db.all<StudentRow & { step_kind: string | null; step_due: number | null }>(
+    `SELECT s.*, n.kind AS step_kind, n.due_at AS step_due FROM students s LEFT JOIN next_steps n ON n.student_id = s.id AND n.state = 'open' WHERE s.merged_into IS NULL AND ${allowed.sql}`, ...allowed.args);
+  const rest = restAfter(ctx.db.rowsRead - before);
+  const names = staffNames(ctx);
+  const late = (at: number | null) => at ?? Number.MAX_SAFE_INTEGER;
+  rows.sort((a, b) => late(a.waiting_since) - late(b.waiting_since) || late(a.step_due) - late(b.step_due) || b.last_event_at - a.last_event_at);
+  const stages = STAGES.map((stage) => {
+    const here = rows.filter((s) => s.stage === stage);
+    return { stage, count: here.length, students: here.slice(0, COLUMN).map((s) => ({ id: s.id, name: s.name, course: s.course, language: s.language, owner: names.get(s.owner_id ?? '') ?? null, waitingSince: s.waiting_since, step: s.step_kind, due: s.step_due })) };
+  });
+  logList(ctx, actor, 'pipeline', stages.flatMap((c) => c.students.map((s) => s.id)));
+  return { now: ctx.now(), rest, stages };
 }
 
 /** Open students, or everyone a search or a stage finds, closed records of earlier years included. */

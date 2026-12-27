@@ -23,6 +23,7 @@ export function resolveAlert(ctx: Ctx, actor: StaffActor, id: string, note: stri
 }
 
 export interface AuditFilter {
+  /** What somebody did, and what was done about them. */
   person: string;
   action: string;
   decision: string;
@@ -39,9 +40,9 @@ export function auditList(ctx: Ctx, f: AuditFilter) {
   const rows = ctx.db.all<{ seq: number; at: number; actor_kind: string; actor_id: string | null; name: string | null; network: string | null; action: string; target: string | null; target_name: string | null; decision: string; reason: string | null; detail: string }>(
     `SELECT a.seq, a.at, a.actor_kind, a.actor_id, p.name, a.network, a.action, a.target, IFNULL(t.name, d.label) AS target_name, a.decision, a.reason, a.detail
      FROM audit a LEFT JOIN staff p ON p.id = a.actor_id LEFT JOIN staff t ON t.id = a.target LEFT JOIN devices d ON d.id = a.target
-     WHERE a.seq < ? AND a.seq > ? AND (? = '' OR a.actor_id = ?) AND (? = '' OR a.action LIKE ? || '%') AND (? = '' OR a.decision = ?) AND (? = '' OR UPPER(SUBSTR(a.target, -5)) = ? OR INSTR(UPPER(a.detail), ? || '"') > 0)
+     WHERE a.seq < ? AND a.seq > ? AND (? = '' OR a.actor_id = ? OR a.target = ?) AND (? = '' OR a.action LIKE ? || '%') AND (? = '' OR a.decision = ?) AND (? = '' OR UPPER(SUBSTR(a.target, -5)) = ? OR INSTR(UPPER(a.detail), ? || '"') > 0)
      ORDER BY a.seq DESC LIMIT 61`,
-    before, floor, f.person, f.person, f.action, f.action, f.decision, f.decision, f.student, f.student, f.student);
+    before, floor, f.person, f.person, f.person, f.action, f.action, f.decision, f.decision, f.student, f.student, f.student);
   const clean = rows.slice(0, 60).map((r) => {
     const detail = JSON.parse(r.detail) as Record<string, unknown>;
     if (Array.isArray(detail['students'])) detail['students'] = (detail['students'] as string[]).map(studentRef);
@@ -96,11 +97,11 @@ export function accessView(ctx: Ctx) {
     teams: ctx.db.all<{ id: string; name: string }>('SELECT id, name FROM teams ORDER BY name'),
     forms: formList(ctx),
     staff: ctx.db
-      .all<{ id: string; name: string; login: string; role: string; status: string; teamId: string | null; team: string | null; languages: string; capacity: number; started: number; codeUntil: number | null; sessions: number }>(
-        `SELECT p.id, p.name, p.login, p.role, p.status, p.team_id AS teamId, t.name AS team, p.languages, p.capacity, p.password_hash IS NOT NULL AS started, c.expires_at AS codeUntil,
+      .all<{ id: string; name: string; login: string; role: string; status: string; teamId: string | null; team: string | null; languages: string; capacity: number; started: number; codeUntil: number | null; sessions: number; asked: number }>(
+        `SELECT p.id, p.name, p.login, p.role, p.status, p.team_id AS teamId, t.name AS team, p.languages, p.capacity, p.password_hash IS NOT NULL AS started, p.asked IS NOT NULL AS asked, c.expires_at AS codeUntil,
            (SELECT COUNT(*) FROM sessions s WHERE s.staff_id = p.id AND s.ended_at IS NULL AND s.expires_at > ?) AS sessions
          FROM staff p LEFT JOIN teams t ON t.id = p.team_id LEFT JOIN start_codes c ON c.staff_id = p.id ORDER BY p.role, p.name`, ctx.real())
-      .map(({ codeUntil, ...p }) => ({ ...p, languages: JSON.parse(p.languages) as string[], started: p.started === 1, code: codeUntil === null ? null : codeUntil > ctx.real() ? 'waiting' : 'over' })),
+      .map(({ codeUntil, ...p }) => ({ ...p, languages: JSON.parse(p.languages) as string[], started: p.started === 1, asked: p.asked === 1, code: codeUntil === null ? null : codeUntil > ctx.real() ? 'waiting' : 'over' })),
   };
 }
 
@@ -113,7 +114,7 @@ export function approveDevice(ctx: Ctx, actor: StaffActor, id: string, input: { 
   if (!ctx.db.one('SELECT 1 AS y FROM offices WHERE id = ?', input.officeId)) throw badRequest('Choose an office.', 'office');
   if (!input.people.length) throw badRequest('Choose who will use this browser.', 'person');
   ctx.db.run(`UPDATE devices SET status = 'approved', approved_by = ?, approved_at = ?, office_id = ?, asset_tag = ? WHERE id = ?`, actor.id, ctx.now(), input.officeId, input.assetTag, id);
-  for (const p of input.people) if (ctx.db.one(`SELECT 1 AS y FROM staff WHERE id = ? AND status = 'active'`, p)) ctx.db.run('INSERT INTO device_people (device_id, staff_id) VALUES (?, ?) ON CONFLICT DO NOTHING', id, p);
+  for (const p of input.people) if (ctx.db.one(`SELECT 1 AS y FROM staff WHERE id = ? AND status <> 'off'`, p)) ctx.db.run('INSERT INTO device_people (device_id, staff_id) VALUES (?, ?) ON CONFLICT DO NOTHING', id, p);
   ctx.audit(actor, 'browser.approve', 'done', { target: id, detail: { assetTag: input.assetTag, officeId: input.officeId, people: input.people } });
   ctx.touch('devices');
 }
@@ -132,17 +133,6 @@ export function endStaffSessions(ctx: Ctx, actor: StaffActor, staffId: string, w
   endSessions(ctx, { staffId }, 'ended_by_manager');
   ctx.dropSockets((w) => w.kind === 'staff' && w.id === staffId, 'ended_by_manager');
   ctx.audit(actor, 'session.end', 'done', { target: staffId, reason: why });
-  ctx.touch('devices', 'security');
-}
-
-export function setAccount(ctx: Ctx, actor: StaffActor, staffId: string, active: boolean): void {
-  if (staffId === actor.id) throw badRequest('Another approver has to change your own account.', 'self');
-  if (ctx.db.run('UPDATE staff SET status = ? WHERE id = ?', active ? 'active' : 'off', staffId) !== 1) throw badRequest('Choose a person.', 'person');
-  if (!active) {
-    endSessions(ctx, { staffId }, 'account_off');
-    ctx.dropSockets((w) => w.kind === 'staff' && w.id === staffId, 'account_off');
-  }
-  ctx.audit(actor, active ? 'account.on' : 'account.off', 'done', { target: staffId });
   ctx.touch('devices', 'security');
 }
 

@@ -1,4 +1,4 @@
-import { Copy, SignIn } from '@phosphor-icons/react';
+import { Copy, SignIn, UserCheck } from '@phosphor-icons/react';
 import { useState, type FormEvent } from 'react';
 import { LANGUAGES, type Language } from '../../shared/domain.ts';
 import { ROLES, ROLE_LABEL, type Role } from '../../shared/policy.ts';
@@ -6,8 +6,10 @@ import { Button, Choice, Dialog, Field, Notice, Tick, useDo, useToast } from '..
 import { firstName } from '../../ui/words.ts';
 import { useSession } from '../lib/session.tsx';
 import type { AccessView, Colleague, Device, StartCode } from '../lib/types.ts';
+import { openAs } from '../lib/windows.ts';
 
-const SEES: Record<Role, string> = {
+/** What somebody can open once the account is approved. */
+export const SEES: Record<Role, string> = {
   counsellor: 'Their own students',
   lead: 'The students of one team',
   manager: 'Figures and the log, no names',
@@ -23,7 +25,7 @@ export function suggestLogin(name: string, taken: Set<string>): string {
 }
 
 /** One form for a new person and for somebody whose job changed. */
-export function PersonDialog({ view, person, onClose, onAdded, onChanged }: { view: AccessView; person: Colleague | null; onClose: () => void; onAdded: (who: { name: string; login: string; hasBrowser: boolean } & StartCode) => void; onChanged: () => void }) {
+export function PersonDialog({ view, person, onClose, onAdded, onChanged }: { view: AccessView; person: Colleague | null; onClose: () => void; onAdded: (who: { name: string; login: string; hasBrowser: boolean } & StartCode) => void; onChanged: (waiting: boolean) => void }) {
   const { api, me } = useSession();
   const [name, setName] = useState(person?.name ?? '');
   const [typedLogin, setTypedLogin] = useState<string | null>(null);
@@ -45,8 +47,7 @@ export function PersonDialog({ view, person, onClose, onAdded, onChanged }: { vi
     if (!ready) return;
     void run(async () => {
       if (person) {
-        await api.post(`/people/${person.id}/details`, details);
-        return onChanged();
+        return onChanged((await api.post<{ waiting: boolean }>(`/people/${person.id}/details`, details)).waiting);
       }
       onAdded({ name: name.trim(), login, hasBrowser: devices.length > 0, ...(await api.post<StartCode>('/people', { ...details, login, devices })) });
     });
@@ -80,7 +81,8 @@ export function PersonDialog({ view, person, onClose, onAdded, onChanged }: { vi
   );
 }
 
-export function StartCodeDialog({ who, onClose }: { who: { name: string; login: string; hasBrowser: boolean } & StartCode; onClose: () => void }) {
+/** `waiting` changes while this is open, the moment somebody says yes. */
+export function StartCodeDialog({ who, waiting, onClose }: { who: { name: string; login: string; hasBrowser: boolean } & StartCode; waiting: boolean; onClose: () => void }) {
   const { api, me } = useSession();
   const toast = useToast();
   const first = firstName(who.name);
@@ -88,12 +90,13 @@ export function StartCodeDialog({ who, onClose }: { who: { name: string; login: 
     <Dialog title={`Start code for ${who.name}`} onClose={onClose} footer={
       <>
         <Button icon={<Copy size={17} aria-hidden />} onClick={() => void navigator.clipboard.writeText(who.code).then(() => toast('Code copied'), () => toast('Copying was not allowed. Please type the code.', 'stop'))}>Copy the code</Button>
-        {me.demo && who.hasBrowser ? <Button kind="primary" icon={<SignIn size={17} aria-hidden />} onClick={() => void window.open(`/w/${api.workspace}#start=${encodeURIComponent(who.login)}`, '_blank', 'noopener')}>Try it as {first}</Button> : <Button kind="primary" onClick={onClose}>Done</Button>}
+        {me.demo && waiting ? <Button kind="primary" icon={<UserCheck size={17} aria-hidden />} onClick={() => { if (!openAs(api.workspace, 'arjun')) toast('Your browser blocked the window. Allow pop-ups for this address.', 'stop'); }}>Approve it as the manager</Button> : me.demo && who.hasBrowser ? <Button kind="primary" icon={<SignIn size={17} aria-hidden />} onClick={() => void window.open(`/w/${api.workspace}#start=${encodeURIComponent(who.login)}`, '_blank', 'noopener')}>Try it as {first}</Button> : <Button kind="primary" onClick={onClose}>Done</Button>}
       </>
     }>
       <p className="text-center text-3xl font-[600] tracking-[0.1em]">{who.code}</p>
       <p className="text-center">Login: <b>{who.login}</b></p>
       <p className="text-soft">Give both to {first} in person. The code works once, within {who.hours} hours. With it {first} chooses a password that nobody else knows, not even you. It is not shown again.</p>
+      {waiting && <Notice tone="due" title="Waiting for a yes">You prepared the account, and somebody else opens it: a manager, or for a counsellor the team lead. Until then the code is refused.</Notice>}
       {!who.hasBrowser && <Notice>{first} has no approved browser yet. Open this address on their computer, then approve it here and tick {first}.</Notice>}
     </Dialog>
   );
@@ -108,7 +111,7 @@ export function BrowserPeopleDialog({ view, device, onClose, onDone }: { view: A
   return (
     <Dialog title={`Who may use ${device.assetTag ?? device.label}?`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={!people.length} onClick={() => void run(() => api.post(`/devices/${device.id}/people`, { people })).then((ok) => ok && onDone())}>Save</Button></>}>
       {error && <Notice tone="stop">{error.message}</Notice>}
-      <fieldset><legend className="sr-only">People</legend><div className="grid gap-2 sm:grid-cols-2">{view.staff.filter((p) => p.status === 'active' || people.includes(p.id)).map((p) => <Tick key={p.id} checked={people.includes(p.id)} onChange={(on) => setPeople(on ? [...people, p.id] : people.filter((x) => x !== p.id))}>{p.name}</Tick>)}</div></fieldset>
+      <fieldset><legend className="sr-only">People</legend><div className="grid gap-2 sm:grid-cols-2">{view.staff.filter((p) => p.status !== 'off' || people.includes(p.id)).map((p) => <Tick key={p.id} checked={people.includes(p.id)} onChange={(on) => setPeople(on ? [...people, p.id] : people.filter((x) => x !== p.id))}>{p.name}</Tick>)}</div></fieldset>
       {leaving.length > 0 && <Notice tone="due">{leaving.length === 1 ? `${leaving[0]!.name} is` : `${leaving.length} people are`} signed out of this browser at once.</Notice>}
     </Dialog>
   );

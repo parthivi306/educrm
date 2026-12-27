@@ -7,6 +7,7 @@ import { clockTime, dayAndTimeIn, duration } from '../../shared/time.ts';
 import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Empty, Field, Menu, Monogram, Notice, cx, useDo, useToast } from '../../ui/kit.tsx';
 import { courseName, firstName, plural } from '../../ui/words.ts';
+import { WaitingForYes } from '../Asks.tsx';
 import { useSession } from '../lib/session.tsx';
 import type { StuckStudent, TeamPerson, TeamView, Trouble } from '../lib/types.ts';
 import { Record } from '../record/Record.tsx';
@@ -22,7 +23,7 @@ function trouble(s: StuckStudent, now: number): string {
   const who = s.owner ? firstName(s.owner) : 'someone';
   if (s.trouble === 'unassigned') return `${s.why ?? 'Nobody has this student'}. Waiting ${duration(now - s.since)}`;
   if (s.trouble === 'waiting') return `Waiting ${duration(s.wait)} for ${who} to reply`;
-  if (s.trouble === 'left') return `${who} no longer has an account. ${s.wait ? `Waiting ${duration(s.wait)} for a reply` : 'Nobody can answer them'}`;
+  if (s.trouble === 'left') return `${who}'s access is stopped. ${s.wait ? `Waiting ${duration(s.wait)} for a reply` : 'Nobody can answer them'}`;
   if (s.trouble === 'missed') return `No answer ${s.missed} times. ${s.due ? `${who}'s next try ${s.due < now ? 'was due' : 'is'} ${dayAndTimeIn(s.due, now)}` : 'No next try is set'}`;
   if (s.trouble === 'overdue') return `${who}'s follow-up was due ${s.due ? dayAndTimeIn(s.due, now) : 'earlier'}`;
   return `A scheduled message waits for ${who} to review`;
@@ -56,10 +57,11 @@ export default function Team({ id }: { id?: string }) {
         <section aria-labelledby="stuck">
           <h1 id="stuck" className="text-xl">{data.stuck.length ? `${plural(data.stuck.length, 'student')} ${data.stuck.length === 1 ? 'needs' : 'need'} you` : 'Nobody is stuck'}</h1>
           <p className="text-soft">{data.team} team, {plural(data.open, 'open student')}. The most urgent come first.{data.rest > 0 && ` As of ${clockTime(data.now)}.`}</p>
+          <WaitingForYes className="mt-4" />
           {data.reviews.length > 0 && <div className="mt-4 max-w-md">{data.reviews.map((r) => <ReviewRow key={r.id} review={r} onAnswered={(student, helps) => helps && go(`${base}/team/${student}`)} />)}</div>}
           {[...orphans].map(([from, theirs]) => (
             <div key={from} className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-due-line bg-due-tint px-4 py-3">
-              <p className="min-w-0 flex-1 basis-60"><b>{theirs[0]!.owner} has left, with {plural(theirs.length, 'student')}.</b> <span className="text-ink/85">Share them out by language and free places, or move them one by one.</span></p>
+              <p className="min-w-0 flex-1 basis-60"><b>{theirs[0]!.owner} can't sign in any more, and has {plural(theirs.length, 'student')}.</b> <span className="text-ink/85">Share them out by language and free places, or move them one by one.</span></p>
               <Button kind="primary" busy={sharing.busy} onClick={() => shareOut(from)}>Share them out</Button>
               {sharing.error && <p className="basis-full text-sm text-stop" role="alert">{sharing.error.message}</p>}
             </div>
@@ -81,7 +83,7 @@ export default function Team({ id }: { id?: string }) {
           )}
         </section>
         <section aria-labelledby="people">
-          <h2 id="people" className="text-lg">People</h2>
+          <h2 id="people" className="text-lg">On the floor</h2>
           <p className="text-soft">{plural(free, 'free place')} on shift now</p>
           <ul className="mt-4 space-y-2.5">{data.people.map((p) => <Person key={p.id} p={p} now={now} onAway={() => setAway(p)} />)}</ul>
           <p className="mt-4 text-sm text-soft">New students go to someone on shift who speaks their language and has the most room. The reason is written on each timeline.</p>
@@ -104,7 +106,7 @@ function Person({ p, now, onAway }: { p: TeamPerson; now: number; onAway: () => 
   return (
     <li className={cx('rounded-md border px-3.5 py-3', here ? 'border-line bg-white' : 'border-dashed border-edge')}>
       <div className="flex items-center gap-3">
-        <Monogram name={p.name} className={here ? '' : 'opacity-50'} />
+        <Monogram name={p.name} off={!here} />
         <div className="min-w-0 flex-1">
           <b>{p.name}</b>
           <div className="text-sm text-soft">{here ? p.languages.map((l) => LANGUAGES[l]).join(', ') : p.awayUntil ? `Away until ${dayAndTimeIn(p.awayUntil, now)}` : 'Off shift'}</div>

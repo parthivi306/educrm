@@ -153,13 +153,13 @@ test('a line that switches to its second address closes the screen, and one clic
   await test.step('in the middle of work', async () => {
     await from('2001:db8:1:2::7');
     // A refresh in the background may be refused first. Then the screen is closed before the click.
-    await priya.getByRole('link', { name: 'Students' }).click({ timeout: 2_000 }).catch(() => undefined);
+    await priya.getByRole('link', { name: 'Pipeline' }).click({ timeout: 2_000 }).catch(() => undefined);
     await expect(priya.getByRole('heading', { name: 'Not an office network' })).toBeVisible();
     await expect(priya.getByText(/2001:db8:1:2:•/)).toBeVisible();
     await expect(priya.locator('body')).not.toContainText('Aarav');
     await priya.getByRole('button', { name: 'Approve this connection too' }).click();
     // Back where they were, without signing in again.
-    await expect(priya.getByRole('heading', { level: 1, name: /Students|Aarav Sharma/ })).toBeVisible();
+    await expect(priya.getByRole('heading', { level: 1, name: /Pipeline|Aarav Sharma/ })).toBeVisible();
     await from();
     await priya.getByRole('link', { name: 'Today' }).click();
     await openStudent(priya, 'Aarav Sharma');
