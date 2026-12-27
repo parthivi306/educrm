@@ -1,5 +1,5 @@
-// Drives the deployed site in a real browser. Four tests, because each opens a test workspace
-// and one connection may open only 20 a day.
+// Drives the deployed site in a real browser. Five tests, and each opens a test workspace of its own.
+// One connection may open 20 a day, and everybody together 40.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
