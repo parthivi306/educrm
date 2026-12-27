@@ -18,8 +18,8 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
 
   const release = useCallback(() => { media.current?.stop(); media.current = null; answering.current = null; setStreams(null); setSince(null); setMuted(false); }, []);
   const id = call?.id ?? null;
-  // The counsellor hung up, or the call ran out of time.
-  useEffect(() => { if (!id) { release(); setProblem(null); } }, [id, release]);
+  // The counsellor hung up, or the call ran out of time. On a slow line the next call may be here before this page has heard of it.
+  useEffect(() => { if (answering.current !== id) { release(); setProblem(null); } }, [id, release]);
   useEffect(() => release, [release]);
   useEffect(() => { if (call?.state === 'connected') setSince((s) => s ?? Date.now()); }, [call?.state]);
 
@@ -27,22 +27,24 @@ export function CallSheet({ api, session, t, refresh }: RoomProps) {
   const answer = async () => {
     if (!call?.offer || answering.current) return;
     answering.current = call.id;
+    const over = () => answering.current !== call.id;
     setProblem(null);
     try {
       const plan = await api.post<IcePlan>('/calls/ice');
       const opened = await openMedia(plan, call.kind === 'video', 'answer', (state) => {
+        if (over()) return;
         if (state === 'failed') end(true);
-        if (state === 'connected') void mediaFlows(opened.peer).then((flows) => (flows ? api.post(`/calls/${call.id}/connected`).then(refresh) : end(true))).catch(() => undefined);
+        if (state === 'connected') void mediaFlows(opened.peer).then((flows) => (over() ? undefined : flows ? api.post(`/calls/${call.id}/connected`).then(refresh) : end(true))).catch(() => undefined);
       });
       // The call may have ended while the browser was still asking for the microphone.
-      if (answering.current !== call.id) return opened.stop();
+      if (over()) return opened.stop();
       media.current = opened;
       setStreams({ local: opened.local, remote: opened.remote });
       await opened.peer.setRemoteDescription({ type: 'offer', sdp: call.offer });
       await api.post(`/calls/${call.id}/answer`, { sdp: await describe(opened.peer, 'answer') });
       await refresh();
     } catch (e) {
-      if (answering.current !== call.id) return;
+      if (over()) return;
       release();
       setProblem(t(micProblem(e) ?? 'trouble'));
     }

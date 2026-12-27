@@ -113,7 +113,7 @@ export function Room({ workspace, gid }: { workspace: string; gid: string }) {
         </div>
         <LanguageSwitch language={spoken} onChange={setLanguage} />
       </header>
-      {session.phoneCall && <PhoneRinging {...props} />}
+      {session.phoneCall && <PhoneRinging key={session.phoneCall.id} {...props} />}
       <main className="min-h-0 flex-1">{tab === 'chat' ? <Chat {...props} now={now} onChoices={() => setTab('choices')} /> : tab === 'choices' ? <Choices {...props} now={now} finish={finish} /> : <SamplePhone {...props} now={now} />}</main>
       <nav className="grid border-t border-line bg-white pb-[env(safe-area-inset-bottom)]" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }} aria-label="Pages">
         {tabs.map(([id, TabIcon, label, dot]) => (

@@ -128,7 +128,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           if (state === 'failed') void end(true);
           if (state === 'connected' && media.current && live.current?.id) {
             const id = live.current.id;
-            void mediaFlows(media.current.peer).then((flows) => (flows ? api.post(`/calls/${id}/connected`).then(check) : end(true))).catch(() => undefined);
+            void mediaFlows(media.current.peer).then((flows) => (live.current?.id !== id ? undefined : flows ? api.post(`/calls/${id}/connected`).then(check) : end(true))).catch(() => undefined);
           }
         });
         // The browser may still have been asking for the microphone when they pressed Cancel.

@@ -170,6 +170,25 @@ test('phone, voice and video calls land on the timeline @live', async ({ browser
     await card.getByRole('button', { name: 'Close' }).click();
   });
 
+  await test.step('a new call rings on a phone that has not heard yet that the last one ended', async () => {
+    await dial(/Voice call in the browser/);
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect(card.getByText(/^0:0\d$/)).toBeVisible();
+    const held: Array<() => void> = [];
+    await aarav.route('**/api/student/session', (route) => new Promise<void>((done) => held.push(() => { void route.continue(); done(); })));
+    await card.getByRole('button', { name: 'End call' }).click();
+    await card.getByRole('button', { name: 'Close' }).click();
+    await dial(/Voice call in the browser/);
+    await expect(card.getByText(/^Ringing/)).toBeVisible();
+    // His line is back, and goes from one call straight to the next.
+    for (const go of held) go();
+    await aarav.unroute('**/api/student/session');
+    await aarav.getByRole('button', { name: 'उठाएँ' }).click();
+    await expect(card.getByText(/^0:0\d$/)).toBeVisible();
+    await card.getByRole('button', { name: 'End call' }).click();
+    await card.getByRole('button', { name: 'Close' }).click();
+  });
+
   await test.step('Cancel while the browser still asks for the microphone: nothing rings and nothing stays open', async () => {
     let allow = await hesitate(priya);
     await dial(/Voice call in the browser/);
