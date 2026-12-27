@@ -60,9 +60,9 @@
 <circle cx="412" cy="558" r="14" fill="#f2b33d"/>
 <text x="412" y="564" font-size="16" font-weight="700" fill="#10271d" text-anchor="middle">3</text>
 <text x="438" y="564" font-size="18.5" font-weight="650" fill="#ffffff">One gateway for every channel</text>
-<text x="438" y="588" font-size="15.5" font-weight="400" fill="#c9dcd1">Consent, hours and ownership are checked again</text>
-<text x="438" y="608" font-size="15.5" font-weight="400" fill="#c9dcd1">at the moment of sending. Only here, and only</text>
-<text x="438" y="628" font-size="15.5" font-weight="400" fill="#c9dcd1">then, is a contact decrypted.</text>
+<text x="438" y="588" font-size="15.5" font-weight="400" fill="#c9dcd1">Consent, ownership and the contact are checked</text>
+<text x="438" y="608" font-size="15.5" font-weight="400" fill="#c9dcd1">again at the moment of sending. Only here, and</text>
+<text x="438" y="628" font-size="15.5" font-weight="400" fill="#c9dcd1">only then, is a contact decrypted.</text>
 <rect x="384" y="656" width="222" height="82" rx="12" fill="#ffffff" stroke="#c8cfc2" stroke-width="1.5"/>
 <text x="400" y="687" font-size="16.5" font-weight="650" fill="#16211b">Student timeline</text>
 <text x="400" y="708" font-size="14.5" font-weight="400" fill="#4d5d54">every channel, one line</text>

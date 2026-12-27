@@ -6,18 +6,18 @@ Built for TAWG Creatology's problem in the NOVA '26 AI Hackathon, IIM Bangalore.
 
 ![A counsellor's screen: today's students on the left, one student's timeline in the middle, next step and applications on the right](docs/images/record.jpg)
 
-[Security note](docs/SECURITY.md) · [Cost per seat](docs/COST.md) · [Architecture](#architecture) · [Why these technologies](#why-these-technologies)
+[Security note](docs/SECURITY.md) ([PDF](docs/security-note.pdf)) · [Cost per seat](docs/COST.md) ([Excel](docs/cost-per-user.xlsx)) · [Architecture](#architecture) · [Why these technologies](#why-these-technologies)
 
 ## Run it
 
-You need Node 22 or newer, and Chrome or Edge. No account, key or database to install.
+You need Node 22 or newer, and Chrome, Edge or Firefox. No account, key or database to install.
 
 ```
 npm install
 npm start
 ```
 
-Open http://localhost:8787 and press **Open a test workspace**. You get an office of your own with made-up people. It deletes itself after 24 hours.
+Open http://localhost:8787 and press **Open a test workspace**. You get an office of your own with made-up people. It deletes itself after 24 hours. If port 8787 is taken, the app uses the next free one and prints the address.
 
 ## See it in five minutes
 
@@ -37,9 +37,22 @@ Every role has its own list under **Guide** in the app. The shortest tour:
 | Only office devices on the office network | Each browser signs every request with a key that can't be copied out, and must be on an approved network. IT approves browsers under Access. |
 | Contacts masked, export blocked, every view logged | No role can see a number or export a list. Security shows every view, in a log that can't be changed unnoticed. |
 | One CRM for calls, WhatsApp, SMS, email, chat, video and walk-ins | One timeline per student, and one gateway for everything that goes out or comes in. |
-| Lead capture and allocation | Web form, front-desk form, and first messages from unknown numbers. Each lead is offered to one counsellor by language, course and room, and moves on after five minutes. |
+| Lead capture and allocation | Our enquiry form, the form already on the office's own website, a front-desk form, and first messages from unknown numbers. Each lead is offered to one counsellor by language, course and room, and moves on after five minutes. |
 | Counselling pipeline | New, Contacted, Counselled, Applying, Enrolled. A stage changes only on evidence, such as a real reply. |
 | Role-based views | Counsellors see their own students, leads their team, managers only counts and references, IT only browsers and accounts. |
+
+## Run it as a real office
+
+```
+npm run office                 # on this computer
+npm run deploy -- --office     # online, separate from the test site
+```
+
+An office starts with an empty database and a setup code that works once. Whoever uses it becomes the first IT approver and adds the others. IT never learns a password: each person chooses their own with a start code.
+
+- **Nothing is simulated in an office.** A channel without a provider account is off, so "Delivered" always means delivered.
+- **The office's own website form can feed it.** IT creates a key under Access, Website forms. That key can add an enquiry and read nothing.
+- **Somebody leaves:** IT switches the account off, and the team lead shares out all their students in one step.
 
 ## What is real and what is simulated
 
@@ -54,6 +67,8 @@ The app labels every message and call with the same words.
 | WhatsApp and SMS | Simulated | Real through a Twilio test account, to numbers you list |
 | Phone calls | Simulated | Simulated. A business phone line in India needs a paid provider. |
 
+The connections in the last column follow the providers' documentation and are tested against stand-ins. They haven't run with live accounts yet.
+
 Simulated messages leave through the same gateway and come back through the same signed callback as real ones. Suggestions such as "call tomorrow at 5" come from fixed rules, not from an AI model, and the screen says so.
 
 ## Architecture
@@ -61,7 +76,7 @@ Simulated messages leave through the same gateway and come back through the same
 ![Architecture: staff browsers and student phones reach two web addresses; behind them each office has one database with a gate, a permission check and one gateway to seven channels](docs/architecture.svg)
 
 - **The check, the data and the log entry are one transaction.** Nothing can change between "may this person see it" and the answer, and nothing is shown without a log entry.
-- **The gateway decides at the moment of sending.** Consent, ownership and the office's hours are checked again then, not only when somebody pressed Send.
+- **The gateway decides at the moment of sending.** Consent, ownership and the contact itself are checked again then, not only when somebody pressed Send.
 - **One office, one database.** Two offices can't see each other's data, because there is no query that could reach it.
 - **Students have a separate web address.** That deployment has no staff routes at all.
 
@@ -83,6 +98,7 @@ Simulated messages leave through the same gateway and come back through the same
 ```
 npm test             # rules and server, inside the same runtime as production
 npm run test:e2e     # real Chrome: calls, consent, approvals, keyboard, accessibility
+npm run test:firefox # the same journeys in Firefox
 npm run typecheck
 ```
 
@@ -108,7 +124,7 @@ src/worker     server: access (the gate), domain (the work), gateway (all channe
 src/staff      staff app
 src/student    student page, enquiry form, front-desk form
 src/ui         design system
-tests          unit, api (Workers runtime) and e2e (Chrome)
+tests          unit, api and office (Workers runtime), e2e (Chrome and Firefox)
 scripts        setup, deploy, live check
 ```
 
@@ -119,6 +135,7 @@ The sample data is in [src/worker/seed.ts](src/worker/seed.ts). All people, univ
 - Real phone calls. The gateway has a place for a provider, but none is connected.
 - WhatsApp from a business's own number. That needs Meta's approval of the business.
 - Call recording, and importing leads from a file.
+- A restore button. Cloudflare can take an office's database back to any minute of the last 30 days, but for now only a developer can do it.
 - A guarantee that data is stored in India. The [security note](docs/SECURITY.md) lists this and the other limits.
 
 Fonts: Anek Latin and Anek Devanagari (SIL Open Font License). Icons: Phosphor (MIT).

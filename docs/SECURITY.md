@@ -7,10 +7,12 @@ Every staff request passes the same gate. The data and its log entry are one tra
 | Someone… | What happens |
 |---|---|
 | has the right password, on another phone or laptop | Nothing opens, because that browser has no approved key. The manager and IT get an alert. |
-| steals a session cookie | Refused. Each request must also be signed with the browser's own key, which the browser never hands out. |
+| steals a session cookie | Refused. Each request must be signed with the browser's own key, which it never hands out. |
 | copies a request, or changes one | Refused. A signature covers the session, address, content and time, and works once. |
 | takes an approved laptop home | Refused on the next request. That connection isn't an approved office network. |
 | leaves the company, or loses a laptop | IT switches off the account or the browser. Open screens clear at once. |
+| gets an account they shouldn't have | The manager gets an alert for every new account. IT never learns a password and can't open a student's record. |
+| steals the key of the website's enquiry form | That key can only add an enquiry. It reads nothing, and IT can switch it off. |
 | opens another counsellor's student | Refused, logged, and reported to the manager. |
 | wants a phone number or an email address | No role can see one. Screens show it masked, and a number typed into a message or a note is refused. |
 | wants the whole list | Nobody can export. Trying raises an alert, and after 40 records in 5 minutes the next one is refused. |
@@ -28,5 +30,6 @@ Every staff request passes the same gate. The data and its log entry are one tra
 - It doesn't catch a number spelled out in words or split over several messages.
 - The key can't be exported, but it doesn't prove which computer it is on. Somebody in full control of an approved computer, inside the office, can use that browser.
 - "Office network" means the office's public internet address. If the provider shares that address with other customers, this one check is weaker. The browser key still holds.
+- Whoever controls the company's Cloudflare account controls the program and its keys. That account needs two-step sign-in and very few owners.
 - Names and messages are encrypted by Cloudflare, not with our own key, and we can't promise that they are stored in India.
 - A test workspace approves its first browser by itself, so that reviewers can get in. An office workspace has no such route.
