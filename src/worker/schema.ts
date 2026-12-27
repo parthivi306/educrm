@@ -1,5 +1,5 @@
 /** One database per workspace, so no query needs a tenant filter that someone could forget. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Messages the server stopped. An index can only be used if the query repeats its condition word for word. */
 export const STOPPED = `state IN ('blocked','unknown','failed')`;
@@ -42,6 +42,10 @@ CREATE TABLE signins (
 CREATE TABLE signin_codes (
   id TEXT PRIMARY KEY, verifier TEXT NOT NULL, staff_id TEXT NOT NULL, issued_by TEXT NOT NULL,
   expires_at INTEGER NOT NULL, failures INTEGER NOT NULL DEFAULT 0, used_at INTEGER
+) WITHOUT ROWID;
+-- Lets a new person choose a password that nobody else knows. At most one per person.
+CREATE TABLE start_codes (
+  staff_id TEXT PRIMARY KEY, verifier TEXT NOT NULL, issued_by TEXT NOT NULL, expires_at INTEGER NOT NULL
 ) WITHOUT ROWID;
 CREATE TABLE sessions (
   sid TEXT PRIMARY KEY, verifier TEXT NOT NULL, staff_id TEXT NOT NULL, device_id TEXT NOT NULL, method TEXT NOT NULL,

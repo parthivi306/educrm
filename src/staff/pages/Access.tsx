@@ -1,4 +1,4 @@
-import { Browser, DotsThree, Plus, WifiHigh } from '@phosphor-icons/react';
+import { Browser, DotsThree, Plus, UserPlus, WifiHigh } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ROLE_LABEL } from '../../shared/policy.ts';
@@ -7,8 +7,13 @@ import { useOfficeNow } from '../../ui/clock.ts';
 import { Bones, Button, Dialog, Field, Menu, Monogram, Notice, Tag, Tick, useDo, useToast } from '../../ui/kit.tsx';
 import { firstName, listed, plural } from '../../ui/words.ts';
 import { useSession } from '../lib/session.tsx';
-import type { AccessView, Device } from '../lib/types.ts';
+import type { AccessView, Colleague, Device, StartCode } from '../lib/types.ts';
 import { WhyDialog } from './Security.tsx';
+import { BrowserPeopleDialog, PersonDialog, StartCodeDialog } from './people.tsx';
+
+/** What IT wants to know about somebody at a glance. */
+const standing = (p: Colleague) =>
+  p.status !== 'active' ? 'account off' : !p.started ? (p.code === 'waiting' ? 'has not signed in yet' : 'start code ran out') : p.sessions ? `signed in on ${plural(p.sessions, 'tab')}` : null;
 
 type Asking = { title: string; text: string; path: string; action: string } | null;
 
@@ -23,6 +28,9 @@ export default function Access() {
   const [asking, setAsking] = useState<Asking>(null);
   const [adding, setAdding] = useState(false);
   const [code, setCode] = useState<{ name: string; code: string } | null>(null);
+  const [person, setPerson] = useState<Colleague | 'new' | null>(null);
+  const [start, setStart] = useState<({ name: string; login: string; hasBrowser: boolean } & StartCode) | null>(null);
+  const [sharing, setSharing] = useState<Device | null>(null);
   const act = useDo();
   if (error && !data) return <div className="p-8"><Notice tone="stop" action={<Button size="sm" onClick={() => void refetch()}>Try again</Button>}>{error.message}</Notice></div>;
   if (!data) return <Bones rows={7} className="p-8" />;
@@ -57,6 +65,7 @@ export default function Access() {
                 <div className="min-w-0 flex-1 basis-56"><b>{d.label}</b>{d.assetTag && <span className="text-soft">, tag {d.assetTag}</span>}<div className="truncate text-sm text-soft" title={d.people.map((p) => p.name).join(', ')}>{office(d.officeId)}{d.people.length ? `. Used by ${d.people.length > 3 ? plural(d.people.length, 'person', 'people') : listed(d.people.map((p) => firstName(p.name)))}` : ''}</div></div>
                 <Tag tone={d.status === 'approved' ? 'good' : 'stop'}>{d.status === 'approved' ? 'Approved' : 'Removed'}</Tag>
                 <span className="w-44 text-right text-sm text-soft max-md:hidden">{d.status === 'revoked' && d.revokedAt ? `Removed ${dayAndTimeIn(d.revokedAt, now)}` : d.approver ? `Approved by ${firstName(d.approver)}` : ''}</span>
+                {d.status === 'approved' && <Button size="sm" onClick={() => setSharing(d)}>Change people</Button>}
                 {d.status === 'approved' && <Button size="sm" onClick={() => setAsking({ title: `Remove ${d.label}?`, text: 'Everyone using it is signed out at once and their screens are cleared. It can only return as a new request.', path: `/devices/${d.id}/revoke`, action: 'Remove browser' })}>Remove</Button>}
               </li>
             ))}
@@ -75,16 +84,18 @@ export default function Access() {
         </section>
 
         <section aria-labelledby="staff">
-          <h2 id="staff" className="text-lg">People</h2>
+          <div className="flex items-end justify-between gap-3"><div><h2 id="staff" className="text-lg">People</h2><p className="text-sm text-soft">You never see or choose anyone's password.</p></div><Button size="sm" icon={<UserPlus size={16} aria-hidden />} onClick={() => setPerson('new')}>Add a person</Button></div>
           <ul className="mt-3 grid gap-x-8 border-t border-line md:grid-cols-2">
             {data.staff.map((p) => (
               <li key={p.id} className="flex items-center gap-3 border-b border-line py-2.5">
                 <Monogram name={p.name} className={p.status === 'active' ? '' : 'opacity-40'} />
-                <div className="min-w-0 flex-1"><b>{p.name}</b><div className="text-sm text-soft">{ROLE_LABEL[p.role]}{p.status !== 'active' ? ', account off' : p.sessions ? `, signed in on ${plural(p.sessions, 'tab')}` : ''}</div></div>
+                <div className="min-w-0 flex-1"><b>{p.name}</b><div className="text-sm text-soft">{[ROLE_LABEL[p.role], p.team, standing(p)].filter(Boolean).join(', ')}</div></div>
                 {p.id === me.id ? <span className="text-sm text-soft">You</span> : (
                   <Menu label={`Access for ${p.name}`} className="inline-flex size-9 items-center justify-center rounded-md text-soft hover:bg-well" trigger={<DotsThree size={20} weight="bold" aria-hidden />}
                     items={[
-                      { label: 'Issue a one-time code', note: 'For someone without a passkey. Works once, 10 minutes', disabled: p.status !== 'active', onPick: () => void act.run(async () => setCode({ name: p.name, code: (await api.post<{ code: string }>(`/people/${p.id}/signin-code`)).code })) },
+                      { label: 'Change details', note: 'Role, team, languages, places', onPick: () => setPerson(p) },
+                      { label: p.started ? 'Give a new start code' : 'Give another start code', note: p.started ? 'Forgot the password, or lost the passkey' : 'The earlier one stops working', disabled: p.status !== 'active', onPick: () => void act.run(async () => setStart({ name: p.name, login: p.login, hasBrowser: data.devices.some((d) => d.status === 'approved' && d.people.some((x) => x.id === p.id)), ...(await api.post<StartCode>(`/people/${p.id}/start-code`)) })).then(refresh) },
+                      { label: 'Issue a one-time code', note: 'Second step without a passkey. 10 minutes', disabled: p.status !== 'active' || !p.started, onPick: () => void act.run(async () => setCode({ name: p.name, code: (await api.post<{ code: string }>(`/people/${p.id}/signin-code`)).code })) },
                       { label: 'Sign out everywhere', disabled: !p.sessions, onPick: () => setAsking({ title: `Sign ${p.name} out everywhere?`, text: 'Their screens are cleared at once.', path: `/people/${p.id}/end-sessions`, action: 'Sign out' }) },
                       null,
                       p.status === 'active' ? { label: 'Switch the account off', danger: true, onPick: () => post(`/people/${p.id}/account`, { active: false }, `${p.name} can no longer sign in`) } : { label: 'Switch the account on', onPick: () => post(`/people/${p.id}/account`, { active: true }, `${p.name} can sign in again`) },
@@ -97,6 +108,9 @@ export default function Access() {
       </div>
       {approving && <ApproveDialog device={approving} view={data} onClose={() => setApproving(null)} onDone={() => { refresh(); toast(`${approving.label} is registered`); setApproving(null); }} />}
       {asking && <WhyDialog {...asking} field="why" danger onClose={() => setAsking(null)} />}
+      {person && <PersonDialog view={data} person={person === 'new' ? null : person} onClose={() => setPerson(null)} onAdded={(who) => { refresh(); setPerson(null); setStart(who); }} onChanged={() => { refresh(); setPerson(null); toast('Saved'); }} />}
+      {start && <StartCodeDialog who={start} onClose={() => setStart(null)} />}
+      {sharing && <BrowserPeopleDialog view={data} device={sharing} onClose={() => setSharing(null)} onDone={() => { refresh(); setSharing(null); toast('Saved'); }} />}
       {adding && <NetworkDialog view={data} onClose={() => setAdding(false)} onDone={() => { refresh(); setAdding(false); toast('Network approved'); }} />}
       {code && <Dialog title={`One-time code for ${code.name}`} onClose={() => setCode(null)}><p className="text-center text-3xl font-[600] tracking-[0.16em]">{code.code.slice(0, 3)} {code.code.slice(3)}</p><p className="text-soft">Say it in person or on an internal line. It works once, within 10 minutes, and only with {firstName(code.name)}'s password on a registered browser.</p></Dialog>}
     </div>

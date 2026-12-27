@@ -3,7 +3,7 @@ import { OFFICE_HOURS, isOpen } from '../../shared/time.ts';
 import { browserGate, type BrowserRow } from '../access/gate.ts';
 import { maskIp, matchNetwork, rangeFor } from '../access/network.ts';
 import type { Incoming } from '../access/proof.ts';
-import { finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
+import { choosePassword, finishPasskey, finishWithCode, issueSignInCode, passkeyOptions, registerBrowser, startSignIn } from '../access/signin.ts';
 import { SYSTEM, type Ctx } from '../context.ts';
 import { callById, setAnswer } from '../gateway/calls.ts';
 import { handleCallback, invite } from '../gateway/gateway.ts';
@@ -40,7 +40,7 @@ route('GET', '/open/info', false, null, (ctx) => ({
     demo: ctx.isDemo, now: ctx.now(), clockOffset: ctx.clockOffset, open: isOpen(ctx.now()), hours: OFFICE_HOURS, studentOrigin: ctx.env.STUDENT_ORIGIN,
     // Printed on purpose. In a test workspace the password is public, and still opens nothing by itself.
     ...(ctx.isDemo
-      ? { password: ctx.meta('demo_password'), expiresAt: Number(ctx.meta('expires_at')), people: ctx.db.all('SELECT p.id, p.name, p.login, p.role, t.name AS team FROM staff p LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.position') }
+      ? { password: ctx.meta('demo_password'), expiresAt: Number(ctx.meta('expires_at')), people: ctx.db.all<{ id: string; name: string; login: string; role: string; team: string | null; own: number }>('SELECT p.id, p.name, p.login, p.role, t.name AS team, IFNULL(p.password_hash, 0) <> ? AS own FROM staff p LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.position', ctx.meta('demo_hash')).map((p) => ({ ...p, own: p.own === 1 })) }
       : {}),
   },
 }));
@@ -52,6 +52,7 @@ route('POST', '/open/browser', false, z.object({ jwk, label: z.string().trim().m
 });
 route('GET', '/open/browser', false, null, async (ctx, incoming) => ({ body: browserState(ctx, incoming, await browserGate(ctx, incoming)) }));
 route('POST', '/open/signin', false, z.object({ login: z.string().trim().max(80), password: z.string().max(200) }), async (ctx, incoming, body) => ({ body: await startSignIn(ctx, incoming, await browserGate(ctx, incoming), body) }));
+route('POST', '/open/start', false, z.object({ login: z.string().trim().max(80), code: z.string().max(20), password: z.string().max(200) }), async (ctx, incoming, body) => ({ body: await choosePassword(ctx, incoming, await browserGate(ctx, incoming), body) }));
 route('POST', '/open/signin/options', false, z.object({ ticket: z.string().max(40) }), async (ctx, incoming, body) => ({ body: await passkeyOptions(ctx, incoming, await browserGate(ctx, incoming), body.ticket) }));
 route('POST', '/open/signin/passkey', false, z.object({ ticket: z.string().max(40), response: z.unknown() }), async (ctx, incoming, body) => finishPasskey(ctx, incoming, await browserGate(ctx, incoming), body as { ticket: string; response: unknown }));
 route('POST', '/open/signin/code', false, z.object({ ticket: z.string().max(40), code: z.string().max(12) }), async (ctx, incoming, body) => finishWithCode(ctx, incoming, await browserGate(ctx, incoming), { ...body, code: body.code.replace(/\s/g, '') }));
@@ -89,7 +90,9 @@ async function reviewer(ctx: Ctx, incoming: Incoming): Promise<BrowserRow> {
 }
 route('POST', '/demo/code', true, z.object({ staffId: z.string().max(40) }), async (ctx, incoming, body) => {
   await reviewer(ctx, incoming);
-  return { body: { code: ctx.commit(() => issueSignInCode(ctx, null, body.staffId)) } };
+  // A person added here signs in with a login that is not their id.
+  const p = ctx.db.one<{ id: string }>('SELECT id FROM staff WHERE id = ?1 OR login = ?1', body.staffId.toLowerCase());
+  return { body: { code: ctx.commit(() => issueSignInCode(ctx, null, p?.id ?? '')) } };
 });
 /** Opens a sample student's private page. The link works once, like the one a student receives. */
 route('POST', '/demo/student', true, z.object({ studentId: z.string().max(40).nullable().default(null) }), async (ctx, incoming, body) => {

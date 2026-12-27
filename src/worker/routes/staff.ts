@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { APPLICATION_STAGES, BUDGETS, CLOSE_REASONS, COURSES, EVIDENCE, LANGUAGES, SHARE_FIELDS, STEP_KINDS, TEMPLATES } from '../../shared/domain.ts';
-import type { Action } from '../../shared/policy.ts';
+import { ROLE_LABEL, type Action } from '../../shared/policy.ts';
 import { MINUTE } from '../../shared/time.ts';
 import { endSessions, idleLimit } from '../access/gate.ts';
 import type { Incoming } from '../access/proof.ts';
@@ -10,6 +10,7 @@ import { acceptOffer, teamForCourse } from '../domain/allocate.ts';
 import { addApplication, askToShare, moveApplication, shareApplication } from '../domain/applications.ts';
 import { businessView } from '../domain/business.ts';
 import { resolveSameNumber } from '../domain/join.ts';
+import { addPerson, changePerson, newStartCode, setBrowserPeople } from '../domain/people.ts';
 import { addStep, cleanText, closeStudent, ensureAccepted, reopenStudent, saveDetails, saveOutcome, settleStep, settleSuggestion } from '../domain/pipeline.ts';
 import { listStudents, programmesFor, readStudent, todayFor } from '../domain/record.ts';
 import { accessView, actionEvidence, addNetwork, alertList, approveDevice, auditList, endStaffSessions, recentStops, removeNetwork, resolveAlert, revokeDevice, setAccount, verifyLog } from '../domain/security.ts';
@@ -289,6 +290,17 @@ post('/people/:id/account', 'person.access', z.object({ active: z.boolean() }), 
   return { ok: true };
 });
 post('/people/:id/signin-code', 'person.access', none, (ctx, a, { id }) => ({ code: issueSignInCode(ctx, a, id) }));
+const person = { name: short(60, 'Enter their full name.'), role: oneOf(ROLE_LABEL), teamId: z.string().max(40).nullable().default(null), languages: z.array(oneOf(LANGUAGES)).max(10).default([]), capacity: z.number().int().min(1, 'Enter at least one place.').max(200, 'Enter 200 places or fewer.').default(10) };
+post('/people', 'person.access', z.object({ ...person, login: short(30, 'Choose a login.'), devices: z.array(z.string().max(40)).max(60).default([]) }), (ctx, a, { body }) => addPerson(ctx, a, body));
+post('/people/:id/details', 'person.access', z.object(person), (ctx, a, { id, body }) => {
+  changePerson(ctx, a, id, body);
+  return { ok: true };
+});
+post('/people/:id/start-code', 'person.access', none, (ctx, a, { id }) => newStartCode(ctx, a, id));
+post('/devices/:id/people', 'device.approve', z.object({ people: z.array(z.string().max(40)).max(200) }), (ctx, a, { id, body }) => {
+  setBrowserPeople(ctx, a, id, body.people);
+  return { ok: true };
+});
 post('/networks', 'network.write', z.object({ officeId: z.string().max(40), label: short(60, 'Name this network.'), cidr: short(60, 'Enter an address.'), checked: z.boolean().default(false) }), (ctx, a, { body }) => {
   addNetwork(ctx, a, body);
   return { ok: true };

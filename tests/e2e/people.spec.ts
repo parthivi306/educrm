@@ -58,3 +58,42 @@ test('new people, repeat enquiries, and a counsellor who leaves', async ({ brows
   // The stranger's page is closed on purpose, which the browser reports as a refused request.
   office.quiet(/phone: 401 \/api\/student\/(session|live)/);
 });
+
+test('IT adds a counsellor, who chooses a password alone and is offered the next student', async ({ browser }) => {
+  const office = await Office.open(browser);
+  const rahul = await office.signIn('Rahul Verma');
+  await rahul.getByRole('button', { name: 'Add a person' }).click();
+  const form = rahul.getByRole('dialog', { name: 'Add a person' });
+  await form.getByLabel('Full name').fill('Priya Menon');
+  // There is a priya already.
+  await expect(form.getByLabel('Login')).toHaveValue('priya.m');
+  await form.getByLabel('Team', { exact: true }).selectOption({ label: 'After graduation' });
+  await form.getByRole('button', { name: 'Add and get a start code' }).click();
+  const given = rahul.getByRole('dialog', { name: 'Start code for Priya Menon' });
+  const code = await given.getByText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/).innerText();
+
+  const [page] = await Promise.all([office.context.waitForEvent('page'), given.getByRole('button', { name: 'Try it as Priya' }).click()]);
+  await expect(page.getByLabel('Login')).toHaveValue('priya.m');
+  await page.getByLabel('Start code').fill(code);
+  await page.getByLabel('New password').fill('priya.m is my password');
+  await expect(page.getByText('Leave your own name out of it.')).toBeVisible();
+  await page.getByLabel('New password').fill('seven mangoes on a train');
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await page.getByRole('button', { name: /One-time code/ }).click();
+  await expect(page.getByLabel('One-time code')).toHaveValue(/^\d{3} ?\d{3}$/);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening), Priya/ })).toBeVisible();
+
+  const neha = await office.signIn('Neha Kapoor');
+  await neha.getByRole('button', { name: 'Guide', exact: true }).click();
+  await neha.getByText('Bring in somebody new').click();
+  await neha.getByRole('button', { name: 'An unknown number writes on WhatsApp' }).click();
+  await expect(neha.getByText(/so Priya was asked first/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'New for you' })).toBeVisible();
+
+  const arjun = await office.signIn('Arjun Rao');
+  await arjun.getByRole('link', { name: 'Security' }).click();
+  await arjun.getByRole('tab', { name: /Alerts/ }).click();
+  await expect(arjun.getByText('IT added a new person')).toBeVisible();
+  office.quiet();
+});

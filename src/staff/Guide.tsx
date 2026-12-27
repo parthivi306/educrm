@@ -73,6 +73,7 @@ const STEPS: Record<Role, Array<{ text: string; to?: string; go?: string }>> = {
     { text: 'Open this workspace in another browser or on a phone. It asks for access and shows a number.' },
     { text: 'Approve it here with that number, for chosen people only.' },
     { text: 'Remove it again. Its screen clears at once.' },
+    { text: 'Add a person under People. They choose their own password with a start code, and new students reach them from then on.' },
   ],
 };
 function Steps({ role, hero }: { role: Role; hero: string | undefined }) {

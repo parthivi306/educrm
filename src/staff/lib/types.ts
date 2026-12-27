@@ -79,5 +79,10 @@ export interface Device {
 export interface AccessView {
   now: number; offices: Array<{ id: string; name: string }>; devices: Device[];
   networks: Array<{ id: string; officeId: string; cidr: string; label: string; status: string; approver: string | null; createdAt: number }>;
-  staff: Array<{ id: string; name: string; role: Role; status: string; team: string | null; sessions: number }>;
+  teams: Array<{ id: string; name: string }>; staff: Colleague[];
 }
+export interface Colleague {
+  id: string; name: string; login: string; role: Role; status: string; teamId: string | null; team: string | null; languages: Language[]; capacity: number; sessions: number;
+  /** Has chosen a password. Until then a start code is waiting, or has run out. */ started: boolean; code: 'waiting' | 'over' | null;
+}
+export interface StartCode { code: string; hours: number }

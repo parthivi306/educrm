@@ -74,7 +74,7 @@ export class Workspace extends DurableObject<Env> {
     if (ctx && woke) this.ctx.waitUntil(ctx.checkAlarm());
     if (!ctx) return new Response(JSON.stringify({ error: { code: 'no_workspace', message: 'This workspace has ended or never existed.' } }), { status: 404, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     const expires = Number(ctx.meta('expires_at') ?? 0);
-    if (ctx.isDemo && expires && Date.now() > expires) {
+    if (ctx.isDemo && ((expires && Date.now() > expires) || this.outdated(ctx))) {
       await this.erase();
       return new Response(JSON.stringify({ error: { code: 'no_workspace', message: 'This test workspace has ended. Open a new one.' } }), { status: 404, headers: { 'content-type': 'application/json' } });
     }
@@ -85,10 +85,16 @@ export class Workspace extends DurableObject<Env> {
     return app.fetch(request, { ctx, incoming, surface });
   }
 
+  /** A test workspace made before the tables changed. It holds nothing worth moving over, so it ends. */
+  private outdated(ctx: Ctx): boolean {
+    return ctx.isDemo && ctx.meta('schema') !== String(SCHEMA_VERSION);
+  }
+
   /** Works through due jobs. Each is claimed and settled inside one transaction. */
   override async alarm(): Promise<void> {
     const ctx = this.open();
     if (!ctx) return;
+    if (this.outdated(ctx)) return this.erase();
     ctx.forgetAlarm();
     for (let i = 0; i < 50; i++) {
       const job = ctx.db.one<Job>('SELECT * FROM jobs WHERE (CASE WHEN real_time = 1 THEN due_at ELSE due_at - ? END) <= ? ORDER BY due_at LIMIT 1', ctx.clockOffset, Date.now());

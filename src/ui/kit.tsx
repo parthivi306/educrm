@@ -1,5 +1,5 @@
 import { CheckCircle, CircleNotch, Info, WarningCircle, X } from '@phosphor-icons/react';
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 export const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(' ');
 
@@ -195,6 +195,14 @@ export function Menu({ label, hint = label, trigger, items, align = 'right', cla
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  // Near the bottom of the screen there is no room below, so it opens upwards.
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!open) return setUp(false);
+    const list = box.current!.querySelector('[role=menu]')!.getBoundingClientRect();
+    const at = button.current!.getBoundingClientRect();
+    setUp(list.bottom > innerHeight - 8 && at.top > list.height + 8);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -214,7 +222,7 @@ export function Menu({ label, hint = label, trigger, items, align = 'right', cla
     <div ref={box} className="relative" onKeyDown={keys}>
       <button ref={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={hint} className={className} onClick={() => setOpen(!open)}>{trigger}</button>
       {open && (
-        <div role="menu" aria-label={label} className={cx('absolute z-30 mt-1 min-w-56 animate-arrive rounded-md border border-line bg-white p-1 shadow-lift', align === 'right' ? 'right-0' : 'left-0')}>
+        <div role="menu" aria-label={label} className={cx('absolute z-30 min-w-56 animate-arrive rounded-md border border-line bg-white p-1 shadow-lift', align === 'right' ? 'right-0' : 'left-0', up ? 'bottom-full mb-1' : 'top-full mt-1')}>
           {items.map((item, i) =>
             item ? (
               <button key={i} role="menuitem" type="button" disabled={item.disabled} onClick={() => { setOpen(false); item.onPick(); }} className={cx('flex w-full items-start gap-2.5 rounded-sm px-2.5 py-2 text-left hover:bg-well focus:bg-well focus:outline-none disabled:text-faint disabled:hover:bg-transparent', item.danger && 'text-stop')}>

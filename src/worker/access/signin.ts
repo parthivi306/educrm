@@ -8,12 +8,14 @@ import {
 } from '@simplewebauthn/server';
 import { calculateJwkThumbprint } from 'jose';
 import { Buffer } from 'node:buffer';
+import { passwordProblem } from '../../shared/password.ts';
 import type { Role } from '../../shared/policy.ts';
 import { HOUR, MINUTE } from '../../shared/time.ts';
-import type { Ctx, StaffActor } from '../context.ts';
+import type { Actor, Ctx, StaffActor } from '../context.ts';
+import { serveQueue } from '../domain/allocate.ts';
 import { checkPassword, hashPassword, newId, newToken, randomId, sameText, sixDigits } from '../kit/crypto.ts';
-import { Refusal } from '../kit/refusal.ts';
-import { sessionCookie, visitor, type BrowserRow } from './gate.ts';
+import { Refusal, badRequest } from '../kit/refusal.ts';
+import { endSessions, sessionCookie, visitor, type BrowserRow } from './gate.ts';
 import { maskIp, matchNetwork } from './network.ts';
 import { verifyProof, type Incoming } from './proof.ts';
 
@@ -49,18 +51,83 @@ export async function registerBrowser(ctx: Ctx, incoming: Incoming, input: { jwk
 
 // ── Step 1: password, checked together with the browser and the network ───────
 
-export async function startSignIn(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, input: { login: string; password: string }) {
+interface Account {
+  id: string;
+  name: string;
+  login: string;
+  role: Role;
+  team_id: string | null;
+  status: string;
+  password_hash: string | null;
+}
+const account = (ctx: Ctx, login: string) => ctx.db.one<Account>('SELECT id, name, login, role, team_id, status, password_hash FROM staff WHERE login = ?', login.toLowerCase());
+
+/** Slower and slower after a few wrong tries, per login and per network. */
+function failureKeys(ctx: Ctx, incoming: Incoming, login: string): string[] {
   const network = maskIp(incoming.seen.ip);
   const now = ctx.real();
-  const keys = [`login:${input.login.toLowerCase()}:${network}`, `net:${network}`];
+  const keys = [`login:${login.toLowerCase()}:${network}`, `net:${network}`];
   const wait = ctx.db.all<{ until: number }>(`SELECT until FROM signin_failures WHERE k IN (?, ?) AND until > ?`, keys[0]!, keys[1]!, now)[0];
   if (wait) throw new Refusal(429, 'slow_down', `Too many attempts. Try again in ${Math.ceil((wait.until - now) / 1000)} seconds.`);
+  return keys;
+}
 
-  const staff = ctx.db.one<{ id: string; name: string; role: Role; status: string; password_hash: string | null }>('SELECT id, name, role, status, password_hash FROM staff WHERE login = ?', input.login.toLowerCase());
+export async function startSignIn(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, input: { login: string; password: string }) {
+  const keys = failureKeys(ctx, incoming, input.login);
+  const staff = account(ctx, input.login);
   decoy ??= hashPassword(newToken());
   const right = checkPassword(input.password, staff?.password_hash ?? decoy) && !!staff?.password_hash && staff.status === 'active';
+  return firstStep(ctx, incoming, browser, { keys, staff, right, action: 'signin.password', wrong: generic });
+}
 
-  const outcome = ctx.commit((): Refusal | { ticket: string; staff: NonNullable<typeof staff> } => {
+/**
+ * A new person, or somebody who forgot the password, uses the code from IT to choose one
+ * that only they know. Browser and network must already be approved, as for any sign-in.
+ */
+export async function choosePassword(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, input: { login: string; code: string; password: string }) {
+  const keys = failureKeys(ctx, incoming, input.login);
+  const staff = account(ctx, input.login);
+  const row = staff && ctx.db.one<{ verifier: string; expires_at: number }>('SELECT verifier, expires_at FROM start_codes WHERE staff_id = ?', staff.id);
+  // Read aloud or written on paper, so the letters that look like numbers count as those numbers.
+  const code = input.code.toLowerCase().replace(/[^0-9a-z]/g, '').replace(/o/g, '0').replace(/[il]/g, '1');
+  const right = !!row && row.expires_at > ctx.real() && staff.status === 'active' && sameText(row.verifier, ctx.keys.verifier(`start:${staff.id}:${code}`));
+  const hash = right ? hashPassword(input.password) : null;
+  return firstStep(ctx, incoming, browser, {
+    keys, staff, right, action: 'signin.start',
+    wrong: () => new Refusal(401, 'start_refused', "That didn't work. Check the login and the code, or ask your IT approver whether this browser is registered."),
+    also: (p, who) => {
+      const problem = passwordProblem(input.password, p);
+      if (problem) throw badRequest(problem, 'weak_password');
+      ctx.db.run('UPDATE staff SET password_hash = ? WHERE id = ?', hash, p.id);
+      ctx.db.run('DELETE FROM start_codes WHERE staff_id = ?', p.id);
+      // The old passkey may be on a computer they no longer have. They make a new one in the next step.
+      ctx.db.run('DELETE FROM passkeys WHERE staff_id = ?', p.id);
+      endSessions(ctx, { staffId: p.id }, 'password_changed');
+      ctx.dropSockets((w) => w.kind === 'staff' && w.id === p.id, 'password_changed');
+      ctx.audit(who, 'password.set', 'done', { target: p.id, detail: { first: !p.password_hash } });
+      if (!p.password_hash && p.role === 'counsellor') {
+        ctx.db.run('UPDATE staff SET on_shift = 1 WHERE id = ?', p.id);
+        serveQueue(ctx, p.team_id!);
+        ctx.touch(`team:${p.team_id}`);
+      }
+      ctx.touch('devices', 'security');
+    },
+  });
+}
+
+interface FirstStep {
+  keys: string[];
+  staff: Account | null;
+  right: boolean;
+  action: string;
+  wrong: () => Refusal;
+  /** Saved together with the ticket, once the browser and the network have passed too. */
+  also?: (staff: Account, who: Actor) => void;
+}
+function firstStep(ctx: Ctx, incoming: Incoming, browser: BrowserRow | null, { keys, staff, right, action, wrong, also }: FirstStep) {
+  const network = maskIp(incoming.seen.ip);
+  const now = ctx.real();
+  const outcome = ctx.commit((): Refusal | { ticket: string; staff: Account } => {
     const who = visitor(browser?.id, network);
     if (!right || !staff) {
       for (const [i, k] of keys.entries()) {
@@ -71,16 +138,16 @@ export async function startSignIn(ctx: Ctx, incoming: Incoming, browser: Browser
         ctx.db.run('INSERT INTO signin_failures (k, count, until) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET count = excluded.count, until = excluded.until', k, count, until);
         if (i === 0 && count === free + 1) ctx.alert('repeated_failures', { staffId: staff?.id ?? null, deviceId: browser?.id ?? null, network });
       }
-      ctx.audit(who, 'signin.password', 'refused', { target: staff?.id ?? null, reason: 'wrong_details' });
-      return generic();
+      ctx.audit(who, action, 'refused', { target: staff?.id ?? null, reason: 'wrong_details' });
+      return wrong();
     }
     const refuse = (reason: string, answer: Refusal) => {
-      ctx.audit(who, 'signin.password', 'refused', { target: staff.id, reason });
+      ctx.audit(who, action, 'refused', { target: staff.id, reason });
       return answer;
     };
     if (!browser || browser.status === 'pending') {
       ctx.alert('password_elsewhere', { staffId: staff.id, deviceId: browser?.id ?? null, network });
-      return refuse('browser_not_registered', generic());
+      return refuse('browser_not_registered', wrong());
     }
     // From here the browser has proved its key, so it may be told the real reason.
     if (browser.status === 'revoked') {
@@ -99,7 +166,8 @@ export async function startSignIn(ctx: Ctx, incoming: Incoming, browser: Browser
     ctx.db.run('DELETE FROM signins WHERE expires_at < ?', now);
     const ticket = newId('si');
     ctx.db.insert('signins', { id: ticket, staff_id: staff.id, device_id: browser.id, purpose: 'started', expires_at: now + TICKET });
-    ctx.audit(who, 'signin.password', 'allowed', { target: staff.id });
+    ctx.audit(who, action, 'allowed', { target: staff.id });
+    also?.(staff, who);
     return { ticket, staff };
   });
   if (outcome instanceof Refusal) throw outcome;

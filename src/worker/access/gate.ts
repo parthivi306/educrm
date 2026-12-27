@@ -48,6 +48,9 @@ const END_MESSAGE: Record<string, string> = {
   browser_revoked: 'This browser was removed by IT. Student records have been cleared from the screen.',
   account_off: 'Your account was switched off by IT.',
   ended_by_manager: 'A manager ended this session.',
+  role_changed: 'IT changed your role or team. Please sign in again.',
+  password_changed: 'A new password was chosen for this account. Please sign in again.',
+  not_assigned: 'IT took you off this browser. Student records have been cleared from the screen.',
 };
 
 /**

@@ -66,6 +66,7 @@ export function seedDemo(ctx: Ctx): void {
   const password = `${WORDS[pick[0]! % 12]}-${WORDS[pick[1]! % 12]}-${100 + (pick[2]! % 900)}`;
   ctx.setMeta('demo_password', password);
   const hash = hashPassword(password);
+  ctx.setMeta('demo_hash', hash);
   const now = ctx.now();
   const db = ctx.db;
 

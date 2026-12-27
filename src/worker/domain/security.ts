@@ -92,7 +92,13 @@ export function accessView(ctx: Ctx) {
         `SELECT d.*, p.name AS approver FROM devices d LEFT JOIN staff p ON p.id = d.approved_by ORDER BY d.status = 'pending' DESC, d.status = 'approved' DESC, d.created_at DESC LIMIT 60`)
       .map((d) => ({ id: d.id, label: d.label, assetTag: d.asset_tag, status: d.status, officeId: d.office_id, confirm: d.confirm, network: d.network, createdAt: d.created_at, approvedAt: d.approved_at, revokedAt: d.revoked_at, lastSeenAt: d.last_seen_at, approver: d.approver, people: people.filter((p) => p.device_id === d.id).map((p) => ({ id: p.staff_id, name: p.name })) })),
     networks: ctx.db.all<{ id: string; officeId: string; cidr: string; label: string; status: string; approver: string | null; createdAt: number }>(`SELECT n.id, n.office_id AS officeId, n.cidr, n.label, n.status, p.name AS approver, n.created_at AS createdAt FROM networks n LEFT JOIN staff p ON p.id = n.approved_by ORDER BY n.status, n.created_at DESC`),
-    staff: ctx.db.all<{ id: string; name: string; role: string; status: string; team: string | null; sessions: number }>(`SELECT p.id, p.name, p.role, p.status, t.name AS team, (SELECT COUNT(*) FROM sessions s WHERE s.staff_id = p.id AND s.ended_at IS NULL AND s.expires_at > ?) AS sessions FROM staff p LEFT JOIN teams t ON t.id = p.team_id ORDER BY p.role, p.name`, ctx.real()),
+    teams: ctx.db.all<{ id: string; name: string }>('SELECT id, name FROM teams ORDER BY name'),
+    staff: ctx.db
+      .all<{ id: string; name: string; login: string; role: string; status: string; teamId: string | null; team: string | null; languages: string; capacity: number; started: number; codeUntil: number | null; sessions: number }>(
+        `SELECT p.id, p.name, p.login, p.role, p.status, p.team_id AS teamId, t.name AS team, p.languages, p.capacity, p.password_hash IS NOT NULL AS started, c.expires_at AS codeUntil,
+           (SELECT COUNT(*) FROM sessions s WHERE s.staff_id = p.id AND s.ended_at IS NULL AND s.expires_at > ?) AS sessions
+         FROM staff p LEFT JOIN teams t ON t.id = p.team_id LEFT JOIN start_codes c ON c.staff_id = p.id ORDER BY p.role, p.name`, ctx.real())
+      .map(({ codeUntil, ...p }) => ({ ...p, languages: JSON.parse(p.languages) as string[], started: p.started === 1, code: codeUntil === null ? null : codeUntil > ctx.real() ? 'waiting' : 'over' })),
   };
 }
 

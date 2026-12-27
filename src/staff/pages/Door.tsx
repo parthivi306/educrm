@@ -2,6 +2,7 @@ import { Browser, CheckCircle, Fingerprint, IdentificationBadge, Keyhole, WifiHi
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
+import { MIN_PASSWORD, passwordProblem } from '../../shared/password.ts';
 import { ROLE_LABEL, type Role } from '../../shared/policy.ts';
 import { setOfficeTime } from '../../ui/clock.ts';
 import { ApiError, Bones, Button, Field, Monogram, Notice, cx, useDo } from '../../ui/kit.tsx';
@@ -13,7 +14,8 @@ interface Info {
   demo: boolean;
   now: number;
   password?: string;
-  people?: Array<{ id: string; name: string; login: string; role: Role; team: string | null }>;
+  /** `own`: chose a password of their own, so the printed one does not work for them. */
+  people?: Array<{ id: string; name: string; login: string; role: Role; team: string | null; own: boolean }>;
 }
 interface Access {
   browser: { id: string; status: 'pending' | 'approved' | 'revoked'; confirm: string; label: string } | null;
@@ -158,17 +160,21 @@ function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid
   const [password, setPassword] = useState('');
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [staffId, setStaffId] = useState('');
+  // IT can hand out an address that opens straight on the start code.
+  const [starting, setStarting] = useState(() => new URLSearchParams(location.hash.slice(1)).get('start'));
+  const [typing, setTyping] = useState(!info.demo);
   const first = useDo();
   const begin = (as: string, secret: string) => first.run(async () => {
     const answer = await api.tell<Ticket>('/open/signin', { login: as, password: secret });
     setStaffId(as.trim().toLowerCase());
     setTicket(answer);
   });
-  if (ticket) return <SecondStep api={api} ticket={ticket} staffId={staffId} demo={info.demo} onBack={() => setTicket(null)} onDone={onDone} />;
+  if (ticket) return <SecondStep api={api} ticket={ticket} staffId={staffId} demo={info.demo} onBack={() => { setTicket(null); setStarting(null); }} onDone={onDone} />;
+  if (starting !== null) return <StartForm api={api} given={starting} onBack={() => setStarting(null)} onTicket={(as, made) => { setStaffId(as); setTicket(made); }} />;
 
   const people = info.people ?? [];
   const tour = TOUR.flatMap((id) => people.filter((p) => p.id === id));
-  const others = people.filter((p) => !TOUR.includes(p.id));
+  const printed = [...tour, ...people.filter((p) => !TOUR.includes(p.id))].filter((p) => !p.own);
   return (
     <div className="space-y-4">
       {info.demo && (
@@ -176,30 +182,64 @@ function SignIn({ api, info, onDone }: { api: StaffApi; info: Info; onDone: (sid
           <p className="text-soft">Choose a made-up person. Start with Priya to see the whole journey.</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {tour.map((p) => (
-              <button key={p.id} type="button" disabled={first.busy} onClick={() => { setLogin(p.login); setPassword(info.password!); void begin(p.login, info.password!); }} className="flex items-center gap-3 rounded-md border border-edge bg-white px-3 py-2.5 text-left transition-colors hover:border-leaf hover:bg-leaf-wash disabled:opacity-60">
+              <button key={p.id} type="button" disabled={first.busy} onClick={() => { setLogin(p.login); if (p.own) { setPassword(''); setTyping(true); return; } setPassword(info.password!); void begin(p.login, info.password!); }} className="flex items-center gap-3 rounded-md border border-edge bg-white px-3 py-2.5 text-left transition-colors hover:border-leaf hover:bg-leaf-wash disabled:opacity-60">
                 <Monogram name={p.name} />
                 <span className="min-w-0">
                   <span className="block font-[600]">{p.name}</span>
-                  <span className="block text-sm text-soft">{ROLE_LABEL[p.role]}. {DUTY[p.role]}</span>
+                  <span className="block text-sm text-soft">{ROLE_LABEL[p.role]}. {p.own ? 'Has a password of their own' : DUTY[p.role]}</span>
                 </span>
               </button>
             ))}
           </div>
         </>
       )}
-      <details open={!info.demo} className="group">
+      <details open={typing} onToggle={(e) => setTyping(e.currentTarget.open)} className="group">
         {info.demo && <summary className="w-fit text-sm text-leaf">Sign in by typing, or as someone else</summary>}
         <form className="mt-3 space-y-3" onSubmit={(e: FormEvent) => { e.preventDefault(); void begin(login, password); }}>
-          {info.demo && <p className="text-sm text-soft">Password for everyone here: <b className="text-ink">{info.password}</b>. Names: {[...tour, ...others].map((p) => p.login).join(', ')}.</p>}
+          {info.demo && <p className="text-sm text-soft">Password for everyone here: <b className="text-ink">{info.password}</b>. Names: {printed.map((p) => p.login).join(', ')}.</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Login">{(id) => <input id={id} className="field" autoComplete="username" autoCapitalize="none" spellCheck={false} value={login} onChange={(e) => setLogin(e.target.value)} required />}</Field>
             <Field label="Password">{(id) => <input id={id} className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}</Field>
           </div>
-          <Button type="submit" kind="primary" busy={first.busy}>Continue</Button>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><Button type="submit" kind="primary" busy={first.busy}>Continue</Button><button type="button" className="text-sm text-leaf underline" onClick={() => setStarting(login)}>First time here, or forgot the password?</button></div>
         </form>
       </details>
       {first.error && <Notice tone="stop">{first.error.message}</Notice>}
     </div>
+  );
+}
+
+/** The code comes from IT. The password is theirs alone. */
+function StartForm({ api, given, onBack, onTicket }: { api: StaffApi; given: string; onBack: () => void; onTicket: (login: string, ticket: Ticket) => void }) {
+  const [login, setLogin] = useState(given);
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [shown, setShown] = useState(false);
+  const act = useDo();
+  const problem = passwordProblem(password, { name: '', login });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const as = login.trim().toLowerCase();
+    void act.run(async () => onTicket(as, await api.tell<Ticket>('/open/start', { login: as, code, password })));
+  };
+  return (
+    <form onSubmit={submit} className="animate-arrive space-y-3">
+      <p className="text-soft">Your IT approver gives you a start code. With it you choose a password that nobody else knows.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Login">{(id) => <input id={id} className="field" autoComplete="username" autoCapitalize="none" spellCheck={false} value={login} onChange={(e) => setLogin(e.target.value)} required />}</Field>
+        <Field label="Start code">{(id) => <input id={id} className="field tracking-[0.12em] uppercase" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="XXXX-XXXX" maxLength={12} value={code} onChange={(e) => setCode(e.target.value)} required autoFocus={!!given} />}</Field>
+      </div>
+      <Field label="New password" hint={!password ? `${MIN_PASSWORD} characters or more. A short sentence is easy to remember.` : (problem ?? 'Good. Nobody can look it up for you, so remember it well.')}>
+        {(id, by) => (
+          <span className="relative block">
+            <input id={id} aria-describedby={by} className="field pr-16" type={shown ? 'text' : 'password'} autoComplete="new-password" maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <button type="button" className="absolute inset-y-0 right-0 px-3 text-sm text-leaf" aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}</button>
+          </span>
+        )}
+      </Field>
+      {act.error && <Notice tone="stop">{act.error.message}</Notice>}
+      <div className="flex flex-wrap gap-2"><Button type="submit" kind="primary" busy={act.busy} disabled={!login.trim() || !code.trim() || !!problem}>Save and continue</Button><Button kind="quiet" onClick={onBack}>Back</Button></div>
+    </form>
   );
 }
 
