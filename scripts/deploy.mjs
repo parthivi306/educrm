@@ -1,4 +1,5 @@
 // One command for both addresses: builds, uploads the secrets, deploys, then checks that they answer.
+// With --office it deploys a real office next to the test site, with a database and keys of its own.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,8 +8,11 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..').replace(/^[a-z]:/, (d) => d.toUpperCase());
 const at = (...p) => path.join(root, ...p);
-const settings = at('.prod.vars');
-const saved = at('.deploy.json');
+const office = process.argv.includes('--office');
+/** The two names are environments in wrangler.jsonc. */
+const target = office ? { staff: 'office', student: 'office-student', settings: '.office.vars', saved: '.deploy-office.json' } : { staff: '', student: 'student', settings: '.prod.vars', saved: '.deploy.json' };
+const settings = at(target.settings);
+const saved = at(target.saved);
 const output = at('.wrangler', 'deploy-output.ndjson');
 const secrets = at('.wrangler', 'deploy-secrets.json');
 const say = (text) => console.log(`\n${text}`);
@@ -29,7 +33,7 @@ export const readSettings = (text) =>
       .map((m) => [m[1], m[2].replace(/^(["'])(.*)\1$/, '$2')]),
   );
 /** educrm.name.workers.dev is the staff address, so the student one is educrm-student.name.workers.dev. */
-export const studentAddress = (staff) => staff.replace('://educrm.', '://educrm-student.');
+export const studentAddress = (staff) => staff.replace(/^(https:\/\/[^.]+)/, '$1-student');
 
 async function answers(origin, surface) {
   for (let i = 0; i < 20; i++) {
@@ -46,11 +50,12 @@ async function main() {
     if (wrangler(['login']).status !== 0) stop('Sign-in did not finish. Run "npm run deploy" again when you are ready.');
   }
   if (!existsSync(settings)) {
-    writeFileSync(settings, readFileSync(at('.prod.vars.example'), 'utf8').replace(/^MASTER_KEY=$/m, `MASTER_KEY=${randomBytes(32).toString('base64')}`));
-    say('Created .prod.vars with a new random key. Git ignores it. Keep a copy somewhere safe.');
+    const example = readFileSync(at('.prod.vars.example'), 'utf8').replace(/^MASTER_KEY=$/m, `MASTER_KEY=${randomBytes(32).toString('base64')}`);
+    writeFileSync(settings, office ? example.replace(/^SETUP_CODE=$/m, `SETUP_CODE=${randomBytes(18).toString('base64url')}`) : example);
+    say(`Created ${target.settings} with a new random key. Git ignores it. Keep a copy somewhere safe.`);
   }
   const values = readSettings(readFileSync(settings, 'utf8'));
-  if (Buffer.from(values.MASTER_KEY ?? '', 'base64').length < 32) stop('MASTER_KEY in .prod.vars must be 32 random bytes in base64. Delete the file and run this again to make a new one.');
+  if (Buffer.from(values.MASTER_KEY ?? '', 'base64').length < 32) stop(`MASTER_KEY in ${target.settings} must be 32 random bytes in base64. Delete the file and run this again to make a new one.`);
 
   say('Building');
   if (run(at('node_modules', 'vite', 'bin', 'vite.js'), ['build']).status !== 0) stop('The build failed, so nothing was deployed.');
@@ -59,7 +64,7 @@ async function main() {
   // The student address only checks workspace links. The data and the providers live behind the staff one.
   const deploy = (env, origins) => {
     rmSync(output, { force: true });
-    writeFileSync(secrets, JSON.stringify(env === 'student' ? { MASTER_KEY: values.MASTER_KEY } : values));
+    writeFileSync(secrets, JSON.stringify(env === target.student ? { MASTER_KEY: values.MASTER_KEY } : values));
     const vars = origins ? ['--var', `STAFF_ORIGIN:${origins.staff}`, `STUDENT_ORIGIN:${origins.student}`] : [];
     const done = wrangler(['deploy', `--env=${env}`, '--secrets-file', secrets, ...vars], { env: { WRANGLER_OUTPUT_FILE_PATH: output } });
     if (done.status !== 0) throw new Error('Cloudflare did not accept the deployment. Its message is above.');
@@ -69,16 +74,16 @@ async function main() {
   let origins = existsSync(saved) ? JSON.parse(readFileSync(saved, 'utf8')) : null;
   try {
     say('Deploying the staff address');
-    const staff = deploy('', origins);
+    const staff = deploy(target.staff, origins);
     if (staff && staff !== origins?.staff) {
       // The first time, the address is known only after deploying, so the two are introduced to each other now.
       origins = { staff, student: studentAddress(staff) };
       writeFileSync(saved, JSON.stringify(origins, null, 2));
-      deploy('', origins);
+      deploy(target.staff, origins);
     }
     if (!origins) throw new Error('No workers.dev address came back. Open Workers & Pages once in the Cloudflare dashboard, then run this again.');
     say('Deploying the student address');
-    deploy('student', origins);
+    deploy(target.student, origins);
   } catch (error) {
     return stop(error.message);
   } finally {
@@ -89,7 +94,10 @@ async function main() {
   say('Checking that both addresses answer. A new address can take a minute.');
   const [staff, student] = await Promise.all([answers(origins.staff, 'staff'), answers(origins.student, 'student')]);
   if (!staff || !student || staff.studentOrigin !== origins.student) stop(`Deployed, but ${staff ? 'the student' : 'the staff'} address is not answering yet. Wait a minute and open ${origins.staff}`);
-  console.log(`\n  Staff      ${origins.staff}\n  Students   ${origins.student}\n\n  To test the live site:  npm run test:live\n`);
+  console.log(`\n  Staff      ${origins.staff}\n  Students   ${origins.student}\n`);
+  if (!office) return console.log('  To test the live site:  npm run test:live\n');
+  const { ready } = await fetch(`${origins.staff}/api/setup`).then((r) => r.json()).catch(() => ({}));
+  console.log(ready ? '  This office is already set up.\n' : `  Now open the staff address on the first office computer.\n  Setup code, for the first person:  ${values.SETUP_CODE}\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

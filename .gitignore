@@ -4,6 +4,8 @@ dist/
 .dev.vars
 .prod.vars
 .deploy.json
+.office.vars
+.deploy-office.json
 *.log
 test-results/
 playwright-report/

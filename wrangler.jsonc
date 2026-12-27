@@ -40,6 +40,27 @@
           { "name": "LOBBY", "class_name": "Lobby", "script_name": "educrm" }
         ]
       }
+    },
+    // A real office, deployed with "npm run deploy -- --office". Its own database, its own keys, no test workspaces.
+    "office": {
+      "name": "educrm-office",
+      "vars": { "SURFACE": "staff", "MODE": "office", "STAFF_ORIGIN": "", "STUDENT_ORIGIN": "" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "WORKSPACE", "class_name": "Workspace" },
+          { "name": "LOBBY", "class_name": "Lobby" }
+        ]
+      }
+    },
+    "office-student": {
+      "name": "educrm-office-student",
+      "vars": { "SURFACE": "student", "MODE": "office", "STAFF_ORIGIN": "", "STUDENT_ORIGIN": "" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "WORKSPACE", "class_name": "Workspace", "script_name": "educrm-office" },
+          { "name": "LOBBY", "class_name": "Lobby", "script_name": "educrm-office" }
+        ]
+      }
     }
   }
 }
