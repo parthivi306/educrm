@@ -1,55 +1,55 @@
 {
   "Sign in": {
-    "rowsWritten": 17,
-    "rowsRead": 179,
-    "requests": 9,
+    "rowsWritten": 19,
+    "rowsRead": 388,
+    "requests": 11,
     "lists": 0
   },
   "Open a student": {
     "rowsWritten": 2,
-    "rowsRead": 105,
+    "rowsRead": 108,
     "requests": 1,
     "lists": 0
   },
   "Send a WhatsApp message": {
     "rowsWritten": 33,
-    "rowsRead": 376,
+    "rowsRead": 383,
     "requests": 4,
     "lists": 1
   },
   "A phone call, with what was agreed": {
-    "rowsWritten": 52,
-    "rowsRead": 934,
+    "rowsWritten": 49,
+    "rowsRead": 883,
     "requests": 14,
     "lists": 4
   },
   "Receive a message": {
     "rowsWritten": 11,
-    "rowsRead": 262,
+    "rowsRead": 266,
     "requests": 5,
     "lists": 1
   },
   "Compare programmes, and the student picks one": {
-    "rowsWritten": 16,
-    "rowsRead": 409,
-    "requests": 8,
-    "lists": 1
+    "rowsWritten": 18,
+    "rowsRead": 625,
+    "requests": 10,
+    "lists": 2
   },
   "Ask, agree and share with a university": {
-    "rowsWritten": 21,
-    "rowsRead": 633,
-    "requests": 11,
-    "lists": 2
+    "rowsWritten": 26,
+    "rowsRead": 934,
+    "requests": 13,
+    "lists": 3
   },
   "A new enquiry, offered and accepted": {
     "rowsWritten": 46,
-    "rowsRead": 390,
+    "rowsRead": 403,
     "requests": 9,
     "lists": 2
   },
   "Twenty seconds with the screen open and nothing happening": {
     "rowsWritten": 0,
-    "rowsRead": 4,
+    "rowsRead": 9,
     "requests": 0,
     "lists": 0
   }

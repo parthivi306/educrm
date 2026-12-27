@@ -14,8 +14,8 @@
 <rect x="32" y="492" width="262" height="126" rx="12" fill="#fcebe8" stroke="#efb9b3" stroke-width="1.5"/>
 <text x="50" y="522" font-size="18.5" font-weight="650" fill="#a8221b">Any other browser</text>
 <text x="50" y="546" font-size="16" font-weight="400" fill="#4d5d54">Even with the right password:</text>
-<text x="50" y="567" font-size="16" font-weight="400" fill="#4d5d54">no key, no entry. The attempt</text>
-<text x="50" y="588" font-size="16" font-weight="400" fill="#4d5d54">is logged and IT is alerted.</text>
+<text x="50" y="567" font-size="16" font-weight="400" fill="#4d5d54">no key, no entry. The manager</text>
+<text x="50" y="588" font-size="16" font-weight="400" fill="#4d5d54">and IT get an alert.</text>
 <rect x="32" y="280" width="262" height="168" rx="12" fill="#fffaf0" stroke="#ecc98c" stroke-width="1.5"/>
 <text x="50" y="310" font-size="18.5" font-weight="650" fill="#8a4404">Student’s own phone</text>
 <text x="50" y="334" font-size="16" font-weight="400" fill="#4d5d54">A private link that works once.</text>

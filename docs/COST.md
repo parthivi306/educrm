@@ -32,17 +32,17 @@ A test drives a real browser through each action and reads the server's own coun
 
 | One action | Rows written | Rows read | Requests |
 |---|--:|--:|--:|
-| Sign in | 17 | 179 | 9 |
-| Open a student | 2 | 105 | 1 |
-| Send a WhatsApp message, until it is delivered | 33 | 376 | 4 |
-| Phone call, with outcome and next step | 52 | 934 | 14 |
-| Receive a message | 11 | 262 | 5 |
-| Send a comparison, and the student picks one | 16 | 409 | 8 |
-| Ask for consent, get it, share with a university | 21 | 633 | 11 |
-| New enquiry, offered and accepted | 46 | 390 | 9 |
-| 20 seconds with the screen open and nothing happening | 0 | 4 | 0 |
+| Sign in | 19 | 388 | 11 |
+| Open a student | 2 | 108 | 1 |
+| Send a WhatsApp message, until it is delivered | 33 | 383 | 4 |
+| Phone call, with outcome and next step | 49 | 883 | 14 |
+| Receive a message | 11 | 266 | 5 |
+| Send a comparison, and the student picks one | 18 | 625 | 10 |
+| Ask for consent, get it, share with a university | 26 | 934 | 13 |
+| New enquiry, offered and accepted | 46 | 403 | 9 |
+| 20 seconds with the screen open and nothing happening | 0 | 9 | 0 |
 
-That makes 4,561 rows written, 189,099 rows read and 1,225 requests for one counsellor's day. The free plan allows 100,000, 5 million and 100,000 a day. We stop counting on it at 80%, which is reached at 17 counsellors.
+That makes 4,461 rows written, 191,150 rows read and 1,239 requests for one counsellor's day. The free plan allows 100,000, 5 million and 100,000 a day. We stop counting on it at 80%, which is reached at 17 counsellors.
 
 The bill does not grow with the years. A second test fills one office with 24,000 students and sets a budget for each screen. Any query that walks a whole growing table fails the test run.
 
