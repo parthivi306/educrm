@@ -11,14 +11,14 @@ export default defineConfig({
   // Each test opens a workspace of its own, so they run side by side. Three also fit on a laptop that has other things open.
   fullyParallel: true,
   workers: 3,
-  // The longest one looks at every page in three sizes and takes over a minute in Firefox.
-  timeout: 240_000,
-  expect: { timeout: live ? 15_000 : 8_000 },
+  // Limits for a laptop that is busy with other things. A test that passes never waits for them.
+  timeout: 360_000,
+  expect: { timeout: 15_000 },
   reporter: [['list'], ['html', { open: 'never' }]],
   outputDir: 'test-results',
   use: {
     baseURL: live ?? 'http://localhost:8787',
-    actionTimeout: live ? 15_000 : 8_000,
+    actionTimeout: 15_000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },

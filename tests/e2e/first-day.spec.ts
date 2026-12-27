@@ -6,6 +6,8 @@ test('an office starts from an empty database with one setup code', async ({ bro
   test.skip(!!process.env['BASE_URL'], 'This one starts an office of its own on this computer.');
   const heard = { noise: [] as string[], sent: [] as string[] };
   const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, baseURL: FRESH.url });
+  const { ready } = await (await desk.request.get('/api/setup')).json();
+  test.skip(ready, 'Another browser has set this office up earlier in the same run.');
   const tab = async (who: string): Promise<Page> => {
     const page = await desk.newPage();
     listen(page, who, heard);
