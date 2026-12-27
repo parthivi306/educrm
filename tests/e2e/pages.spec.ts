@@ -220,10 +220,12 @@ test('a page whose script did not arrive loads once more, and is never left blan
   await test.step('while it keeps failing, it says so and offers a button', async () => {
     const start = await office.context.newPage();
     await flaky(start);
+    let loads = 0;
+    start.on('request', (r) => { if (r.isNavigationRequest()) loads += 1; });
     fail = 99;
     await start.goto('/');
     await expect(start.getByRole('alert')).toContainText('did not load completely');
-    expect(fail).toBe(97);
+    expect(loads).toBe(2);
     fail = 0;
     await start.getByRole('button', { name: 'Load again' }).click();
     await expect(start.getByRole('button', { name: /^Counsellor/ })).toBeVisible();

@@ -2,7 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import type { Env } from './env.ts';
 
 const DAY = 86_400_000;
-const PER_NETWORK = 20;
+const PER_NETWORK = 30;
 const PER_DAY = 40;
 
 /**

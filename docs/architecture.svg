@@ -101,8 +101,8 @@
 <text x="1045.6" y="510" font-size="14" font-weight="600" fill="#8a4404" text-anchor="middle">Simulated without keys</text>
 <rect x="934" y="550" width="234" height="136" rx="12" fill="#ffffff" stroke="#c8cfc2" stroke-width="1.5"/>
 <text x="952" y="580" font-size="17.5" font-weight="650" fill="#16211b">Phone call</text>
-<text x="952" y="603" font-size="15" font-weight="400" fill="#4d5d54">Counsellor never sees or</text>
-<text x="952" y="622" font-size="15" font-weight="400" fill="#4d5d54">dials the number</text>
+<text x="952" y="603" font-size="15" font-weight="400" fill="#4d5d54">Exotel, off until there is an</text>
+<text x="952" y="622" font-size="15" font-weight="400" fill="#4d5d54">account. Number never shown</text>
 <rect x="952" y="646" width="88.39999999999999" height="26" rx="13" fill="#fcefd6" stroke="#ecc98c" stroke-width="1"/>
 <text x="996.2" y="664" font-size="14" font-weight="600" fill="#8a4404" text-anchor="middle">Simulated</text>
 <rect x="934" y="710" width="234" height="156" rx="12" fill="#f0f7f2" stroke="#9cc7ae" stroke-width="1.5"/>
