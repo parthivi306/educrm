@@ -1,0 +1,236 @@
+import { runInDurableObject } from 'cloudflare:test';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Browser, Phone, newWorkspace, stubOf } from './client.ts';
+
+let w: Awaited<ReturnType<typeof newWorkspace>>;
+let priya: Browser;
+let manager: Browser;
+let aarav = '';
+beforeAll(async () => {
+  w = await newWorkspace();
+  priya = await w.office.as().signIn('priya', w.password);
+  manager = await w.office.as().signIn('arjun', w.password);
+  aarav = (await priya.get('/today')).body.people.find((p: any) => p.name === 'Aarav Sharma').id;
+});
+const alerts = async () => (await manager.get('/alerts')).body.alerts.map((a: any) => a.kind) as string[];
+
+describe('01 · office gate', () => {
+  it('lets the registered browser in on the approved network', async () => expect((await priya.get('/today')).status).toBe(200));
+
+  it('refuses the same password on another browser and tells the manager why', async () => {
+    const other = await new Browser(w.id).register();
+    const out = await other.send('POST', '/api/open/signin', { login: 'priya', password: w.password });
+    expect(out.status).toBe(401);
+    expect(out.body.error.code).toBe('signin_refused');
+    expect(await alerts()).toContain('password_elsewhere');
+  });
+  it('gives a wrong password and an unregistered browser the same answer', async () => {
+    const other = await new Browser(w.id).register();
+    const right = await other.send('POST', '/api/open/signin', { login: 'neha', password: w.password });
+    const wrong = await other.send('POST', '/api/open/signin', { login: 'neha', password: 'not-the-password' });
+    const nobody = await other.send('POST', '/api/open/signin', { login: 'nobody', password: 'x' });
+    expect([wrong.text, nobody.text]).toEqual([right.text, right.text]);
+  });
+  it('refuses the registered browser on another network, mid-session', async () => {
+    const out = await priya.send('GET', `/api/staff/students/${aarav}`, undefined, { ip: '198.51.100.99' });
+    expect(out.status).toBe(403);
+    expect(out.body.error.code).toBe('network');
+    expect(out.text).not.toContain('Aarav');
+    expect(await alerts()).toContain('network_mismatch');
+  });
+  it('refuses a missing network address instead of guessing', async () => {
+    const out = await priya.send('GET', '/api/staff/today', undefined, { headers: { 'cf-connecting-ip': 'garbage' } });
+    expect(out.status).toBe(403);
+  });
+  it('ignores internal and forwarding headers sent by a client', async () => {
+    const out = await priya.send('GET', '/api/staff/today', undefined, { ip: '198.51.100.99', headers: { 'x-int-ip': '203.0.113.10', 'x-forwarded-for': '203.0.113.10', 'x-real-ip': '203.0.113.10' } });
+    expect(out.status).toBe(403);
+  });
+  it('refuses the cookie alone', async () => {
+    const out = await priya.send('GET', '/api/staff/today', undefined, { proof: null });
+    expect(out.status).toBe(401);
+    expect(out.body.error.code).toBe('browser_proof');
+  });
+  it('refuses a stolen cookie signed by another browser', async () => {
+    const thief = await new Browser(w.id).register();
+    thief.sid = priya.sid;
+    thief.cookies = priya.cookies;
+    expect((await thief.get('/today')).body.error.code).toBe('browser_proof');
+  });
+  it('refuses a request from another website', async () => {
+    const out = await priya.send('POST', `/api/staff/students/${aarav}/notes`, { body: 'hello' }, { origin: 'https://evil.test' });
+    expect(out.status).toBe(403);
+  });
+});
+
+describe('request signatures cover everything that matters', () => {
+  const path = '/api/staff/today';
+  it('accepts a proof once and refuses the exact repeat', async () => {
+    const proof = await priya.proof('GET', path, '');
+    expect((await priya.send('GET', path, undefined, { proof })).status).toBe(200);
+    const again = await priya.send('GET', path, undefined, { proof });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('repeated');
+  });
+  it('lets only one of two simultaneous repeats through', async () => {
+    const proof = await priya.proof('GET', path, '');
+    const both = await Promise.all([priya.send('GET', path, undefined, { proof }), priya.send('GET', path, undefined, { proof })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+  it.each([
+    ['method', { method: 'POST' }],
+    ['address', { path: '/api/staff/me' }],
+    ['content', { body: '{"body":"something else"}' }],
+    ['session', { sid: 'aaaaaaaaaa' }],
+  ])('refuses a request whose %s was changed after signing', async (_name, sign) => {
+    const out = await priya.send('POST', `/api/staff/students/${aarav}/notes`, { body: 'hello' }, { sign: _name === 'method' ? { method: 'GET' } : sign });
+    expect(out.status).toBe(401);
+  });
+  it('refuses an old request', async () => {
+    const out = await priya.send('GET', path, undefined, { sign: { iat: Math.floor(Date.now() / 1000) - 300 } });
+    expect(out.body.error.code).toBe('proof_stale');
+  });
+  it('works for two tabs at once', async () => {
+    const out = await Promise.all([1, 2, 3, 4].map(() => priya.get('/today')));
+    expect(out.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+  });
+});
+
+describe('02 · workspaces and student pages stay apart', () => {
+  it('two judges share nothing', async () => {
+    const other = await newWorkspace();
+    const theirs = await other.office.as().signIn('priya', other.password);
+    expect((await theirs.get(`/students/${aarav}`)).status).toBe(404);
+    // Priya's cookie and key mean nothing in the other workspace.
+    const crossing = new Browser(other.id);
+    Object.assign(crossing, { keys: priya.keys, device: priya.device, sid: priya.sid, cookies: priya.cookies });
+    expect((await crossing.get('/today')).status).toBe(401);
+  });
+  it('a made-up workspace id is refused at the door', async () => {
+    const out = await new Browser('aaaaaaaaaaaaaaaaaaaaaaaa').send('GET', '/api/open/info', undefined, { proof: null });
+    expect(out.status).toBe(404);
+  });
+  it('a private link opens once and shows no earlier conversation', async () => {
+    const { body } = await w.office.send('POST', '/api/demo/student', { studentId: aarav });
+    const phone = await new Phone(w.id).open(body.link);
+    const session = await phone.get('/session');
+    expect(session.status).toBe(200);
+    expect(session.body.messages).toEqual([]);
+    expect(session.text).not.toContain('Works in sales');
+    const second = await new Phone(w.id).post('/redeem', { token: body.link.split('#')[1] });
+    expect(second.status).toBe(410);
+  });
+  it('the student address has no staff routes, and the staff address no student routes', async () => {
+    const phone = new Phone(w.id);
+    for (const path of ['/../staff/today', '/../open/info', '/../demo/tools']) expect((await phone.get(path)).status).toBe(404);
+    expect((await priya.send('GET', '/api/student/session')).status).toBe(404);
+  });
+});
+
+describe('03 · privacy', () => {
+  it('no staff answer contains the raw number or email', async () => {
+    const answers = await Promise.all([priya.get('/today'), priya.get(`/students/${aarav}`), priya.get('/students?q=aarav'), priya.get('/me'), manager.get('/audit'), manager.get('/alerts'), manager.get('/access')]);
+    const known = await runInDurableObject(stubOf(w.id), (_i, state) => state.storage.sql.exec(`SELECT sealed FROM contacts LIMIT 1`).one()['sealed'] as string);
+    for (const a of answers) {
+      expect(a.status).toBe(200);
+      expect(a.text).not.toMatch(/\+?91\s?5\d{9}|55000\d{5}|aarav\.sample/);
+      expect(a.text).not.toContain(known);
+    }
+  });
+  it('stores contacts encrypted', async () => {
+    const rows = await runInDurableObject(stubOf(w.id), (_i, state) => JSON.stringify(state.storage.sql.exec('SELECT * FROM contacts').toArray()));
+    expect(rows).not.toMatch(/5500\d{6}|example\.com/);
+  });
+  it('refuses export and contact reveal for every role, and records it', async () => {
+    for (const id of ['priya', 'neha', 'arjun', 'rahul']) {
+      const person = await w.office.as().signIn(id, w.password);
+      expect((await person.post('/export')).status).toBe(403);
+      expect((await person.get(`/students/${aarav}/contact`)).status).toBe(403);
+    }
+    expect(await alerts()).toContain('export_attempt');
+  });
+  it.each(['Call him on 98765 43210', 'Mail aarav@gmail.com', 'aarav at gmail dot com', 'Pay to priya@okaxis', '+91-98765-43210'])('blocks staff from sending "%s"', async (body) => {
+    const out = await priya.post(`/students/${aarav}/messages`, { clientId: crypto.randomUUID(), channel: 'chat', body });
+    expect(out.body.error.code).toBe('contact_in_text');
+    expect((await priya.get(`/students/${aarav}`)).text).not.toContain(body);
+  });
+  it('still allows fees, dates and course codes', async () => {
+    const out = await priya.post(`/students/${aarav}/messages`, { clientId: crypto.randomUUID(), channel: 'chat', body: 'The fee is ₹98,000 in 4 parts. Batch MBA-2027, starts 12 Jan 2027.' });
+    expect(out.status).toBe(200);
+  });
+  it('logs three opens for A, B, A but not a live refresh', async () => {
+    const [a, b] = (await priya.get('/today')).body.people.slice(-2).map((p: any) => p.id);
+    const count = async () => (await manager.get('/audit?action=student.view')).body.rows.length as number;
+    const before = await count();
+    for (const id of [a, a, b, a]) await priya.get(`/students/${id}`);
+    expect((await count()) - before).toBe(3);
+  });
+  it('shows nothing when the log cannot be written', async () => {
+    const other = await newWorkspace();
+    const p = await other.office.as().signIn('priya', other.password);
+    const id = (await p.get('/today')).body.people[1].id;
+    await runInDurableObject(stubOf(other.id), (_i, state) => void state.storage.sql.exec(`CREATE TRIGGER stop_log BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'log unavailable'); END`));
+    const out = await p.get(`/students/${id}`);
+    expect(out.status).toBe(503);
+    expect(out.text).not.toContain('timeline');
+  });
+  it('detects an edited log row', async () => {
+    expect((await manager.post('/audit/verify')).body.ok).toBe(true);
+    const other = await newWorkspace();
+    const boss = await other.office.as().signIn('arjun', other.password);
+    await runInDurableObject(stubOf(other.id), (_i, state) => void state.storage.sql.exec(`UPDATE audit SET actor_id = 'kabir' WHERE seq = 3`));
+    expect((await boss.post('/audit/verify')).body).toMatchObject({ ok: false, brokenAt: 3 });
+  });
+  it('slows down very fast browsing of records', async () => {
+    const other = await newWorkspace();
+    const p = await other.office.as().signIn('priya', other.password);
+    const [a, b] = (await p.get('/today')).body.people.map((x: any) => x.id);
+    let refused = 0;
+    for (let i = 0; i < 44; i++) if ((await p.get(`/students/${i % 2 ? a : b}`)).status === 429) refused++;
+    // The 41st and 43rd are new records. The 42nd and 44th refresh the one already on screen.
+    expect(refused).toBe(2);
+  });
+});
+
+describe('10 · revoking access', () => {
+  it('stops the very next request, and the browser cannot sign in again', async () => {
+    const other = await newWorkspace();
+    const p = await other.office.as().signIn('priya', other.password);
+    // The manager works from a second approved browser.
+    const desk = await new Browser(other.id).register();
+    await desk.approve();
+    const boss = await desk.as().signIn('arjun', other.password);
+    expect((await p.get('/today')).status).toBe(200);
+    expect((await boss.post(`/devices/${p.device}/revoke`, { why: 'Laptop reported lost' })).status).toBe(200);
+    expect((await p.get('/today')).body.error.code).toBe('browser_revoked');
+    expect((await other.office.send('POST', '/api/open/signin', { login: 'priya', password: other.password })).body.error.code).toBe('browser_revoked');
+    expect((await other.office.send('POST', '/api/demo/approve', { what: 'browser' })).status).toBe(403);
+  });
+  it('ends a session when the account is switched off', async () => {
+    const other = await newWorkspace();
+    const p = await other.office.as().signIn('kabir', other.password);
+    const it = await other.office.as().signIn('rahul', other.password);
+    await it.post('/people/kabir/account', { active: false });
+    expect((await p.get('/today')).status).toBeGreaterThanOrEqual(401);
+  });
+});
+
+describe('real approval by IT', () => {
+  it('needs the six digits from the exact browser, and never the approver’s own', async () => {
+    const it_ = await w.office.as().signIn('rahul', w.password);
+    const fresh = await new Browser(w.id).register();
+    const wait = (await fresh.send('GET', '/api/open/browser')).body.browser;
+    const input = { assetTag: 'LAP-07', officeId: 'gurugram', people: ['priya'] };
+    expect((await it_.post(`/devices/${wait.id}/approve`, { ...input, confirm: '000000' })).status).toBe(422);
+    expect((await it_.post(`/devices/${wait.id}/approve`, { ...input, confirm: wait.confirm })).status).toBe(200);
+    // Assigned to Priya only, so Kabir's correct password is still refused there.
+    expect((await fresh.send('POST', '/api/open/signin', { login: 'kabir', password: w.password })).body.error.code).toBe('browser_not_yours');
+    expect((await fresh.send('POST', '/api/open/signin', { login: 'priya', password: w.password })).status).toBe(200);
+  });
+  it('uses a sign-in code once', async () => {
+    const { body } = await w.office.send('POST', '/api/demo/code', { staffId: 'sana' });
+    const ticket = async () => (await w.office.send('POST', '/api/open/signin', { login: 'sana', password: w.password })).body.ticket;
+    expect((await w.office.send('POST', '/api/open/signin/code', { ticket: await ticket(), code: body.code })).status).toBe(200);
+    expect((await w.office.send('POST', '/api/open/signin/code', { ticket: await ticket(), code: body.code })).status).toBe(401);
+  });
+});
