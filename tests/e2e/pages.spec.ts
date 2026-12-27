@@ -4,14 +4,24 @@ import { Office, openStudent, pageSlack } from './office.ts';
 
 const SIZES = { desk: { width: 1440, height: 900 }, 'small laptop': { width: 1093, height: 614 }, phone: { width: 390, height: 844 } };
 
+async function broken(page: Page): Promise<string[]> {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+}
+
 /** No accessibility rule broken, and nothing sticks out of the window, at every size. */
 async function inspect(page: Page, name: string, sizes: Array<keyof typeof SIZES> = ['desk', 'small laptop', 'phone']) {
   await test.step(name, async () => {
     for (const size of sizes) {
       await page.setViewportSize(SIZES[size]);
-      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
-      const { violations } = await new AxeBuilder({ page }).analyze();
-      expect.soft(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`), `${name}, ${size}`).toEqual([]);
+      let found = await broken(page);
+      if (found.length) {
+        // A panel that was still fading in is half transparent. It counts only if it is wrong when it stands still.
+        await page.waitForTimeout(500);
+        found = await broken(page);
+      }
+      expect.soft(found, `${name}, ${size}`).toEqual([]);
       const [wide] = await pageSlack(page);
       expect.soft(wide, `${name}, ${size}: sticks out sideways`).toBeLessThanOrEqual(0);
     }
@@ -39,6 +49,7 @@ test('every staff page is accessible and fits every screen', async ({ browser, p
   await inspect(priya, 'programmes dialog', ['desk', 'phone']);
   await priya.keyboard.press('Escape');
   await priya.getByRole('button', { name: 'Guide', exact: true }).click();
+  await expect(priya.getByRole('heading', { name: 'Guide for reviewers' })).toBeVisible();
   await inspect(priya, 'guide', ['desk', 'phone']);
   await priya.getByRole('button', { name: 'Close the guide' }).click();
   await priya.getByRole('link', { name: 'Students' }).click();

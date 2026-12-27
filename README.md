@@ -17,6 +17,8 @@ npm install
 npm start
 ```
 
+On Windows, use the Command Prompt if PowerShell says that running scripts is disabled.
+
 Open http://localhost:8787 and press **Open a test workspace**. You get an office of your own with made-up people. It deletes itself after 24 hours. If port 8787 is taken, the app uses the next free one and prints the address.
 
 ## See it in five minutes
