@@ -3,7 +3,7 @@ import { Office, openStudent } from './office.ts';
 
 const frames = (page: Page) => page.evaluate(() => [...document.querySelectorAll('video')].map((v) => ({ wide: v.videoWidth, at: v.currentTime })));
 
-test('phone, voice and video calls land on the timeline', async ({ browser }) => {
+test('phone, voice and video calls land on the timeline @live', async ({ browser }) => {
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');
   await openStudent(priya, 'Aarav Sharma');
@@ -27,6 +27,15 @@ test('phone, voice and video calls land on the timeline', async ({ browser }) =>
     await expect(card).toBeHidden();
     await priya.keyboard.press('Escape');
   });
+
+  await priya.getByRole('button', { name: 'Call Aarav' }).click();
+  const canCall = await priya.getByRole('menuitem', { name: /Video call in the browser/ }).isEnabled();
+  await priya.keyboard.press('Escape');
+  if (!canCall) {
+    // A deployed site needs a relay for this. The menu says so instead of trying and failing.
+    test.info().annotations.push({ type: 'not tested', description: 'Browser calls: no relay is set up at this address' });
+    return;
+  }
 
   await test.step('a video call carries moving pictures both ways', async () => {
     await dial(/Video call in the browser/);

@@ -57,7 +57,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const c = live.current;
     if (!c || c.phase === 'ended') return;
     release();
-    update({ phase: 'ended', result, talked: c.since ? Math.round((Date.now() - c.since) / 1000) : 0 });
+    update({ phase: 'ended', result, talked: c.since ? Math.max(1, Math.round((Date.now() - c.since) / 1000)) : 0 });
     void queries.invalidateQueries({ queryKey: ['student', c.studentId] });
   }, [queries, release, update]);
 

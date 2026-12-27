@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Office, openStudent } from './office.ts';
 
-test('a student can say no at any time, and it takes effect at once', async ({ browser }) => {
+test('a student can say no at any time, and it takes effect at once @live', async ({ browser }) => {
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');
   await openStudent(priya, 'Aarav Sharma');

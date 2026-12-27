@@ -120,7 +120,7 @@ export function endCall(ctx: Ctx, call: CallRow, by: 'staff' | 'student' | 'syst
   // Session descriptions hold network addresses, so they are erased with the call.
   ctx.db.run(`UPDATE calls SET state = 'ended', ended_at = ?, end_reason = ?, offer = NULL, answer = NULL WHERE id = ?`, now, result, call.id);
   for (const job of ['call_ring', 'call_setup', 'call_limit']) ctx.unschedule(job, call.id);
-  patchEvent(ctx, call.event_id, { state: result, seconds: call.connected_at ? Math.round((now - call.connected_at) / 1000) : 0 });
+  patchEvent(ctx, call.event_id, { state: result, seconds: call.connected_at ? Math.max(1, Math.round((now - call.connected_at) / 1000)) : 0 });
   ctx.audit(SYSTEM, 'call.end', 'done', { target: call.student_id, detail: { callId: call.id, by, result } });
   ctx.touch(`student:${call.student_id}`, `today:${call.staff_id}`);
 }

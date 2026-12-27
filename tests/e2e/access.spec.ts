@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Office, openStudent, signInWithCode } from './office.ts';
 
-test('only a registered browser, a known network and the right person open a record', async ({ browser }) => {
+test('only a registered browser, a known network and the right person open a record @live', async ({ browser }) => {
   const office = await Office.open(browser);
   const rahul = await office.signIn('Rahul Verma');
 

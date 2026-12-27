@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Office } from './office.ts';
 
-test('one student, from the enquiry form to enrolled', async ({ browser }) => {
+test('one student, from the enquiry form to enrolled @live', async ({ browser }) => {
   const office = await Office.open(browser);
   const priya = await office.signIn('Priya Nair');
   const student = await office.phone();
